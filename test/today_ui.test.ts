@@ -1,0 +1,552 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { UestcAuth } from '../src/auth/idas.js';
+import { SubsystemManager } from '../src/auth/subsystem.js';
+import { ConfigStore } from '../src/core/config.js';
+import { AppError } from '../src/core/errors.js';
+import type { FetchLike } from '../src/core/http.js';
+import {
+  buildExamIcsEvents,
+  EamsService,
+  parseEamsExams,
+} from '../src/modules/eams.js';
+import { CampusLifeService } from '../src/modules/life.js';
+import { PowerService } from '../src/modules/power.js';
+import {
+  computeUpcomingExams,
+  filterClassesForDay,
+  TodayService,
+} from '../src/modules/today.js';
+import { renderDashboardHtml } from '../src/ui/dashboard.js';
+import { exportStaticDashboardHtml, startUiServer } from '../src/ui/server.js';
+
+function rawHttpGet(
+  port: number,
+  reqPath: string,
+  headers: Record<string, string> = {},
+  method: 'GET' | 'POST' = 'GET'
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { hostname: '127.0.0.1', port, path: reqPath, method, headers },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c) => chunks.push(c as Buffer));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          })
+        );
+      }
+    );
+    req.on('error', reject);
+    if (method === 'POST') req.write('{}');
+    req.end();
+  });
+}
+
+describe('modules/today + new life APIs + local UI server security', () => {
+  it('filterClassesForDay, computeUpcomingExams, and getNextBusSchedule compute accurate timelines', () => {
+    const courses = [
+      {
+        courseId: 'CS101',
+        courseName: '数据结构',
+        teacher: '张老师',
+        room: '品学楼C101',
+        weeks: [1, 2, 16],
+        weeksText: '1-2,16周',
+        slots: [{ dayOfWeek: 1, startSection: 1, endSection: 2 }],
+      },
+    ];
+    // 09:00 = 540 mins -> ongoing (08:30..10:05)
+    const ongoing = filterClassesForDay(courses, 16, 1, 9 * 60);
+    assert.equal(ongoing.length, 1);
+    assert.equal(ongoing[0]?.status, 'ongoing');
+    assert.equal(ongoing[0]?.startTime, '08:30');
+    assert.equal(ongoing[0]?.endTime, '10:05');
+
+    assert.equal(filterClassesForDay(courses, 15, 1, 9 * 60).length, 0);
+
+    const exams = computeUpcomingExams(
+      [
+        {
+          courseName: '军事理论',
+          examType: 1,
+          examTypeName: '期末考试',
+          date: '2026-12-20',
+          timeRange: '14:00-16:00',
+          address: '品学楼A212',
+          seat: '32',
+          status: '正常',
+        },
+        {
+          courseName: '已结束科目',
+          examType: 1,
+          examTypeName: '期末考试',
+          date: '2026-12-01',
+          timeRange: '09:00-11:00',
+          address: '立人楼A101',
+          seat: '1',
+          status: '正常',
+        },
+      ],
+      '2026-12-14'
+    );
+    assert.equal(exams.length, 1);
+    assert.equal(exams[0]?.courseName, '军事理论');
+    assert.equal(exams[0]?.daysLeft, 6);
+  });
+
+  it('TodayService aggregates encrypted academic cache, portal inbox, OPAC detail, teacher search, and low-balance alerts', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-today-test-'));
+    try {
+      const mockFetch: FetchLike = async (input) => {
+        const url = String(input);
+        if (url.includes('actionCasLogin')) return new Response('ok', { status: 200 });
+        if (url.includes('/site/user_info')) {
+          return new Response(JSON.stringify({ e: 0, d: { account: '2026310208026' } }), { status: 200 });
+        }
+        if (url.includes('/site/bedroom')) {
+          return new Response(
+            JSON.stringify({ e: 0, d: { roomName: 'B1-101', sydl: '8.5', syje: '4.6', msg: 'ok' } }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/site/get_ykt')) {
+          return new Response(
+            JSON.stringify({ e: 0, d: { YHZH: '2026310208026', KH: '906273', KYE: 12.5, KYXQ: '20300710', KZTDM: '1' } }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/site/get_num_email')) {
+          return new Response(JSON.stringify({ e: 0, d: { emailNum: 2 } }), { status: 200 });
+        }
+        if (url.includes('/site/get_my_daiban_list')) {
+          return new Response(JSON.stringify({ e: 0, d: { total: 1, data: [{ id: '1', title: '奖学金确认', status_name: '待处理', create_time: '2026-12-14' }] } }), { status: 200 });
+        }
+        if (url.includes('/site/get_msg_list')) {
+          return new Response(JSON.stringify({ e: 0, d: { count: 1, data: [{ log_id: '9', time: '2026-12-14', has_read: false, source_name: '移动校园', title: '校园通知' }] } }), { status: 200 });
+        }
+        if (url.includes('/site/get_book_num')) {
+          return new Response(JSON.stringify({ e: 0, d: { count: 1 }, m: 'ok' }), { status: 200 });
+        }
+        if (url.includes('/site/school_notice/lists')) {
+          return new Response(JSON.stringify({ e: 0, d: { total: 1, list: [{ id: 1, title: '放假通知', publish_time: '2026-12-10', is_top: 1 }] } }), { status: 200 });
+        }
+        if (url.includes('/site/teacherhome/search')) {
+          return new Response(JSON.stringify({ e: 0, d: [{ name: '张教授', account: '5001', homepage_url: 'https://faculty.uestc.edu.cn/zhang' }] }), { status: 200 });
+        }
+        if (url.includes('/find/searchResultDetail/getBookDetail')) {
+          return new Response(JSON.stringify({ success: true, data: { bean2List: [{ description: '题名/责任者', fieldVal: '信号与系统/于庆' }] } }), { status: 200 });
+        }
+        if (url.includes('/find/physical/groupitems')) {
+          return new Response(JSON.stringify({ success: true, data: [{ callNo: 'TN911.6 137.4', barcode: 'B1', curLocationName: '清水河图书馆', locationName: '中文图书区', processType: '在架' }] }), { status: 200 });
+        }
+        return new Response('ok', { status: 200 });
+      };
+
+      const store = new ConfigStore(tmp);
+      const auth = new UestcAuth({ store, httpConfig: { fetchImpl: mockFetch } });
+      auth.cookies.setManual({
+        name: 'CASTGC',
+        value: 'TGT-mock',
+        domain: 'idas.uestc.edu.cn',
+        hostOnly: true,
+        path: '/',
+        secure: true,
+        httpOnly: true,
+      });
+
+      // Seed encrypted academic cache and verify disk encryption
+      store.saveAcademicCache({
+        v: 1,
+        principal: '2026310208026',
+        schedule: {
+          semesterId: '523',
+          semesterLabel: '2026-2027-1',
+          syncedAt: Date.now(),
+          courses: [
+            {
+              courseId: 'M101',
+              courseName: '微积分</script><img src=x>',
+              teacher: '王老师',
+              room: '品学楼B101',
+              weeks: [16],
+              weeksText: '16周',
+              slots: [{ dayOfWeek: 1, startSection: 1, endSection: 2 }],
+            },
+          ],
+        },
+        exams: {
+          semesterId: '523',
+          examType: '1',
+          syncedAt: Date.now(),
+          exams: [
+            {
+              courseName: '微积分',
+              examType: 1,
+              examTypeName: '期末考试',
+              date: '2026-12-20',
+              timeRange: '14:00-16:00',
+              address: '品学楼B101',
+              seat: '12',
+              status: '正常',
+            },
+          ],
+        },
+      });
+      const rawCacheDisk = fs.readFileSync(store.academicCachePath, 'utf8');
+      assert.ok(!rawCacheDisk.includes('微积分'), 'academic cache must be encrypted on disk');
+
+      const sub = new SubsystemManager(auth);
+      const power = new PowerService(auth, sub, store);
+      const life = new CampusLifeService(auth, sub);
+      const eams = new EamsService(auth, sub);
+      const today = new TodayService(auth, power, life);
+
+      // 2026-12-14 is Monday of Week 16 (since 2026-08-31 is Week 1 Monday)
+      const brief = await today.buildBrief({ nowDate: new Date('2026-12-14T01:00:00Z') });
+      assert.equal(brief.term?.currentWeek, 16);
+      assert.equal(brief.todayClasses.length, 1);
+      assert.equal(brief.upcomingExams.length, 1);
+      assert.equal(brief.upcomingExams[0]?.daysLeft, 6);
+      assert.equal(brief.power?.lowEnergyWarning, true);
+      assert.equal(brief.ecard?.balanceCny, 12.5);
+      assert.equal(brief.inbox?.unreadEmails, 2);
+      assert.equal(brief.inbox?.todoCount, 1);
+      assert.ok(brief.alerts.some((a) => a.category === 'power' && a.level === 'danger'));
+      assert.ok(brief.alerts.some((a) => a.category === 'ecard' && a.level === 'warn'));
+      assert.ok(brief.alerts.some((a) => a.category === 'exam'));
+
+      // Teacher search & OPAC book detail
+      const teachers = await life.searchTeachers('张');
+      assert.equal(teachers.count, 1);
+      assert.equal(teachers.teachers[0]?.homepageUrl, 'https://faculty.uestc.edu.cn/zhang');
+
+      const detail = await life.getLibraryBookDetail('718389');
+      assert.equal(detail.totalHoldings, 1);
+      assert.equal(detail.availableHoldings, 1);
+      assert.equal(detail.holdings[0]?.callNo, 'TN911.6 137.4');
+
+      // Bus next countdown at 07:15 Beijing time (Monday) -> next qsh-sh is 07:20 (5 min)
+      const busNext = life.getNextBusSchedule('qsh-sh', new Date('2026-12-13T23:15:00Z'));
+      assert.equal(busNext.dayType, 'weekday');
+      assert.equal(busNext.departures[0]?.nextTime, '07:20');
+      assert.equal(busNext.departures[0]?.minutesUntil, 5);
+
+      // Start local UI server on ephemeral port 0 and test all security gates
+      const ui = await startUiServer({ auth, eams, power, life, today }, { port: 0 });
+      try {
+        // 1) DNS rebinding Host rejection
+        const badHost = await rawHttpGet(ui.port, '/', { Host: 'evil.com:3721' });
+        assert.equal(badHost.status, 403);
+
+        // 2) Missing token rejected with 401
+        const unauth = await rawHttpGet(ui.port, '/api/dashboard', { Host: `127.0.0.1:${ui.port}` });
+        assert.equal(unauth.status, 401);
+
+        // 3) Wrong token rejected with 401
+        const badTok = await rawHttpGet(ui.port, '/?token=wrong', { Host: `127.0.0.1:${ui.port}` });
+        assert.equal(badTok.status, 401);
+
+        // 4) Valid token exchanges for HttpOnly SameSite=Strict cookie and redirects to clean /
+        const loginRes = await rawHttpGet(ui.port, `/?token=${ui.token}`, { Host: `127.0.0.1:${ui.port}` });
+        assert.equal(loginRes.status, 302);
+        assert.equal(loginRes.headers.location, '/');
+        const setCookie = String(loginRes.headers['set-cookie']?.[0] ?? '');
+        assert.ok(setCookie.includes('HttpOnly') && setCookie.includes('SameSite=Strict'));
+        const cookiePair = setCookie.split(';')[0]!;
+
+        // 4b) Single-use bootstrap token cannot be reused after first exchange
+        const replayTok = await rawHttpGet(ui.port, `/?token=${ui.token}`, { Host: `127.0.0.1:${ui.port}` });
+        assert.equal(replayTok.status, 401);
+        assert.ok(!cookiePair.includes(ui.token), 'session cookie token must be distinct from bootstrap token');
+
+        // 5) Authenticated HTML includes strict per-request CSP nonce, valid JS syntax, and zero inline style attrs
+        const htmlRes = await rawHttpGet(ui.port, '/', {
+          Host: `127.0.0.1:${ui.port}`,
+          Cookie: cookiePair,
+        });
+        assert.equal(htmlRes.status, 200);
+        assert.equal(htmlRes.headers['x-frame-options'], 'DENY');
+        assert.equal(htmlRes.headers['x-content-type-options'], 'nosniff');
+        assert.match(String(htmlRes.headers['content-security-policy']), /script-src 'nonce-/);
+        assert.equal(/\sstyle=/.test(htmlRes.body), false, 'strict CSP forbids inline style attributes');
+        const scriptMatches = [...htmlRes.body.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+        assert.ok(scriptMatches.length >= 1);
+        for (const m of scriptMatches) {
+          assert.doesNotThrow(() => new Function(m[1]!), 'embedded dashboard JS must parse cleanly');
+        }
+
+        // 6) Authenticated /api/dashboard & /api/ics/schedule succeed
+        const dashRes = await rawHttpGet(ui.port, '/api/dashboard', {
+          Host: `127.0.0.1:${ui.port}`,
+          Cookie: cookiePair,
+        });
+        assert.equal(dashRes.status, 200);
+        const dashJson = JSON.parse(dashRes.body) as { ok: boolean; data: { courses: unknown[] } };
+        assert.equal(dashJson.ok, true);
+        assert.equal(dashJson.data.courses.length, 1);
+
+        const icsRes = await rawHttpGet(ui.port, '/api/ics/schedule', {
+          Host: `127.0.0.1:${ui.port}`,
+          Cookie: cookiePair,
+        });
+        assert.equal(icsRes.status, 200);
+        assert.ok(icsRes.body.includes('BEGIN:VCALENDAR\r\n'));
+
+        // 7) CSRF protection on POST without X-Uestc-Ui or with cross-origin Origin
+        const csrf1 = await rawHttpGet(
+          ui.port,
+          '/api/power/query',
+          { Host: `127.0.0.1:${ui.port}`, Cookie: cookiePair },
+          'POST'
+        );
+        assert.equal(csrf1.status, 403);
+
+        const csrf2 = await rawHttpGet(
+          ui.port,
+          '/api/power/query',
+          {
+            Host: `127.0.0.1:${ui.port}`,
+            Cookie: cookiePair,
+            'X-Uestc-Ui': '1',
+            Origin: 'https://evil.example',
+          },
+          'POST'
+        );
+        assert.equal(csrf2.status, 403);
+
+        // 7b) POST without Origin header (even with X-Uestc-Ui) must be rejected
+        const csrf3 = await rawHttpGet(
+          ui.port,
+          '/api/power/query',
+          {
+            Host: `127.0.0.1:${ui.port}`,
+            Cookie: cookiePair,
+            'X-Uestc-Ui': '1',
+          },
+          'POST'
+        );
+        assert.equal(csrf3.status, 403);
+
+        // 8) Static HTML export escapes </script>, injects CSP meta, masks PII, writes 0600, and refuses target/ancestor symlinks
+        const staticHtmlPath = path.join(tmp, 'campus.html');
+        const exported = await exportStaticDashboardHtml({ auth, eams, power, life, today }, staticHtmlPath, true);
+        const exportedHtml = fs.readFileSync(exported.file, 'utf8');
+        assert.ok(!exportedHtml.includes('微积分</script>'), 'script breakout must be escaped in static JSON');
+        assert.ok(exportedHtml.includes('\\u003c/script\\u003e'));
+        assert.ok(exportedHtml.includes('http-equiv="Content-Security-Policy"'), 'static HTML must include CSP meta');
+        assert.ok(!exportedHtml.includes('202600010001'), 'static HTML must mask student principal');
+        assert.ok(!exportedHtml.includes('90012345'), 'static HTML must mask ecard cardNo');
+        if (process.platform !== 'win32') {
+          const mode = fs.statSync(exported.file).mode & 0o777;
+          assert.equal(mode, 0o600, 'static HTML export must be 0600 private');
+        }
+
+        const outside = path.join(tmp, 'keep.txt');
+        fs.writeFileSync(outside, 'SAFE');
+        const symHtml = path.join(tmp, 'sym.html');
+        fs.symlinkSync(outside, symHtml);
+        await assert.rejects(
+          () => exportStaticDashboardHtml({ auth, eams, power, life, today }, symHtml, true),
+          (e: unknown) => e instanceof AppError && e.kind === 'security'
+        );
+        assert.equal(fs.readFileSync(outside, 'utf8'), 'SAFE');
+
+        // Ancestor symlink directory traversal must also be rejected
+        const realDir = path.join(tmp, 'real-dir');
+        fs.mkdirSync(realDir);
+        const symDir = path.join(tmp, 'sym-dir');
+        fs.symlinkSync(realDir, symDir);
+        await assert.rejects(
+          () => exportStaticDashboardHtml({ auth, eams, power, life, today }, path.join(symDir, 'nested', 'out.html'), true),
+          (e: unknown) => e instanceof AppError && e.kind === 'security'
+        );
+      } finally {
+        await ui.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('isolates academic/power caches across account switches and validates exam/bus edge cases', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-sec-reg-'));
+    try {
+      const store = new ConfigStore(tmp);
+      const auth = new UestcAuth({ store });
+      auth.setPrincipal('202600010001');
+      store.saveAcademicCache({
+        v: 1,
+        principal: '202600010001',
+        schedule: {
+          semesterId: '523',
+          semesterLabel: '2026-2027-1',
+          syncedAt: Date.now(),
+          courses: [
+            {
+              courseId: 'A1',
+              courseName: '旧账号课程',
+              teacher: '甲',
+              room: 'A101',
+              weeks: [1],
+              weeksText: '1',
+              slots: [{ dayOfWeek: 1, startSection: 1, endSection: 2 }],
+            },
+          ],
+        },
+      });
+      const nowMs = Date.now();
+      store.appendPowerSnapshot(
+        { ts: nowMs - 5_000, date: '2026-12-01', roomName: 'OLD101', remainingEnergy: 50, remainingMoney: 25 },
+        '202600010001'
+      );
+      store.appendPowerSnapshot(
+        { ts: nowMs - 1_000, date: '2026-12-02', roomName: 'NEW202', remainingEnergy: 80, remainingMoney: 40 },
+        '202600010001'
+      );
+
+      const sub = new SubsystemManager(auth);
+      const power = new PowerService(auth, sub, store);
+      // Picks most recently sampled room (NEW202) instead of oldest (OLD101)
+      assert.equal(power.getHistory().roomName, 'NEW202');
+
+      // Switching principal clears academic & power caches so Account B never sees Account A data
+      auth.setPrincipal('202699990002');
+      assert.equal(store.loadAcademicCache().schedule, undefined);
+      assert.equal(power.getHistory().roomName, '');
+
+      // Even if a stale cache from Account A is dropped on disk, TodayService ignores mismatched principal
+      store.saveAcademicCache({
+        v: 1,
+        principal: '202600010001',
+        schedule: {
+          semesterId: '523',
+          syncedAt: Date.now(),
+          courses: [
+            {
+              courseId: 'A1',
+              courseName: '泄漏测试课',
+              teacher: '甲',
+              room: 'A101',
+              weeks: [16],
+              weeksText: '16',
+              slots: [{ dayOfWeek: 1, startSection: 1, endSection: 2 }],
+            },
+          ],
+        },
+      });
+      const life = new CampusLifeService(auth, sub);
+      const today = new TodayService(auth, power, life);
+      const brief = await today.buildBrief({ offline: true, nowDate: new Date('2026-12-14T01:00:00Z') });
+      assert.equal(brief.todayClasses.length, 0);
+      assert.equal(brief.principal, '202699990002');
+
+      // 7-column exam table does not duplicate address into seat, and invalid calendar dates are skipped
+      const sevenColHtml = `<table>
+        <thead><tr><th>课程序号</th><th>课程名称</th><th>考试日期</th><th>考试时间</th><th>考试地点</th><th>考试情况</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>C1</td><td>大学物理</td><td>2026-12-20</td><td>09:00-11:00</td><td>品学楼C101</td><td>正常</td><td>无</td></tr>
+          <tr><td>C2</td><td>无效日期课</td><td>2026-02-30</td><td>09:00-11:00</td><td>品学楼C102</td><td>正常</td><td>无</td></tr>
+        </tbody>
+      </table>`;
+      const parsedExams = parseEamsExams(sevenColHtml, 1);
+      assert.equal(parsedExams.length, 2);
+      assert.equal(parsedExams[0]?.address, '品学楼C101');
+      assert.equal(parsedExams[0]?.seat, '');
+      const icsBuilt = buildExamIcsEvents(parsedExams);
+      assert.equal(icsBuilt.events.length, 1);
+      assert.equal(icsBuilt.skippedUnparseable, 1);
+
+      // Same-day finished exam is excluded from upcomingExams when nowMinutes is past endTime
+      const sameDayUpcoming = computeUpcomingExams(
+        [
+          {
+            courseName: '上午已考完',
+            examType: 1,
+            examTypeName: '期末考试',
+            date: '2026-12-20',
+            timeRange: '09:00-11:00',
+            address: 'C101',
+            seat: '1',
+            status: '正常',
+          },
+          {
+            courseName: '下午待考',
+            examType: 1,
+            examTypeName: '期末考试',
+            date: '2026-12-20',
+            timeRange: '14:30-16:30',
+            address: 'C102',
+            seat: '2',
+            status: '正常',
+          },
+        ],
+        '2026-12-20',
+        12 * 60
+      );
+      assert.equal(sameDayUpcoming.length, 1);
+      assert.equal(sameDayUpcoming[0]?.courseName, '下午待考');
+
+      // renderDashboardHtml rejects malformed nonce
+      assert.throws(() => renderDashboardHtml({ nonce: 'bad"nonce' }));
+
+      // sendJson does not corrupt JSON when book title contains "Cookie: ..."
+      const mockFetch: FetchLike = async (urlStr) => {
+        if (String(urlStr).includes('getGroupCode')) {
+          return new Response(JSON.stringify({ success: true, data: { groupCode: '800310' } }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              numFound: 1,
+              searchResult: [
+                {
+                  recordId: '10001',
+                  title: 'HTTP Cookie: Deep Dive Guide',
+                  author: 'Author A',
+                  publisher: 'Press',
+                  publishYear: '2025',
+                  isbn: '123',
+                  chiClassNo: ['TP3'],
+                  physicalCount: 1,
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      };
+      const auth2 = new UestcAuth({ store, httpConfig: { fetchImpl: mockFetch } });
+      const sub2 = new SubsystemManager(auth2);
+      const life2 = new CampusLifeService(auth2, sub2);
+      const power2 = new PowerService(auth2, sub2, store);
+      const eams2 = new EamsService(auth2, sub2);
+      const today2 = new TodayService(auth2, power2, life2);
+      const ui2 = await startUiServer({ auth: auth2, eams: eams2, power: power2, life: life2, today: today2 }, { port: 0 });
+      try {
+        const login2 = await rawHttpGet(ui2.port, `/?token=${ui2.token}`, { Host: `127.0.0.1:${ui2.port}` });
+        const cookie2 = String(login2.headers['set-cookie']?.[0] ?? '').split(';')[0]!;
+        const searchRes = await rawHttpGet(ui2.port, '/api/lib/search?q=cookie', {
+          Host: `127.0.0.1:${ui2.port}`,
+          Cookie: cookie2,
+        });
+        assert.equal(searchRes.status, 200);
+        const parsed = JSON.parse(searchRes.body) as { ok: boolean; data: { count: number } };
+        assert.equal(parsed.ok, true);
+        assert.equal(parsed.data.count, 1);
+      } finally {
+        await ui2.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

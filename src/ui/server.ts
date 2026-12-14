@@ -1,0 +1,629 @@
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { UestcAuth } from '../auth/idas.js';
+import { SubsystemManager } from '../auth/subsystem.js';
+import type { AcademicCacheStore } from '../core/config.js';
+import { AppError, isAppError } from '../core/errors.js';
+import { isLoopbackHost } from '../core/http.js';
+import { parseIsoDate, renderIcs, writeIcsFile } from '../core/ics.js';
+import { sanitizeJsonValue, writeDiag } from '../core/output.js';
+import { maskIdentifier } from '../core/redact.js';
+import {
+  buildExamIcsEvents,
+  buildScheduleIcsEvents,
+  EamsService,
+} from '../modules/eams.js';
+import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from '../modules/life.js';
+import type { PowerService } from '../modules/power.js';
+import type { TodayService } from '../modules/today.js';
+import { renderDashboardHtml, type StaticDashboardSnapshot } from './dashboard.js';
+
+export interface UiServerDeps {
+  auth: UestcAuth;
+  eams: EamsService;
+  power: PowerService;
+  life: CampusLifeService;
+  today: TodayService;
+  eamsBase?: string;
+}
+
+export interface StartedUiServer {
+  server: http.Server;
+  port: number;
+  token: string;
+  baseUrl: string;
+  launchUrl: string;
+  close: () => Promise<void>;
+}
+
+const TOKEN_COOKIE_NAME = 'uestc_ui_token';
+const BOOTSTRAP_TOKEN_TTL_MS = 10 * 60 * 1000;
+const MAX_POST_BODY_BYTES = 16 * 1024;
+const UNSAFE_BROWSER_URL_CHARS = /[\s\u0000-\u001f\u007f&|^%<>!"'`]/;
+
+function constantTimeTokenEquals(actual: string | undefined, expected: string): boolean {
+  if (!actual) return false;
+  const a = Buffer.from(actual, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function parseCookieHeader(raw: string | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!raw) return map;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) map.set(k, v);
+  }
+  return map;
+}
+
+function isAllowedLocalHostHeader(hostHeader: string | undefined, port: number): boolean {
+  if (!hostHeader) return false;
+  const lower = hostHeader.trim().toLowerCase();
+  if (lower === `127.0.0.1:${port}` || lower === `localhost:${port}`) {
+    return true;
+  }
+  if (port === 80 && (lower === '127.0.0.1' || lower === 'localhost')) {
+    return true;
+  }
+  return false;
+}
+
+function isAllowedLocalOrigin(
+  originHeader: string | undefined,
+  port: number,
+  requirePresent = false
+): boolean {
+  if (!originHeader) return !requirePresent;
+  const lower = originHeader.trim().toLowerCase();
+  if (lower === `http://127.0.0.1:${port}` || lower === `http://localhost:${port}`) {
+    return true;
+  }
+  if (port === 80 && (lower === 'http://127.0.0.1' || lower === 'http://localhost')) {
+    return true;
+  }
+  return false;
+}
+
+function applySecurityHeaders(res: http.ServerResponse, nonce?: string): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  if (nonce) {
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+    );
+  }
+}
+
+function collectRuntimeSecrets(deps: UiServerDeps, tokens: readonly string[]): string[] {
+  const out = [...tokens];
+  const savedPwd = deps.auth.getState().savedPassword;
+  if (savedPwd) out.push(savedPwd);
+  return out;
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  payload: unknown,
+  extraSecrets?: readonly string[]
+): void {
+  if (res.headersSent || res.writableEnded) return;
+  applySecurityHeaders(res);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  const safePayload = sanitizeJsonValue(payload, extraSecrets);
+  res.end(JSON.stringify(safePayload));
+}
+
+function sendError(
+  res: http.ServerResponse,
+  status: number,
+  err: unknown,
+  extraSecrets?: readonly string[]
+): void {
+  if (res.headersSent || res.writableEnded) return;
+  const appErr = isAppError(err)
+    ? err
+    : new AppError('service', err instanceof Error ? err.message : String(err));
+  sendJson(
+    res,
+    status,
+    {
+      ok: false,
+      error: {
+        kind: appErr.kind,
+        message: appErr.message,
+        ...(appErr.hint ? { hint: appErr.hint } : {}),
+      },
+    },
+    extraSecrets
+  );
+}
+
+function loadOwnAcademicCache(deps: UiServerDeps): AcademicCacheStore {
+  const raw = deps.auth.store.loadAcademicCache();
+  const principal = deps.auth.getPrincipal();
+  if (principal && raw.principal && raw.principal !== principal) {
+    return { v: 1 };
+  }
+  return raw;
+}
+
+async function drainLimitedRequestBody(req: http.IncomingMessage): Promise<void> {
+  const cl = req.headers['content-length'];
+  if (cl !== undefined) {
+    const parsed = Number.parseInt(Array.isArray(cl) ? (cl[0] ?? '') : cl, 10);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_POST_BODY_BYTES) {
+      throw new AppError('input', `请求体过大或 Content-Length 非法（上限 ${MAX_POST_BODY_BYTES} 字节）`);
+    }
+  }
+  let received = 0;
+  for await (const chunk of req) {
+    received += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(String(chunk));
+    if (received > MAX_POST_BODY_BYTES) {
+      throw new AppError('input', `请求体超过大小上限（${MAX_POST_BODY_BYTES} 字节）`);
+    }
+  }
+}
+
+function buildScheduleIcsFromCache(deps: UiServerDeps, explicitStartDate?: string): string {
+  const cache = loadOwnAcademicCache(deps);
+  if (!cache.schedule || cache.schedule.courses.length === 0) {
+    throw new AppError('input', '尚无本地课表缓存，请先点击「同步教务课表」');
+  }
+  const semId = cache.schedule.semesterId;
+  let startDate: string | undefined;
+  if (explicitStartDate) {
+    parseIsoDate(explicitStartDate);
+    startDate = explicitStartDate;
+  } else {
+    const cachedSem = deps.auth.getCachedSemesters()?.items.find((s) => s.id === semId);
+    const label = cachedSem?.label ?? cache.schedule.semesterLabel ?? '';
+    const lm = /^(\d{4}-\d{4})-([12])$/.exec(label.trim());
+    if (lm) {
+      const termNum = lm[2] === '1' ? '第1学期' : '第2学期';
+      startDate = UESTC_CALENDAR_REFERENCE.find(
+        (t) => t.academicYear === lm[1] && t.semester.includes(termNum)
+      )?.startDate;
+    }
+    if (!startDate && !label) {
+      const cal = deps.life.getCalendar();
+      startDate = cal.currentTerm?.startDate;
+    }
+  }
+  if (!startDate) {
+    throw new AppError(
+      'input',
+      `未能根据本地校历自动匹配学期 ${semId} 的第 1 周周一日期，请通过 ?startDate=YYYY-MM-DD 或命令行 --start-date 显式指定`
+    );
+  }
+  const events = buildScheduleIcsEvents(cache.schedule.courses, startDate);
+  return renderIcs(`UESTC 课表 (${semId})`, events);
+}
+
+function buildExamsIcsFromCache(deps: UiServerDeps): string {
+  const cache = loadOwnAcademicCache(deps);
+  if (!cache.exams || cache.exams.exams.length === 0) {
+    throw new AppError('input', '尚无本地考表缓存，请先点击「同步教务课表」');
+  }
+  const built = buildExamIcsEvents(cache.exams.exams);
+  return renderIcs(`UESTC 考表 (${cache.exams.semesterId})`, built.events);
+}
+
+export async function exportStaticDashboardHtml(
+  deps: UiServerDeps,
+  outputPath: string,
+  offline = false
+): Promise<{ file: string; generatedAt: number }> {
+  writeDiag(offline ? '正在基于本地缓存生成离线静态 HTML 快照...' : '正在采集实时校园数据并生成静态 HTML 快照...');
+  const rawBrief = await deps.today.buildBrief({ offline });
+  const rawCache = loadOwnAcademicCache(deps);
+  let powerTrend = null;
+  let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
+  try {
+    powerTrend = deps.power.getTrend(rawBrief.power?.roomName, 30);
+    powerHistory = deps.power.getHistory(rawBrief.power?.roomName, 30).snapshots;
+  } catch {
+    // 尚无本地电费快照
+  }
+
+  // 静态快照默认对明文学号和一卡通卡号脱敏，避免离线文件意外外泄完整个人标识
+  const maskedBrief = {
+    ...rawBrief,
+    principal: rawBrief.principal ? maskIdentifier(rawBrief.principal) : null,
+    ...(rawBrief.ecard
+      ? {
+          ecard: {
+            ...rawBrief.ecard,
+            ...(rawBrief.ecard.cardNo ? { cardNo: maskIdentifier(rawBrief.ecard.cardNo) } : {}),
+          },
+        }
+      : {}),
+  };
+  const maskedCache: AcademicCacheStore = {
+    ...rawCache,
+    ...(rawCache.principal ? { principal: maskIdentifier(rawCache.principal) } : {}),
+  };
+  const extraSecrets = collectRuntimeSecrets(deps, []);
+  const sanitizedSnapshot = sanitizeJsonValue(
+    {
+      mode: 'static',
+      brief: maskedBrief,
+      cache: maskedCache,
+      powerTrend,
+      powerHistory,
+    },
+    extraSecrets
+  ) as StaticDashboardSnapshot;
+
+  const nonce = crypto.randomBytes(16).toString('base64');
+  const html = renderDashboardHtml({
+    nonce,
+    staticSnapshot: sanitizedSnapshot,
+  });
+  // 私有文件 0600 权限 + 祖先符号链接检查 + O_EXCL 原子写入
+  const saved = writeIcsFile(outputPath, html, 0o600);
+  return { file: saved, generatedAt: rawBrief.generatedAt };
+}
+
+export function openUrlInDefaultBrowser(url: string): void {
+  if (UNSAFE_BROWSER_URL_CHARS.test(url)) {
+    return;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== '127.0.0.1' && host !== 'localhost') {
+    return;
+  }
+  const safeUrl = parsed.toString();
+  try {
+    let cmd: string;
+    let args: string[];
+    if (process.platform === 'darwin') {
+      cmd = 'open';
+      args = [safeUrl];
+    } else if (process.platform === 'win32') {
+      // 不经过 cmd.exe，杜绝 Windows shell 元字符注入
+      cmd = 'rundll32.exe';
+      args = ['url.dll,FileProtocolHandler', safeUrl];
+    } else {
+      cmd = 'xdg-open';
+      args = [safeUrl];
+    }
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    child.unref();
+  } catch {
+    // 无法自动拉起浏览器时仅依赖 stderr URL 提示
+  }
+}
+
+export async function startUiServer(
+  deps: UiServerDeps,
+  options: { port?: number } = {}
+): Promise<StartedUiServer> {
+  // 拆分一次性启动令牌（用于 URL 换 Cookie，短 TTL 且用后作废）与独立会话 Cookie 令牌
+  const bootstrapToken = crypto.randomBytes(24).toString('hex');
+  const sessionToken = crypto.randomBytes(24).toString('hex');
+  const bootstrapExpiresAt = Date.now() + BOOTSTRAP_TOKEN_TTL_MS;
+  let bootstrapConsumed = false;
+  let syncInFlight = false;
+  let boundPort = options.port ?? 3721;
+
+  const extraSecrets = (): string[] => collectRuntimeSecrets(deps, [bootstrapToken, sessionToken]);
+
+  const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
+    // 1. 严格校验 Host 头，彻底防 DNS Rebinding
+    if (!isAllowedLocalHostHeader(req.headers.host, boundPort)) {
+      sendJson(res, 403, { ok: false, error: { kind: 'security', message: '拒绝非法 Host 头访问' } }, extraSecrets());
+      return;
+    }
+
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', `http://127.0.0.1:${boundPort}`);
+    } catch {
+      sendJson(res, 400, { ok: false, error: { kind: 'input', message: '请求 URL 格式非法' } }, extraSecrets());
+      return;
+    }
+
+    const cookies = parseCookieHeader(req.headers.cookie);
+    const cookieAuthed = constantTimeTokenEquals(cookies.get(TOKEN_COOKIE_NAME), sessionToken);
+
+    // 2. 一次性入口令牌换独立 HttpOnly SameSite=Strict Cookie，立即作废入口令牌并 302 清除地址栏
+    if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
+      if (cookieAuthed) {
+        applySecurityHeaders(res);
+        res.writeHead(302, { Location: '/' });
+        res.end();
+        return;
+      }
+      const queryToken = url.searchParams.get('token') ?? '';
+      const tokenValid =
+        !bootstrapConsumed &&
+        Date.now() <= bootstrapExpiresAt &&
+        constantTimeTokenEquals(queryToken, bootstrapToken);
+      if (!tokenValid) {
+        sendJson(
+          res,
+          401,
+          { ok: false, error: { kind: 'security', message: '访问令牌无效、已使用或已过期，请重启控制台获取新链接' } },
+          extraSecrets()
+        );
+        return;
+      }
+      bootstrapConsumed = true;
+      applySecurityHeaders(res);
+      res.writeHead(302, {
+        'Set-Cookie': `${TOKEN_COOKIE_NAME}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/`,
+        Location: '/',
+      });
+      res.end();
+      return;
+    }
+
+    // 3. 其余全部页面与 API 强校验独立会话 HttpOnly Cookie
+    if (!cookieAuthed) {
+      sendJson(
+        res,
+        401,
+        {
+          ok: false,
+          error: {
+            kind: 'security',
+            message: '缺少有效本地控制台访问令牌，请通过终端打印的带 token 链接打开',
+          },
+        },
+        extraSecrets()
+      );
+      return;
+    }
+
+    // 4. 写操作（POST）强制校验非空同源 Origin、自定义头 X-Uestc-Ui 与请求体大小上限
+    if (req.method === 'POST') {
+      if (!isAllowedLocalOrigin(req.headers.origin, boundPort, true) || req.headers['x-uestc-ui'] !== '1') {
+        sendJson(
+          res,
+          403,
+          {
+            ok: false,
+            error: { kind: 'security', message: '拦截跨站写请求（缺少同源 Origin 或安全请求头）' },
+          },
+          extraSecrets()
+        );
+        return;
+      }
+      await drainLimitedRequestBody(req);
+    }
+
+    if (req.method === 'GET' && url.pathname === '/') {
+      const nonce = crypto.randomBytes(16).toString('base64');
+      const html = renderDashboardHtml({ nonce });
+      applySecurityHeaders(res, nonce);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/dashboard') {
+      const brief = await deps.today.buildBrief({ offline: false });
+      const cache = loadOwnAcademicCache(deps);
+      let powerTrend = null;
+      let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
+      try {
+        powerTrend = deps.power.getTrend(brief.power?.roomName, 30);
+        powerHistory = deps.power.getHistory(brief.power?.roomName, 30).snapshots;
+      } catch {
+        // ignore
+      }
+      sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          data: {
+            brief,
+            courses: cache.schedule?.courses ?? [],
+            exams: cache.exams?.exams ?? [],
+            powerTrend,
+            powerHistory,
+          },
+        },
+        extraSecrets()
+      );
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/lib/search') {
+      const q = url.searchParams.get('q') ?? '';
+      const limit = Number.parseInt(url.searchParams.get('limit') ?? '10', 10) || 10;
+      const data = await deps.life.searchLibrary(q, limit);
+      sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/lib/detail') {
+      const id = url.searchParams.get('id') ?? '';
+      const data = await deps.life.getLibraryBookDetail(id);
+      sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/teacher/search') {
+      const q = url.searchParams.get('q') ?? '';
+      const limit = Number.parseInt(url.searchParams.get('limit') ?? '15', 10) || 15;
+      const data = await deps.life.searchTeachers(q, limit);
+      sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/ics/schedule') {
+      const explicitStart = url.searchParams.get('startDate') ?? undefined;
+      const ics = buildScheduleIcsFromCache(deps, explicitStart);
+      applySecurityHeaders(res);
+      res.writeHead(200, {
+        'Content-Type': 'text/calendar; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="uestc-schedule.ics"',
+      });
+      res.end(ics);
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/ics/exams') {
+      const ics = buildExamsIcsFromCache(deps);
+      applySecurityHeaders(res);
+      res.writeHead(200, {
+        'Content-Type': 'text/calendar; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="uestc-exams.ics"',
+      });
+      res.end(ics);
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/eams/sync') {
+      if (syncInFlight) {
+        sendJson(
+          res,
+          409,
+          { ok: false, error: { kind: 'service', message: '已有教务同步任务正在执行，请稍候完成' } },
+          extraSecrets()
+        );
+        return;
+      }
+      syncInFlight = true;
+      try {
+        // 共享同一个 deps.auth 与 CookieJar，避免多实例覆写 session.enc.json 竞争
+        let isLoopbackTest = false;
+        if (deps.eamsBase) {
+          try {
+            isLoopbackTest = isLoopbackHost(new URL(deps.eamsBase).hostname);
+          } catch {
+            isLoopbackTest = false;
+          }
+        }
+        const useWebVpnForSync = deps.auth.http.useWebVpn || !isLoopbackTest;
+        const syncHttp =
+          deps.auth.http.useWebVpn === useWebVpnForSync
+            ? deps.auth.http
+            : deps.auth.http.clone({ useWebVpn: useWebVpnForSync });
+        const syncSub = new SubsystemManager(deps.auth, syncHttp);
+        const syncEams = new EamsService(deps.auth, syncSub, deps.eamsBase, syncHttp);
+        const data = await syncEams.syncAcademicCache();
+        sendJson(res, 200, { ok: true, data }, extraSecrets());
+      } finally {
+        syncInFlight = false;
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/power/query') {
+      const data = await deps.power.query();
+      sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
+    sendJson(res, 404, { ok: false, error: { kind: 'input', message: '未找到请求的接口路径' } }, extraSecrets());
+  };
+
+  const server = http.createServer((req, res) => {
+    void handleRequest(req, res).catch((err) => {
+      const status =
+        isAppError(err) && err.kind === 'input'
+          ? 400
+          : isAppError(err) && err.kind === 'security'
+            ? 403
+            : isAppError(err) && err.kind === 'unauthenticated'
+              ? 401
+              : 500;
+      try {
+        sendError(res, status, err, extraSecrets());
+      } catch {
+        if (!res.writableEnded) res.destroy();
+      }
+    });
+  });
+
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 60_000;
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(boundPort, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+
+  const addr = server.address() as AddressInfo;
+  boundPort = addr.port;
+  const baseUrl = `http://127.0.0.1:${boundPort}`;
+  const launchUrl = `${baseUrl}/?token=${bootstrapToken}`;
+
+  return {
+    server,
+    port: boundPort,
+    token: bootstrapToken,
+    baseUrl,
+    launchUrl,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        if (typeof server.closeAllConnections === 'function') {
+          server.closeAllConnections();
+        }
+      }),
+  };
+}
+
+export async function runUiCommand(
+  deps: UiServerDeps,
+  options: { port?: number; noOpen?: boolean; exportHtmlPath?: string; offline?: boolean }
+): Promise<unknown> {
+  if (options.exportHtmlPath) {
+    return exportStaticDashboardHtml(deps, options.exportHtmlPath, Boolean(options.offline));
+  }
+
+  const started = await startUiServer(deps, {
+    ...(options.port !== undefined ? { port: options.port } : {}),
+  });
+
+  writeDiag(`电子科技大学本地可视化控制台已启动（仅监听 127.0.0.1，按 Ctrl+C 退出）：`);
+  // 控制台一次性访问链接直接输出至 stderr 供用户本机打开（进页面后立即 302 转为 HttpOnly Cookie 并清除地址栏）
+  process.stderr.write(`[uestc] 访问地址：${started.launchUrl}\n`);
+
+  if (!options.noOpen) {
+    openUrlInDefaultBrowser(started.launchUrl);
+  }
+
+  await new Promise<void>((resolve) => {
+    const shutdown = (): void => {
+      process.off('SIGINT', shutdown);
+      process.off('SIGTERM', shutdown);
+      void started.close().then(() => resolve());
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  });
+
+  return {
+    stopped: true,
+    port: started.port,
+  };
+}

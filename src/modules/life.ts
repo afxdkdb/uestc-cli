@@ -1,0 +1,1062 @@
+import type { UestcAuth } from '../auth/idas.js';
+import {
+  looksUnauthenticated,
+  SUBSYSTEM_REGISTRY,
+  type SubsystemManager,
+  type SubsystemName,
+} from '../auth/subsystem.js';
+import { AppError } from '../core/errors.js';
+import { extractHtmlTables, stripHtmlTags } from '../core/html.js';
+import { addDaysUtc, formatUtcYmd, parseIsoDate, renderIcs, writeIcsFile, type IcsEvent } from '../core/ics.js';
+import { redactUrl, sanitizeExternalText } from '../core/redact.js';
+import { toWebVpnUrl } from '../core/webvpn.js';
+import { ONLINE_SITE_BASE } from './power.js';
+
+export const ECARD_BASE = 'https://ecard.uestc.edu.cn';
+export const LIB_BASE = 'https://lib.uestc.edu.cn';
+export const OPAC_BASE = 'https://opac.uestc.edu.cn';
+const OPAC_DEFAULT_GROUP_CODE = '800310';
+const OPAC_MAPPING_PATH = 'uestc';
+
+export interface LibraryBookItem {
+  recordId: string;
+  title: string;
+  author: string;
+  publisher: string;
+  publishYear: string;
+  isbn: string;
+  callClassNo: string;
+  physicalCount: number;
+  abstract?: string;
+}
+
+export interface PortalNoticeItem {
+  id: string;
+  title: string;
+  publishTime: string;
+  isTop: boolean;
+}
+
+export interface PortalMessageItem {
+  id: string;
+  time: string;
+  hasRead: boolean;
+  sourceName: string;
+  title: string;
+}
+
+export interface PortalTodoItem {
+  id: string;
+  title: string;
+  status: string;
+  time: string;
+}
+
+export interface PortalInboxReport {
+  unreadEmails: number;
+  todoCount: number;
+  todos: PortalTodoItem[];
+  messageTotal: number;
+  unreadMessages: number;
+  messages: PortalMessageItem[];
+}
+
+export interface LibraryHoldingItem {
+  callNo: string;
+  barcode: string;
+  campus: string;
+  location: string;
+  status: string;
+  available: boolean;
+}
+
+export interface LibraryBookDetail {
+  recordId: string;
+  title: string;
+  fields: Array<{ label: string; value: string }>;
+  totalHoldings: number;
+  availableHoldings: number;
+  holdings: LibraryHoldingItem[];
+}
+
+export interface TeacherProfileItem {
+  name: string;
+  account: string;
+  homepageUrl: string;
+}
+
+export interface NextBusDeparture {
+  direction: 'qsh-sh' | 'sh-qsh';
+  routeName: string;
+  boardingPoint: string;
+  nextTime: string | null;
+  minutesUntil: number | null;
+  upcoming: string[];
+  dayType: 'weekday' | 'weekend';
+  nextDayFirst?: string;
+  nextDayType?: 'weekday' | 'weekend';
+}
+
+function isPortalAuthError(json: Record<string, unknown>): boolean {
+  const code = json.e;
+  const msg = typeof json.m === 'string' ? json.m : '';
+  return (
+    code === 10001 ||
+    code === 401 ||
+    code === 403 ||
+    code === -1 ||
+    /未登录|登录|会话|token|auth|失效|过期/i.test(msg)
+  );
+}
+
+const SHUTTLE_DEPARTURES: Record<'qsh-sh' | 'sh-qsh', { weekday: string[]; weekend: string[] }> = {
+  'qsh-sh': {
+    weekday: ['07:10', '07:20', '07:30', '07:45', '08:00', '08:30', '10:20', '12:15', '13:30', '16:40', '17:40', '18:30', '20:30', '21:30'],
+    weekend: ['08:00', '09:30', '12:30', '16:30', '18:30', '21:00'],
+  },
+  'sh-qsh': {
+    weekday: ['07:10', '07:20', '07:30', '07:45', '09:30', '12:30', '13:30', '15:30', '17:30', '18:30', '20:00', '21:00'],
+    weekend: ['08:00', '10:00', '13:00', '17:00', '19:00', '21:00'],
+  },
+};
+
+export interface CampusCalendarTerm {
+  academicYear: string;
+  semester: string;
+  startDate: string; // YYYY-MM-DD (第 1 周周一)
+  totalWeeks: number;
+  note: string;
+}
+
+/**
+ * 电子科技大学标准校历参考（免认证可用；以教务处当学期正式校历通知为准）。
+ */
+export const UESTC_CALENDAR_REFERENCE: readonly CampusCalendarTerm[] = [
+  {
+    academicYear: '2025-2026',
+    semester: '第2学期（春）',
+    startDate: '2026-03-02',
+    totalWeeks: 20,
+    note: '参考校历（请以教务处官网正式校历为准）',
+  },
+  {
+    academicYear: '2026-2027',
+    semester: '第1学期（秋）',
+    startDate: '2026-08-31',
+    totalWeeks: 20,
+    note: '参考校历（请以教务处官网正式校历为准）',
+  },
+  {
+    academicYear: '2026-2027',
+    semester: '第2学期（春）',
+    startDate: '2027-03-01',
+    totalWeeks: 20,
+    note: '参考校历（请以教务处官网正式校历为准）',
+  },
+];
+
+export interface BusRouteInfo {
+  id: string;
+  name: string;
+  direction: 'qsh-sh' | 'sh-qsh' | 'campus';
+  boardingPoint: string;
+  scheduleSummary: string[];
+  officialNote: string;
+}
+
+export const UESTC_BUS_REFERENCE: readonly BusRouteInfo[] = [
+  {
+    id: 'shuttle-qsh-sh',
+    name: '校际通勤交通车（清水河 → 沙河）',
+    direction: 'qsh-sh',
+    boardingPoint: '清水河校区主楼西侧 / 学子餐厅附近交通车乘车点',
+    scheduleSummary: [
+      '工作日早高峰 07:10–08:30 密集发车，午间及晚间 12:15 / 16:40 / 17:40 / 18:30 / 21:30 常规班次',
+      '周末与节假日班次缩减，请以成电在线企业微信「校车预约」实时班次为准',
+    ],
+    officialNote: '发车时刻随寒暑假与学期调整，乘车前请在企业微信「成电在线」核对实时班次与预约',
+  },
+  {
+    id: 'shuttle-sh-qsh',
+    name: '校际通勤交通车（沙河 → 清水河）',
+    direction: 'sh-qsh',
+    boardingPoint: '沙河校区主楼前 / 阳光餐厅乘车点',
+    scheduleSummary: [
+      '工作日早高峰 07:10–07:45 密集发车，日间 09:30 / 12:30 / 13:30 / 17:30 / 21:00 常规班次',
+      '周末与节假日班次缩减，请以成电在线企业微信「校车预约」实时班次为准',
+    ],
+    officialNote: '发车时刻随寒暑假与学期调整，乘车前请在企业微信「成电在线」核对实时班次与预约',
+  },
+  {
+    id: 'campus-396',
+    name: '396 路校园环线（清水河校内）',
+    direction: 'campus',
+    boardingPoint: '清水河校区内各组团/品学楼/立人楼/图书馆/主楼站点',
+    scheduleSummary: [
+      '教学日课间高峰循环发车，刷校园一卡通或电子校园卡乘车',
+    ],
+    officialNote: '具体首末班时间以校园公交站牌及后勤保障部通知为准',
+  },
+];
+
+export interface DoctorCheckResult {
+  name: string;
+  url: string;
+  reachable: boolean;
+  status?: number;
+  latencyMs: number;
+  error?: string;
+}
+
+export class CampusLifeService {
+  constructor(
+    private readonly auth: UestcAuth,
+    private readonly subsystems: SubsystemManager,
+    private readonly siteBase = ONLINE_SITE_BASE,
+    private readonly ecardBase = ECARD_BASE
+  ) {}
+
+  async getPortalUserInfo(): Promise<Record<string, unknown>> {
+    return this.subsystems.withReadRetry('online', async () => {
+      const resp = await this.auth.http.get(`${this.siteBase}/user_info`, {
+        channel: 'campus',
+        headers: { Accept: 'application/json, text/plain, */*' },
+      });
+      if (looksUnauthenticated(resp)) {
+        throw new AppError('unauthenticated', '融合门户会话已过期');
+      }
+      let json: Record<string, unknown>;
+      try {
+        json = JSON.parse(resp.body) as Record<string, unknown>;
+      } catch {
+        throw new AppError('schema_changed', '融合门户 user_info 返回非 JSON');
+      }
+      if (json.e !== 0) {
+        throw new AppError('unauthenticated', '融合门户 user_info 返回未认证状态');
+      }
+      const payload = (json.d && typeof json.d === 'object'
+        ? json.d
+        : json) as Record<string, unknown>;
+      const principalCandidate =
+        (typeof payload.account === 'string' && payload.account.trim()) ||
+        (typeof payload.user_number === 'string' && payload.user_number.trim()) ||
+        '';
+      if (principalCandidate) {
+        this.auth.setPrincipal(principalCandidate);
+      }
+      return payload;
+    });
+  }
+
+  async getPortalNotices(limit = 10): Promise<{
+    total: number;
+    count: number;
+    notices: PortalNoticeItem[];
+  }> {
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+    return this.subsystems.withReadRetry('online', async () => {
+      const resp = await this.auth.http.get(
+        `${this.siteBase}/school_notice/lists?page=1&limit=${safeLimit}`,
+        {
+          channel: 'campus',
+          headers: {
+            Referer: 'https://online.uestc.edu.cn/page/',
+            Accept: 'application/json, text/plain, */*',
+          },
+        }
+      );
+      if (looksUnauthenticated(resp)) {
+        throw new AppError('unauthenticated', '融合门户会话已过期');
+      }
+      let json: Record<string, unknown>;
+      try {
+        json = JSON.parse(resp.body) as Record<string, unknown>;
+      } catch {
+        throw new AppError('schema_changed', '校内通知接口返回非 JSON');
+      }
+      if (json.e !== 0) {
+        if (isPortalAuthError(json)) {
+          throw new AppError('unauthenticated', '融合门户通知接口返回未认证状态');
+        }
+        throw new AppError('service', `校内通知接口返回异常：${sanitizeExternalText(String(json.m ?? json.e), 80)}`);
+      }
+      const d = (json.d && typeof json.d === 'object' ? json.d : {}) as Record<string, unknown>;
+      const rawList = Array.isArray(d.list) ? d.list.slice(0, safeLimit) : [];
+      const notices: PortalNoticeItem[] = [];
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        notices.push({
+          id: sanitizeExternalText(String(rec.id ?? ''), 48),
+          title: sanitizeExternalText(String(rec.title ?? ''), 200),
+          publishTime: sanitizeExternalText(String(rec.publish_time ?? rec.create_time ?? ''), 40),
+          isTop: rec.is_top === 1 || rec.is_top === true,
+        });
+      }
+      return {
+        total: typeof d.total === 'number' ? d.total : notices.length,
+        count: notices.length,
+        notices,
+      };
+    });
+  }
+
+  async getPortalInbox(limit = 10): Promise<PortalInboxReport> {
+    const safeLimit = Math.max(1, Math.min(30, Math.floor(limit)));
+    return this.subsystems.withReadRetry('online', async () => {
+      const headers = {
+        Referer: 'https://online.uestc.edu.cn/page/',
+        Accept: 'application/json, text/plain, */*',
+      };
+      const [emailResp, todoResp, msgResp] = await Promise.all([
+        this.auth.http.get(`${this.siteBase}/get_num_email`, { channel: 'campus', headers }),
+        this.auth.http.get(`${this.siteBase}/get_my_daiban_list?page=1&limit=${safeLimit}`, { channel: 'campus', headers }),
+        this.auth.http.get(`${this.siteBase}/get_msg_list?page=1&limit=${safeLimit}`, { channel: 'campus', headers }),
+      ]);
+      if (looksUnauthenticated(emailResp) || looksUnauthenticated(todoResp) || looksUnauthenticated(msgResp)) {
+        throw new AppError('unauthenticated', '融合门户会话已过期');
+      }
+
+      const parsePortalJson = (body: string, label: string): Record<string, unknown> => {
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(body) as Record<string, unknown>;
+        } catch {
+          throw new AppError('unauthenticated', `融合门户${label}接口返回非 JSON，会话可能已失效`);
+        }
+        if (parsed.e !== 0 && parsed.e !== undefined) {
+          if (isPortalAuthError(parsed)) {
+            throw new AppError('unauthenticated', `融合门户${label}接口会话已失效`);
+          }
+          return {};
+        }
+        return parsed;
+      };
+
+      const ej = parsePortalJson(emailResp.body, '未读邮件');
+      const ed = (ej.d && typeof ej.d === 'object' ? ej.d : {}) as Record<string, unknown>;
+      const unreadEmails = typeof ed.emailNum === 'number' ? ed.emailNum : Number.parseInt(String(ed.emailNum ?? '0'), 10) || 0;
+
+      const tj = parsePortalJson(todoResp.body, '大厅待办');
+      const td = (tj.d && typeof tj.d === 'object' ? tj.d : {}) as Record<string, unknown>;
+      const rawTodos = Array.isArray(td.data) ? td.data.slice(0, safeLimit) : [];
+      const todos: PortalTodoItem[] = rawTodos
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((rec) => ({
+          id: sanitizeExternalText(String(rec.id ?? rec.inst_id ?? ''), 40),
+          title: sanitizeExternalText(String(rec.title ?? rec.name ?? rec.app_name ?? ''), 160),
+          status: sanitizeExternalText(String(rec.status_name ?? rec.status ?? ''), 40),
+          time: sanitizeExternalText(String(rec.create_time ?? rec.time ?? ''), 40),
+        }));
+      const todoCount = typeof td.total === 'number' ? td.total : todos.length;
+
+      const mj = parsePortalJson(msgResp.body, '群发消息');
+      const md = (mj.d && typeof mj.d === 'object' ? mj.d : {}) as Record<string, unknown>;
+      const rawMsgs = Array.isArray(md.data) ? md.data.slice(0, safeLimit) : [];
+      const messages: PortalMessageItem[] = rawMsgs
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((rec) => ({
+          id: sanitizeExternalText(String(rec.log_id ?? rec.id ?? ''), 40),
+          time: sanitizeExternalText(String(rec.time ?? ''), 40),
+          hasRead: rec.has_read === true || rec.has_read === 1,
+          sourceName: sanitizeExternalText(String(rec.source_name ?? ''), 64),
+          title: sanitizeExternalText(String(rec.title ?? ''), 240),
+        }));
+      const messageTotal = typeof md.count === 'number' ? md.count : messages.length;
+      const unreadMessages = messages.filter((m) => !m.hasRead).length;
+
+      return {
+        unreadEmails,
+        todoCount,
+        todos,
+        messageTotal,
+        unreadMessages,
+        messages,
+      };
+    });
+  }
+
+  async searchTeachers(name: string, limit = 20): Promise<{
+    query: string;
+    count: number;
+    teachers: TeacherProfileItem[];
+  }> {
+    const clean = name.trim();
+    if (!clean) {
+      throw new AppError('input', '教师检索关键词不能为空');
+    }
+    if (clean.length > 120) {
+      throw new AppError('input', '教师检索关键词长度不能超过 120 个字符');
+    }
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+    return this.subsystems.withReadRetry('online', async () => {
+      const resp = await this.auth.http.get(
+        `${this.siteBase}/teacherhome/search?name=${encodeURIComponent(clean)}`,
+        {
+          channel: 'campus',
+          headers: {
+            Referer: 'https://online.uestc.edu.cn/page/',
+            Accept: 'application/json, text/plain, */*',
+          },
+        }
+      );
+      if (looksUnauthenticated(resp)) {
+        throw new AppError('unauthenticated', '融合门户会话已过期');
+      }
+      let json: Record<string, unknown>;
+      try {
+        json = JSON.parse(resp.body) as Record<string, unknown>;
+      } catch {
+        throw new AppError('schema_changed', '教师主页检索接口返回非 JSON');
+      }
+      if (json.e !== 0) {
+        if (isPortalAuthError(json)) {
+          throw new AppError('unauthenticated', '融合门户教师检索返回未认证状态');
+        }
+        throw new AppError('service', `教师主页检索返回异常：${sanitizeExternalText(String(json.m ?? json.e), 80)}`);
+      }
+      const arr = Array.isArray(json.d) ? json.d.slice(0, safeLimit) : [];
+      const teachers: TeacherProfileItem[] = arr
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((rec) => ({
+          name: sanitizeExternalText(String(rec.name ?? ''), 64),
+          account: sanitizeExternalText(String(rec.account ?? ''), 32),
+          homepageUrl: sanitizeExternalText(String(rec.homepage_url ?? rec.home_url ?? ''), 240),
+        }))
+        .filter((t) => t.name.length > 0);
+      return {
+        query: clean,
+        count: teachers.length,
+        teachers,
+      };
+    });
+  }
+
+  async getEcardInfo(): Promise<{
+    source: 'portal' | 'ecard_legacy';
+    balanceCny?: number;
+    cardNo?: string;
+    account?: string;
+    validUntil?: string;
+    statusCode?: string;
+    statusText?: string;
+    info: Record<string, string>;
+    url: string;
+  }> {
+    // 优先走融合门户官方一卡通 JSON 接口（公网 1 秒直达，免 --webvpn）
+    try {
+      const portalRes = await this.subsystems.withReadRetry('online', async () => {
+        const url = `${this.siteBase}/get_ykt`;
+        const resp = await this.auth.http.get(url, {
+          channel: 'campus',
+          headers: {
+            Referer: 'https://online.uestc.edu.cn/page/',
+            Accept: 'application/json, text/plain, */*',
+          },
+        });
+        if (looksUnauthenticated(resp)) {
+          throw new AppError('unauthenticated', '融合门户会话已过期');
+        }
+        let json: Record<string, unknown>;
+        try {
+          json = JSON.parse(resp.body) as Record<string, unknown>;
+        } catch {
+          throw new AppError('unauthenticated', '融合门户一卡通接口返回非 JSON，会话可能已失效');
+        }
+        if (json.e !== 0) {
+          if (isPortalAuthError(json)) {
+            throw new AppError('unauthenticated', '融合门户一卡通接口会话已失效');
+          }
+          return null;
+        }
+        if (!json.d || typeof json.d !== 'object') {
+          return null;
+        }
+        const d = json.d as Record<string, unknown>;
+        const rawBal = typeof d.KYE === 'number' ? d.KYE : Number.parseFloat(String(d.KYE ?? ''));
+        const balanceCny = Number.isFinite(rawBal) ? Number(rawBal.toFixed(2)) : undefined;
+        const cardNo = d.KH !== undefined && d.KH !== null ? sanitizeExternalText(String(d.KH), 32) : '';
+        const account = d.YHZH !== undefined && d.YHZH !== null ? sanitizeExternalText(String(d.YHZH), 32) : '';
+        const validUntil = d.KYXQ !== undefined && d.KYXQ !== null ? sanitizeExternalText(String(d.KYXQ), 32) : '';
+        const statusCode = d.KZTDM !== undefined && d.KZTDM !== null ? sanitizeExternalText(String(d.KZTDM), 16) : '';
+        const statusText = statusCode === '1' ? '正常' : statusCode === '2' ? '挂失/冻结' : statusCode || '未知';
+        if (account) {
+          this.auth.setPrincipal(account);
+        }
+        const info: Record<string, string> = {};
+        if (balanceCny !== undefined) info['余额'] = balanceCny.toFixed(2);
+        if (cardNo) info['卡号'] = cardNo;
+        if (account) info['学号'] = account;
+        if (validUntil) info['有效期'] = validUntil;
+        if (statusText) info['卡状态'] = statusText;
+        return {
+          source: 'portal' as const,
+          ...(balanceCny !== undefined ? { balanceCny } : {}),
+          ...(cardNo ? { cardNo } : {}),
+          ...(account ? { account } : {}),
+          ...(validUntil ? { validUntil } : {}),
+          ...(statusCode ? { statusCode } : {}),
+          statusText,
+          info,
+          url: redactUrl(url),
+        };
+      });
+      if (portalRes && Object.keys(portalRes.info).length > 0) {
+        return portalRes;
+      }
+    } catch (err) {
+      if (err instanceof AppError && err.kind === 'unauthenticated') {
+        throw err;
+      }
+      // 融合门户接口异常时回退旧一卡通门户
+    }
+
+    return this.subsystems.withReadRetry('ecard', async () => {
+      const url = `${this.ecardBase}/web/guest/personal`;
+      const resp = await this.auth.http.get(url, { channel: 'campus' });
+      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', '一卡通会话已过期');
+      const tables = extractHtmlTables(resp.body);
+      const info: Record<string, string> = {};
+      for (const t of tables) {
+        for (const row of t.rows) {
+          for (let i = 0; i + 1 < row.length; i += 2) {
+            const k = (row[i] ?? '').replace(/[：:]+$/, '').trim();
+            const v = (row[i + 1] ?? '').trim();
+            if (k && v && k.length <= 24) info[k] = v;
+          }
+        }
+      }
+      const balanceMatch = /余额[^0-9]{0,12}(\d+(?:\.\d{1,2})?)/.exec(stripHtmlTags(resp.body));
+      if (balanceMatch?.[1] && !info['余额']) {
+        info['余额'] = balanceMatch[1];
+      }
+      if (Object.keys(info).length === 0) {
+        throw new AppError('schema_changed', '未能从一卡通门户提取卡片信息', {
+          hint: '一卡通旧门户在校外通常需 --webvpn，或在电子校园卡（支付宝/企微）查看',
+          details: { url: redactUrl(resp.url), status: resp.status },
+        });
+      }
+      return { source: 'ecard_legacy' as const, info, url: redactUrl(resp.url) };
+    });
+  }
+
+  async getEcardBills(options: { startDate?: string; endDate?: string } = {}): Promise<{
+    count: number;
+    bills: Array<Record<string, string>>;
+  }> {
+    if (options.startDate) parseIsoDate(options.startDate);
+    if (options.endDate) parseIsoDate(options.endDate);
+    return this.subsystems.withReadRetry('ecard', async () => {
+      const url = `${this.ecardBase}/web/guest/personal?p_p_id=transDtl_WAR_ecardportlet&p_p_lifecycle=0&p_p_state=exclusive&p_p_mode=view&p_p_col_id=column-4&p_p_col_count=1&_transDtl_WAR_ecardportlet_action=dtlmoreview`;
+      const form: Record<string, string> = {};
+      if (options.startDate) form.startDate = options.startDate;
+      if (options.endDate) form.endDate = options.endDate;
+      const resp =
+        Object.keys(form).length > 0
+          ? await this.auth.http.postForm(url, form, { channel: 'campus' })
+          : await this.auth.http.get(url, { channel: 'campus' });
+      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', '一卡通会话已过期');
+      const tables = extractHtmlTables(resp.body);
+      const target = tables.find(
+        (t) => t.headers.some((h) => h.includes('交易') || h.includes('金额') || h.includes('余额')) || t.rows.length > 0
+      );
+      if (!target) {
+        return { count: 0, bills: [] };
+      }
+      const bills = target.rows.map((row) => {
+        const rec: Record<string, string> = {};
+        for (let i = 0; i < row.length; i++) {
+          rec[target.headers[i] || `col_${i + 1}`] = row[i] ?? '';
+        }
+        return rec;
+      });
+      return { count: bills.length, bills };
+    });
+  }
+
+  /**
+   * 一卡通挂失（高危不可逆写操作）：
+   * 1) 未传 confirm=true 时绝不发送网络请求，仅返回 dry-run 预演；
+   * 2) 确认执行时单次发送（doOnce），绝不自动重放。
+   */
+  async reportEcardLoss(options: { confirm: boolean; cardPassword?: string }): Promise<{
+    dryRun: boolean;
+    executed: boolean;
+    message: string;
+  }> {
+    if (!options.confirm) {
+      return {
+        dryRun: true,
+        executed: false,
+        message: '一卡通挂失属于高危不可逆操作：当前仅预演，未发送请求。如确认挂失请显式传入 --confirm',
+      };
+    }
+    await this.subsystems.ensureReady('ecard', false);
+    const url = `${this.ecardBase}/web/guest/personal?p_p_id=cardInfo_WAR_ecardportlet&p_p_lifecycle=2&p_p_state=normal&p_p_mode=view&p_p_resource_id=loseCard&p_p_cacheability=cacheLevelPage&p_p_col_id=column-2&p_p_col_count=1`;
+    const form: Record<string, string> = {};
+    if (options.cardPassword) form.password = options.cardPassword;
+    let resp;
+    try {
+      resp = await this.auth.http.postForm(url, form, { channel: 'campus' });
+    } catch (err) {
+      throw new AppError(
+        'uncertain',
+        '一卡通挂失请求已发出但网络结果不确定，禁止自动重试；请先查询一卡通状态或联系卡务部核实',
+        { cause: err }
+      );
+    }
+    if (looksUnauthenticated(resp)) {
+      throw new AppError('unauthenticated', '一卡通会话已过期，未执行挂失');
+    }
+    return {
+      dryRun: false,
+      executed: true,
+      message: sanitizeExternalText(stripHtmlTags(resp.body) || `HTTP ${resp.status}`, 200),
+    };
+  }
+
+  async searchLibrary(keyword: string, limit = 20): Promise<{
+    keyword: string;
+    endpoint: string;
+    total: number;
+    count: number;
+    results: LibraryBookItem[];
+  }> {
+    const cleanKw = keyword.trim();
+    if (!cleanKw) {
+      throw new AppError('input', '图书馆检索关键词不能为空');
+    }
+    if (cleanKw.length > 120) {
+      throw new AppError('input', '图书馆检索关键词长度不能超过 120 个字符');
+    }
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+    const endpoint = `${OPAC_BASE}/find/unify/search`;
+
+    let groupCode = OPAC_DEFAULT_GROUP_CODE;
+    try {
+      const gcResp = await this.auth.http.postJson(
+        `${OPAC_BASE}/find/homePage/getGroupCode`,
+        { mappingPath: OPAC_MAPPING_PATH },
+        {
+          channel: 'campus',
+          useWebVpn: false,
+          timeoutMs: 8_000,
+          headers: {
+            Referer: `${OPAC_BASE}/`,
+            mappingPath: OPAC_MAPPING_PATH,
+          },
+        }
+      );
+      const gcJson = JSON.parse(gcResp.body) as { success?: boolean; data?: { groupCode?: string } };
+      if (gcJson.success && typeof gcJson.data?.groupCode === 'string' && gcJson.data.groupCode) {
+        groupCode = gcJson.data.groupCode;
+      }
+    } catch {
+      // 回退默认成电 groupCode (800310)
+    }
+
+    const resp = await this.auth.http.postJson(
+      endpoint,
+      {
+        docCode: [null],
+        searchFieldContent: cleanKw,
+        searchField: 'keyWord',
+        matchMode: '2',
+        resourceType: [],
+        subject: [],
+        discode1: [],
+        publisher: [],
+        libCode: [],
+        locationId: [],
+        eCollectionIds: [],
+        neweCollectionIds: [],
+        curLocationId: [],
+        campusId: [],
+        kindNo: [],
+        collectionName: [],
+        author: [],
+        langCode: [],
+        countryCode: [],
+        publishBegin: null,
+        publishEnd: null,
+        coreInclude: [],
+        ddType: [],
+        verifyStatus: [],
+        group: [],
+        sortField: 'relevance',
+        sortClause: 'asc',
+        page: 1,
+        rows: safeLimit,
+        onlyOnShelf: null,
+        searchItems: null,
+        newCoreInclude: [],
+        customSub: [],
+        customSub0: [],
+        indexSearch: 1,
+      },
+      {
+        channel: 'campus',
+        useWebVpn: false,
+        headers: {
+          Referer: `${OPAC_BASE}/`,
+          groupCode,
+          mappingPath: OPAC_MAPPING_PATH,
+          'x-lang': 'CHI',
+          'content-language': 'zh_CN',
+        },
+      }
+    );
+
+    let json: Record<string, unknown>;
+    try {
+      json = JSON.parse(resp.body) as Record<string, unknown>;
+    } catch {
+      throw new AppError('schema_changed', '图书馆 OPAC 检索返回非 JSON 响应');
+    }
+    const data = (json.data && typeof json.data === 'object' ? json.data : {}) as Record<string, unknown>;
+    const rawList = Array.isArray(data.searchResult) ? data.searchResult : [];
+    const results: LibraryBookItem[] = [];
+    for (const item of rawList) {
+      if (results.length >= safeLimit) break;
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const classArr = Array.isArray(rec.chiClassNo) ? rec.chiClassNo.map(String) : [];
+      const absRaw = typeof rec.adstract === 'string'
+        ? rec.adstract
+        : typeof rec.abstract === 'string'
+          ? rec.abstract
+          : '';
+      const cleanAbs = absRaw ? sanitizeExternalText(absRaw, 220) : '';
+      results.push({
+        recordId: sanitizeExternalText(String(rec.recordId ?? ''), 40),
+        title: sanitizeExternalText(String(rec.title ?? ''), 200),
+        author: sanitizeExternalText(String(rec.author ?? ''), 120),
+        publisher: sanitizeExternalText(String(rec.publisher ?? ''), 120),
+        publishYear: sanitizeExternalText(String(rec.publishYear ?? ''), 16),
+        isbn: sanitizeExternalText(String(rec.isbn ?? ''), 32),
+        callClassNo: sanitizeExternalText(classArr.join(', '), 64),
+        physicalCount: typeof rec.physicalCount === 'number' ? rec.physicalCount : 0,
+        ...(cleanAbs ? { abstract: cleanAbs } : {}),
+      });
+    }
+
+    return {
+      keyword: cleanKw,
+      endpoint,
+      total: typeof data.numFound === 'number' ? data.numFound : results.length,
+      count: results.length,
+      results,
+    };
+  }
+
+  async getLibraryBookDetail(recordId: string): Promise<LibraryBookDetail> {
+    const cleanId = recordId.trim();
+    if (!/^\d{1,15}$/.test(cleanId)) {
+      throw new AppError('input', `recordId 必须为 1-15 位数字编号（来源：uestc lib search），收到：${recordId}`);
+    }
+    const numericId = Number.parseInt(cleanId, 10);
+    if (!Number.isSafeInteger(numericId)) {
+      throw new AppError('input', `recordId 超出安全整数范围：${recordId}`);
+    }
+    const headers = {
+      Referer: `${OPAC_BASE}/`,
+      groupCode: OPAC_DEFAULT_GROUP_CODE,
+      mappingPath: OPAC_MAPPING_PATH,
+      'x-lang': 'CHI',
+      'content-language': 'zh_CN',
+    };
+    const [detailResp, holdResp] = await Promise.all([
+      this.auth.http.get(
+        `${OPAC_BASE}/find/searchResultDetail/getBookDetail?recordId=${encodeURIComponent(cleanId)}`,
+        { channel: 'campus', useWebVpn: false, headers }
+      ),
+      this.auth.http.postJson(
+        `${OPAC_BASE}/find/physical/groupitems`,
+        { recordId: numericId, page: 1, rows: 30 },
+        { channel: 'campus', useWebVpn: false, headers }
+      ),
+    ]);
+
+    if (detailResp.status < 200 || detailResp.status >= 300 || holdResp.status < 200 || holdResp.status >= 300) {
+      throw new AppError(
+        'service',
+        `图书馆 OPAC 详情接口返回异常状态（detail=${detailResp.status}, holdings=${holdResp.status}）`
+      );
+    }
+
+    const parseObj = (s: string, label: string): Record<string, unknown> => {
+      try {
+        return JSON.parse(s) as Record<string, unknown>;
+      } catch {
+        throw new AppError('service', `图书馆 OPAC ${label}接口返回非 JSON 响应`);
+      }
+    };
+    const dj = parseObj(detailResp.body, '书目详情');
+    const dd = (dj.data && typeof dj.data === 'object' ? dj.data : {}) as Record<string, unknown>;
+    const rawFields = Array.isArray(dd.bean2List) ? dd.bean2List : [];
+    const fields: Array<{ label: string; value: string }> = rawFields
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .map((f) => ({
+        label: sanitizeExternalText(String(f.description ?? f.key ?? ''), 48),
+        value: sanitizeExternalText(String(f.fieldVal ?? ''), 320),
+      }))
+      .filter((f) => f.label && f.value);
+
+    const hj = parseObj(holdResp.body, '馆藏单册');
+    const rawHoldings = Array.isArray(hj.data) ? hj.data : [];
+    const holdings: LibraryHoldingItem[] = rawHoldings
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .map((h) => {
+        const status = sanitizeExternalText(String(h.processType ?? '未知'), 32);
+        return {
+          callNo: sanitizeExternalText(String(h.callNo ?? ''), 64),
+          barcode: sanitizeExternalText(String(h.barcode ?? ''), 40),
+          campus: sanitizeExternalText(String(h.curLocationName ?? ''), 48),
+          location: sanitizeExternalText(String(h.locationName ?? h.realLocationName ?? ''), 80),
+          status,
+          available: status.includes('在架') || status.includes('可借'),
+        };
+      });
+
+    const titleField = fields.find((f) => f.label.includes('题名'))?.value ?? '';
+    return {
+      recordId: cleanId,
+      title: titleField || `馆藏 #${cleanId}`,
+      fields,
+      totalHoldings: holdings.length,
+      availableHoldings: holdings.filter((h) => h.available).length,
+      holdings,
+    };
+  }
+
+  async getLibraryLoans(): Promise<{ currentLoanCount: number; message: string }> {
+    return this.subsystems.withReadRetry('online', async () => {
+      const resp = await this.auth.http.get(`${this.siteBase}/get_book_num`, {
+        channel: 'campus',
+        headers: {
+          Referer: 'https://online.uestc.edu.cn/page/',
+          Accept: 'application/json, text/plain, */*',
+        },
+      });
+      if (looksUnauthenticated(resp)) {
+        throw new AppError('unauthenticated', '融合门户会话已过期');
+      }
+      let json: Record<string, unknown>;
+      try {
+        json = JSON.parse(resp.body) as Record<string, unknown>;
+      } catch {
+        throw new AppError('schema_changed', '图书馆借阅统计接口返回非 JSON');
+      }
+      if (json.e !== 0) {
+        if (isPortalAuthError(json)) {
+          throw new AppError('unauthenticated', '融合门户借阅统计接口返回未认证状态');
+        }
+        throw new AppError('service', `借阅统计接口返回异常：${sanitizeExternalText(String(json.m ?? json.e), 80)}`);
+      }
+      const d = (json.d && typeof json.d === 'object' ? json.d : {}) as Record<string, unknown>;
+      const count = typeof d.count === 'number' ? d.count : Number.parseInt(String(d.count ?? '0'), 10);
+      return {
+        currentLoanCount: Number.isFinite(count) ? count : 0,
+        message: typeof json.m === 'string' ? sanitizeExternalText(json.m, 64) : 'ok',
+      };
+    });
+  }
+
+  getCalendar(options: { year?: string; icsPath?: string; nowDate?: Date } = {}): {
+    today: string;
+    currentTerm: CampusCalendarTerm | null;
+    currentWeek: number | null;
+    terms: CampusCalendarTerm[];
+    ics?: { file: string; events: number };
+  } {
+    const now = options.nowDate ?? new Date();
+    const bjNow = new Date(now.getTime() + 8 * 3600 * 1000);
+    const todayIso = bjNow.toISOString().slice(0, 10);
+    const todayUtc = parseIsoDate(todayIso);
+
+    const terms = options.year
+      ? UESTC_CALENDAR_REFERENCE.filter((t) => t.academicYear === options.year)
+      : [...UESTC_CALENDAR_REFERENCE];
+
+    let currentTerm: CampusCalendarTerm | null = null;
+    let currentWeek: number | null = null;
+    for (const term of UESTC_CALENDAR_REFERENCE) {
+      const start = parseIsoDate(term.startDate);
+      const diffDays = Math.floor((todayUtc.getTime() - start.getTime()) / (24 * 3600 * 1000));
+      const week = Math.floor(diffDays / 7) + 1;
+      if (week >= 1 && week <= term.totalWeeks) {
+        currentTerm = term;
+        currentWeek = week;
+        break;
+      }
+    }
+
+    let icsMeta: { file: string; events: number } | undefined;
+    if (options.icsPath) {
+      const events: IcsEvent[] = [];
+      for (const term of terms) {
+        const start = parseIsoDate(term.startDate);
+        for (let w = 1; w <= term.totalWeeks; w++) {
+          const wkStart = addDaysUtc(start, (w - 1) * 7);
+          const wkEnd = addDaysUtc(wkStart, 1);
+          events.push({
+            uidSeed: `cal|${term.academicYear}|${term.semester}|w${w}`,
+            summary: `UESTC ${term.academicYear} ${term.semester} 第${w}周`,
+            description: term.note,
+            date: formatUtcYmd(wkStart),
+            endDateExclusive: formatUtcYmd(wkEnd),
+          });
+        }
+      }
+      const saved = writeIcsFile(options.icsPath, renderIcs('UESTC 校历', events));
+      icsMeta = { file: saved, events: events.length };
+    }
+
+    return {
+      today: todayIso,
+      currentTerm,
+      currentWeek,
+      terms,
+      ...(icsMeta ? { ics: icsMeta } : {}),
+    };
+  }
+
+  getBusSchedule(route: 'qsh-sh' | 'sh-qsh' | 'campus' | 'all' = 'all'): {
+    routes: BusRouteInfo[];
+  } {
+    const routes =
+      route === 'all'
+        ? [...UESTC_BUS_REFERENCE]
+        : UESTC_BUS_REFERENCE.filter((r) => r.direction === route);
+    return { routes };
+  }
+
+  getNextBusSchedule(
+    route: 'qsh-sh' | 'sh-qsh' | 'all' = 'all',
+    nowDate?: Date
+  ): {
+    nowBeijing: string;
+    dayType: 'weekday' | 'weekend';
+    departures: NextBusDeparture[];
+  } {
+    const now = nowDate ?? new Date();
+    const bj = new Date(now.getTime() + 8 * 3600 * 1000);
+    const hh = bj.getUTCHours();
+    const mm = bj.getUTCMinutes();
+    const ss = bj.getUTCSeconds();
+    const nowSecs = hh * 3600 + mm * 60 + ss;
+    const dow = bj.getUTCDay();
+    const dayType: 'weekday' | 'weekend' = dow === 0 || dow === 6 ? 'weekend' : 'weekday';
+    const nextDow = (dow + 1) % 7;
+    const nextDayType: 'weekday' | 'weekend' = nextDow === 0 || nextDow === 6 ? 'weekend' : 'weekday';
+    const nowBeijing = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+
+    const dirs: Array<'qsh-sh' | 'sh-qsh'> =
+      route === 'all' ? ['qsh-sh', 'sh-qsh'] : [route];
+
+    const departures: NextBusDeparture[] = dirs.map((dir) => {
+      const ref = UESTC_BUS_REFERENCE.find((r) => r.direction === dir)!;
+      const times = SHUTTLE_DEPARTURES[dir][dayType];
+      const upcoming: string[] = [];
+      let minutesUntil: number | null = null;
+      for (const t of times) {
+        const [th, tm] = t.split(':').map((n) => Number.parseInt(n, 10));
+        const depSecs = ((th ?? 0) * 60 + (tm ?? 0)) * 60;
+        if (depSecs >= nowSecs) {
+          if (minutesUntil === null) minutesUntil = Math.ceil((depSecs - nowSecs) / 60);
+          upcoming.push(t);
+          if (upcoming.length >= 3) break;
+        }
+      }
+      const nextDayFirst = SHUTTLE_DEPARTURES[dir][nextDayType][0];
+      return {
+        direction: dir,
+        routeName: ref.name,
+        boardingPoint: ref.boardingPoint,
+        nextTime: upcoming[0] ?? null,
+        minutesUntil,
+        upcoming,
+        dayType,
+        ...(upcoming.length === 0 && nextDayFirst ? { nextDayFirst, nextDayType } : {}),
+      };
+    });
+
+    return { nowBeijing, dayType, departures };
+  }
+
+  async checkSubsystemSso(name: SubsystemName): Promise<{
+    subsystem: SubsystemName;
+    label: string;
+    ready: boolean;
+    landedUrl: string;
+    status: number;
+  }> {
+    const entry = SUBSYSTEM_REGISTRY[name];
+    const res = await this.subsystems.ensureReady(name, true);
+    return {
+      subsystem: name,
+      label: entry.label,
+      ready: true,
+      landedUrl: res.url,
+      status: res.status,
+    };
+  }
+
+  buildWebVpnProxyUrl(targetUrl: string): { originalUrl: string; webvpnUrl: string } {
+    return {
+      originalUrl: redactUrl(targetUrl),
+      webvpnUrl: toWebVpnUrl(targetUrl),
+    };
+  }
+
+  async runDoctor(): Promise<{
+    recommendWebVpn: boolean;
+    checks: DoctorCheckResult[];
+  }> {
+    const targets: Array<{ name: string; url: string }> = [
+      { name: 'idas', url: 'https://idas.uestc.edu.cn/authserver/login' },
+      { name: 'online', url: 'https://online.uestc.edu.cn/page/' },
+      { name: 'eams', url: 'https://eams.uestc.edu.cn/eams/login.action' },
+      { name: 'webvpn', url: 'https://webvpn.uestc.edu.cn/' },
+      { name: 'opac', url: 'https://opac.uestc.edu.cn/' },
+      { name: 'ecard_legacy', url: 'https://ecard.uestc.edu.cn/' },
+      { name: 'yjsjy', url: 'http://yjsjy.uestc.edu.cn/pyxx/jzsso/login' },
+    ];
+
+    const checks = await Promise.all(
+      targets.map(async (t): Promise<DoctorCheckResult> => {
+        const start = Date.now();
+        try {
+          const resp = await this.auth.http.get(t.url, {
+            channel: 'campus',
+            timeoutMs: 6_000,
+            followRedirects: false,
+            useWebVpn: false,
+          });
+          return {
+            name: t.name,
+            url: t.url,
+            reachable: resp.status >= 200 && resp.status < 400,
+            status: resp.status,
+            latencyMs: Date.now() - start,
+          };
+        } catch (err) {
+          return {
+            name: t.name,
+            url: t.url,
+            reachable: false,
+            latencyMs: Date.now() - start,
+            error: sanitizeExternalText(err instanceof Error ? err.message : String(err), 140),
+          };
+        }
+      })
+    );
+
+    const ecardReachable = checks.find((c) => c.name === 'ecard_legacy')?.reachable ?? false;
+    const webvpnReachable = checks.find((c) => c.name === 'webvpn')?.reachable ?? false;
+    return {
+      recommendWebVpn: !ecardReachable && webvpnReachable,
+      checks,
+    };
+  }
+}

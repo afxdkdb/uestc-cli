@@ -1,0 +1,127 @@
+# UESTC-CLI
+
+电子科技大学（UESTC）校园服务命令行工具、本地可视化控制台与 AI Agent Skill。
+
+适用于所有成电本科生与研究生日常终端查询、本地可视化看课表与电费，以及接入 Claude Code、Codex、Cursor、Antigravity、OpenClaw 等 AI 助手。
+
+## 功能一览
+
+- **今日一屏简报 (`uestc today`)**：一次汇总当前教学周、今日上课状态与明日预告、未结束考试倒计时、宿舍剩余电量与 30 日可用天数估算、一卡通余额、融合门户收件箱、在借图书、校内通知和下一班校车，并自动生成低电费/低余额/临近考试提醒。
+- **本地可视化控制台 (`uestc ui`)**：零依赖内置 Web 控制台，包含今日总览、7×12 交互周课表（支持切周、冲突合并与课程详情抽屉）、30 日电费折线图与一卡通、成电图书馆 OPAC 与教师主页实时检索、消息与校车时刻 5 个视图，支持深浅色切换及 `--export-html` 导出单文件离线快照。
+- **本科与研究生教务 (`uestc eams` / `uestc grad`)**：学期发现、课表与 `.ics` 日历导出、成绩与 GPA、考表与 `.ics` 导出、学籍、空教室，支持 `uestc eams sync` 加密缓存到本地实现毫秒级离线查询。
+- **宿舍电费、一卡通与校园生活 (`uestc power` / `ecard` / `portal` / `lib` / `teacher` / `bus` / `calendar`)**：融合门户公网直连查电费与一卡通、365 天电量趋势估算、图书馆 OPAC 精确架位与在架状态、教师主页直达、门户收件箱、清水河/沙河班车实时倒计时与校历。
+- **深澜校园网认证 (`uestc net`)**：支持清水河与沙河 7 种接入类型登录、状态查询与注销。
+- **零外部运行时依赖**：仅使用 Node.js >= 20 原生标准库，`dependencies` 为空，跨 macOS / Linux / Windows 秒装免编译。
+
+## 快速安装
+
+前置要求：Node.js >= 20（可通过 `node -v` 检查）。
+
+### 方式一：npm 全局安装（推荐）
+
+```bash
+npm install -g uestc-cli
+```
+
+安装完成后可直接在任意目录运行 `uestc`，同时自动把 [skills/uestc-cli/SKILL.md](skills/uestc-cli/SKILL.md) 同步到本机 AI Agent 技能目录（默认 `~/.claude/skills/uestc-cli/` 与 `~/.agents/skills/uestc-cli/`，并自动适配已存在的 `~/.codex`、`~/.cursor`、`~/.openclaw`、`~/.gemini/config`、`~/.gemini/antigravity`；设置 `UESTC_CLI_NO_SKILL=1` 可跳过）。
+
+### 方式二：免安装直接试用（npx）
+
+```bash
+npx uestc-cli bus next
+npx uestc-cli lib search "信号与系统"
+npx uestc-cli ui
+```
+
+### 方式三：仅安装 AI Agent Skill
+
+如果你使用支持 Agent Skills 规范的工具，也可直接从仓库安装技能文件：
+
+```bash
+npx skills add itknow666/uestc-cli
+```
+
+### 方式四：源码克隆构建
+
+```bash
+git clone https://github.com/itknow666/uestc-cli.git
+cd uestc-cli
+npm install
+npm run build
+npm test
+npm link
+```
+
+## 快速上手
+
+```bash
+# 1. 免认证诊断本机到成电各系统的网络连通性（自动提示代理与 WebVPN 状态）
+uestc auth doctor
+
+# 2. 微信扫码登录（推荐，终端直接渲染二维码，免输密码）
+uestc auth login-wechat
+
+# 或：使用学号与密码通过 stdin 安全登录
+printf '%s\n' "$UESTC_PASSWORD" | uestc auth login -u 2026xxxxxx --password-stdin
+
+# 3. 同步本地加密课表与考表（校外访问教务建议加 --webvpn）
+uestc eams sync --webvpn
+
+# 4. 查看今日一屏简报，或用系统默认浏览器打开本地可视化控制台
+uestc today
+uestc ui
+uestc ui --export-html ./campus-today.html --offline
+```
+
+### 常用命令速查
+
+| 场景 | 命令示例 | 说明 |
+| :--- | :--- | :--- |
+| 今日简报 | `uestc today` / `uestc today --offline` | 一屏聚合课表、考试、电费、一卡通、消息与校车 |
+| 可视化控制台 | `uestc ui` / `uestc ui --port 3721` | 仅监听 `127.0.0.1`，自动用系统默认浏览器打开 |
+| 课表与导出日历 | `uestc eams schedule --webvpn --ics schedule.ics` | 自动匹配学期开学日并生成 `.ics` |
+| 成绩与 GPA | `uestc eams grades --webvpn --all` / `uestc eams gpa --webvpn` | 全部成绩、平时成绩与历年绩点 |
+| 考表与导出日历 | `uestc eams exams --webvpn --ics exams.ics` | 默认查期末考试，`--type all` 查全部类型 |
+| 宿舍电费与趋势 | `uestc power query` / `uestc power trend --days 30` | 公网直连门户，自动记录每日电量并估算可用天数 |
+| 一卡通与收件箱 | `uestc ecard info` / `uestc portal inbox` | 免 `--webvpn` 公网直达 |
+| 图书馆与架位 | `uestc lib search "信号与系统"` / `uestc lib detail <recordId>` | 免登录查馆藏书目、索书号、校区和在架状态 |
+| 教师主页检索 | `uestc teacher search "张"` | 快速定位 `faculty.uestc.edu.cn` 教师主页 |
+| 校车与校历 | `uestc bus next` / `uestc calendar` | 免登录查清水河/沙河班车实时倒计时与教学周 |
+| 校园网认证 | `uestc net types` / `uestc net status --type qsh-edu` | 校内深澜 SRUN 登录、查状态与注销 |
+| WebVPN 链接转换 | `uestc webvpn url https://eams.uestc.edu.cn/eams/login.action` | 本地离线计算校外 WebVPN 访问链接 |
+
+## 支持的 AI Agent
+
+| 工具 | Skill 自动安装路径 | 说明 |
+| :--- | :--- | :--- |
+| Claude Code | `~/.claude/skills/uestc-cli/SKILL.md` | `npm install -g` 默认安装 |
+| 通用 Agent Skills 规范 | `~/.agents/skills/uestc-cli/SKILL.md` | `npm install -g` 默认安装 |
+| Codex / Cursor / OpenClaw / Antigravity | 各自用户配置目录下的 `skills/uestc-cli/SKILL.md` | 检测到对应工具目录时自动写入 |
+
+所有命令均遵循 Agent 友好契约：`stdout` 固定输出单个 JSON 对象（支持 `--compact` 省 token），诊断提示走 `stderr`，非 TTY 终端绝不卡死等待交互。
+
+## 安全与隐私设计
+
+详细安全架构与漏洞报告方式见 [SECURITY.md](SECURITY.md) 与 [docs/PLAN.md](docs/PLAN.md)：
+
+- **本地加密与权限隔离**：会话凭据与教务离线缓存采用 `AES-256-GCM` + `scrypt` 加密存放在本机用户配置目录（目录 `0700`、文件 `0600`、原子写入、逐级校验防符号链接），默认**不落盘密码**，切换账号与 `logout` 自动清理旧账号会话与缓存。
+- **不上传第三方服务器**：工具仅直接与电子科技大学官方域名与微信扫码接口通信，不经过任何中转服务器或统计埋点。
+- **本地控制台纵深防护**：`uestc ui` 严格绑定 `127.0.0.1`、校验 Host 头防 DNS Rebinding、一次性入口令牌（10 分钟有效且用后作废）换取独立 `HttpOnly; SameSite=Strict` 会话 Cookie、POST 写接口校验同源 Origin 与自定义头防 CSRF、全页随机 CSP nonce、静态导出 HTML 默认掩码学号与卡号并以 `0600` 权限落盘。
+- **四通道 HTTP 隔离与零 `eval`**：手动逐跳跟随重定向，严格隔离 `campus` / `wechat` / `power_gateway` / `portal_srun` 主机白名单；不执行上游脚本，EAMS JS 字面量由纯词法递归下降解析器解析。
+
+## 常见问题
+
+1. **校外访问本科教务报超时或 HTTP 202 挑战怎么办？**
+   校外查询本科教务请加上 `--webvpn`（或设置环境变量 `UESTC_CLI_WEBVPN=1`）。同步一次 `uestc eams sync --webvpn` 后，日常使用 `uestc today`、`uestc ui` 和 `uestc eams schedule --offline` 均可毫秒级离线读取，减少教务限流触发。
+2. **开了系统代理 / TUN 后连不上学校网站？**
+   若 `uestc auth doctor` 提示 DNS 解析落入 `198.18.x.x` Fake-IP 网段，请在代理规则中将 `*.uestc.edu.cn` 设为直连（`DIRECT`）。
+3. **微信扫码提示未绑定账号？**
+   请先在浏览器打开 `https://idas.uestc.edu.cn/authserver/login` 点击微信扫码完成一次首次绑定，之后即可随时免密扫码登录。
+4. **Windows 用户如何打开可视化控制台？**
+   直接运行 `uestc ui` 即可自动调用系统默认浏览器打开，终端内也可直接复制打印出的本地链接访问。
+
+## 致谢与免责声明
+
+本项目所有代码均为基于公开 HTTP 协议规范的净室 TypeScript 实现。协议研究参考了 `The-Brotherhood-of-SCU/SCU-CLI`、`kasuha07/uestc-client`、`kasuha07/uestc-power-monitor`、`fumiama/go-nd-portal`、`H3CoF6/uestc-login`、`Saafo/uestc-coursetable-parser`、`Vizards/uestc-api` 等社区开源项目的公开文档与接口约定；接口细节见 [docs/PROTOCOL.md](docs/PROTOCOL.md)。
+
+本项目按 MIT 协议开源（见 [LICENSE](LICENSE)），仅限电子科技大学师生合法操作本人授权账号使用，严禁用于高频刷课、绕过安全挑战、密码爆破或任何违规用途。

@@ -1,0 +1,493 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isTrustedBfpCookie, type StoredCookie } from './cookies.js';
+import {
+  decryptLocalBlob,
+  encryptLocalBlob,
+  generateBfp,
+  type EncryptedBlob,
+} from './crypto.js';
+import { AppError } from './errors.js';
+import { writeDiag } from './output.js';
+
+export interface ReauthMethodInfo {
+  id: number;
+  name: string;
+  current: boolean;
+  kind: 'password' | 'dynamic_code' | 'wechat' | 'unsupported';
+}
+
+export interface PendingReauthState {
+  createdAt: number;
+  principal?: string;
+  service: string;
+  reAuthType: string;
+  isMultifactor: string;
+  reAuthUserId: string;
+  pwdEncryptSalt?: string;
+  availableMethods: ReauthMethodInfo[];
+}
+
+export interface PendingWechatState {
+  createdAt: number;
+  mode: 'login' | 'reauth';
+  appid: string;
+  redirectUri: string;
+  state: string;
+  uuid: string;
+  lastCode?: string;
+  skipTmpReauth?: boolean;
+  reauthService?: string;
+}
+
+export interface CachedSemesterEntry {
+  id: string;
+  schoolYear: string;
+  termName: string;
+  label: string;
+}
+
+export interface CachedSemestersState {
+  fetchedAt: number;
+  items: CachedSemesterEntry[];
+}
+
+export interface PersistedSessionData {
+  v: 1;
+  principal?: string;
+  bfp: string;
+  updatedAt: number;
+  cookies: StoredCookie[];
+  savedPassword?: string;
+  pendingReauth?: PendingReauthState;
+  pendingWechat?: PendingWechatState;
+  readySubsystems?: Record<string, number>;
+  cachedSemesters?: CachedSemestersState;
+}
+
+export interface PowerSnapshot {
+  ts: number;
+  date: string; // YYYY-MM-DD (Asia/Shanghai)
+  roomName: string;
+  remainingEnergy: number;
+  remainingMoney: number;
+}
+
+export interface PowerHistoryStore {
+  v: 1;
+  principal?: string;
+  rooms: Record<string, PowerSnapshot[]>;
+}
+
+export interface AcademicCacheStore {
+  v: 1;
+  principal?: string;
+  schedule?: {
+    semesterId: string;
+    semesterLabel?: string;
+    syncedAt: number;
+    courses: Array<{
+      courseId: string;
+      courseName: string;
+      teacher: string;
+      room: string;
+      weeks: number[];
+      weeksText: string;
+      slots: Array<{ dayOfWeek: number; startSection: number; endSection: number }>;
+    }>;
+  };
+  exams?: {
+    semesterId: string;
+    examType: string;
+    syncedAt: number;
+    exams: Array<{
+      courseCode?: string;
+      courseName: string;
+      examType: number;
+      examTypeName: string;
+      date: string;
+      timeRange: string;
+      address: string;
+      seat: string;
+      status: string;
+    }>;
+  };
+}
+
+const MAX_POWER_HISTORY_DAYS = 365;
+const LOCAL_KEY_FILE = 'local.key';
+const SESSION_FILE = 'session.enc.json';
+const POWER_HISTORY_FILE = 'power_history.json';
+const ACADEMIC_CACHE_FILE = 'academic_cache.enc.json';
+
+export function resolveConfigDir(overrideDir?: string): string {
+  const chosen = overrideDir || process.env.UESTC_CLI_CONFIG_DIR;
+  if (chosen && chosen.trim()) {
+    return path.resolve(chosen.trim());
+  }
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+    return path.join(appData, 'uestc-cli');
+  }
+  const xdg = process.env.XDG_CONFIG_HOME;
+  if (xdg && xdg.trim()) {
+    return path.join(path.resolve(xdg.trim()), 'uestc-cli');
+  }
+  return path.join(os.homedir(), '.config', 'uestc-cli');
+}
+
+const DARWIN_SYSTEM_ROOT_SYMLINKS = new Set(['/tmp', '/var', '/etc']);
+
+function assertNotSymlink(targetPath: string): void {
+  try {
+    const st = fs.lstatSync(targetPath);
+    if (st.isSymbolicLink()) {
+      throw new AppError('security', `拒绝操作符号链接路径：${targetPath}`);
+    }
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    // ENOENT 忽略
+  }
+}
+
+function assertAncestorsNotSymlink(targetPath: string): void {
+  const resolved = path.resolve(targetPath);
+  const parsed = path.parse(resolved);
+  const parts = resolved.slice(parsed.root.length).split(path.sep).filter(Boolean);
+  let cur = parsed.root;
+  for (const part of parts) {
+    cur = path.join(cur, part);
+    if (process.platform === 'darwin' && DARWIN_SYSTEM_ROOT_SYMLINKS.has(cur)) {
+      continue;
+    }
+    assertNotSymlink(cur);
+  }
+}
+
+function ensurePrivateDir(dir: string): void {
+  assertAncestorsNotSymlink(dir);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
+  assertAncestorsNotSymlink(dir);
+  if (process.platform !== 'win32') {
+    try {
+      fs.chmodSync(dir, 0o700);
+    } catch {
+      // ignore if filesystem lacks POSIX chmod
+    }
+  }
+}
+
+function atomicWritePrivateFile(filePath: string, content: string): void {
+  const dir = path.dirname(filePath);
+  ensurePrivateDir(dir);
+  assertNotSymlink(filePath);
+  const tmpName = `${path.basename(filePath)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  const tmpPath = path.join(dir, tmpName);
+  const fd = fs.openSync(tmpPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+  try {
+    try {
+      fs.writeFileSync(fd, content, { encoding: 'utf8' });
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (process.platform !== 'win32') {
+      try {
+        fs.chmodSync(tmpPath, 0o600);
+      } catch {
+        // ignore
+      }
+    }
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore cleanup errors
+    }
+    throw err;
+  }
+}
+
+export class ConfigStore {
+  readonly dir: string;
+  private readonly keyOverride?: string;
+
+  constructor(dir?: string, keyOverride?: string) {
+    this.dir = resolveConfigDir(dir);
+    if (keyOverride !== undefined) {
+      this.keyOverride = keyOverride;
+    }
+  }
+
+  get sessionFilePath(): string {
+    return path.join(this.dir, SESSION_FILE);
+  }
+
+  get localKeyFilePath(): string {
+    return path.join(this.dir, LOCAL_KEY_FILE);
+  }
+
+  get powerHistoryPath(): string {
+    return path.join(this.dir, POWER_HISTORY_FILE);
+  }
+
+  get academicCachePath(): string {
+    return path.join(this.dir, ACADEMIC_CACHE_FILE);
+  }
+
+  private readExistingLocalKey(keyPath: string): string {
+    assertNotSymlink(keyPath);
+    if (process.platform !== 'win32') {
+      try {
+        const mode = fs.statSync(keyPath).mode & 0o777;
+        if ((mode & 0o077) !== 0) {
+          fs.chmodSync(keyPath, 0o600);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const raw = fs.readFileSync(keyPath, 'utf8').trim();
+    if (raw.length < 32) {
+      throw new AppError('config', '本地密钥文件损坏或长度不足', {
+        hint: '请删除配置目录中的 local.key 和 session.enc.json 后重新登录',
+      });
+    }
+    return raw;
+  }
+
+  private resolveSecret(): string {
+    const envKey = this.keyOverride ?? process.env.UESTC_CLI_KEY;
+    if (envKey && envKey.length > 0) {
+      return envKey;
+    }
+    ensurePrivateDir(this.dir);
+    const keyPath = this.localKeyFilePath;
+    if (fs.existsSync(keyPath)) {
+      return this.readExistingLocalKey(keyPath);
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    try {
+      // 使用 O_CREAT | O_EXCL 原子独占创建，避免多进程并发启动覆写已有 local.key
+      const fd = fs.openSync(
+        keyPath,
+        fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
+        0o600
+      );
+      try {
+        fs.writeFileSync(fd, `${generated}\n`, { encoding: 'utf8' });
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (process.platform !== 'win32') {
+        try {
+          fs.chmodSync(keyPath, 0o600);
+        } catch {
+          // ignore
+        }
+      }
+      return generated;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') {
+        return this.readExistingLocalKey(keyPath);
+      }
+      throw err;
+    }
+  }
+
+  loadSession(): PersistedSessionData {
+    const filePath = this.sessionFilePath;
+    if (!fs.existsSync(filePath)) {
+      return {
+        v: 1,
+        bfp: generateBfp(),
+        updatedAt: Date.now(),
+        cookies: [],
+      };
+    }
+    assertNotSymlink(filePath);
+    let blob: EncryptedBlob;
+    try {
+      blob = JSON.parse(fs.readFileSync(filePath, 'utf8')) as EncryptedBlob;
+    } catch (err) {
+      throw new AppError('config', '本地会话文件不是有效的 JSON', {
+        hint: '请删除损坏的 session.enc.json 后重新登录',
+        cause: err,
+      });
+    }
+    const secret = this.resolveSecret();
+    const plaintext = decryptLocalBlob(blob, secret);
+    try {
+      const parsed = JSON.parse(plaintext) as PersistedSessionData;
+      if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.cookies)) {
+        throw new Error('invalid schema');
+      }
+      if (!parsed.bfp || !/^[0-9A-F]{32}$/.test(parsed.bfp)) {
+        parsed.bfp = generateBfp();
+      }
+      return parsed;
+    } catch (err) {
+      throw new AppError('config', '解密后的会话数据结构无效', { cause: err });
+    }
+  }
+
+  saveSession(data: PersistedSessionData): void {
+    const secret = this.resolveSecret();
+    const normalized: PersistedSessionData = {
+      ...data,
+      v: 1,
+      bfp: /^[0-9A-F]{32}$/.test(data.bfp) ? data.bfp : generateBfp(),
+      updatedAt: Date.now(),
+    };
+    const blob = encryptLocalBlob(JSON.stringify(normalized), secret);
+    atomicWritePrivateFile(this.sessionFilePath, `${JSON.stringify(blob, null, 2)}\n`);
+  }
+
+  clearSession(keepDeviceFingerprint = true): void {
+    if (!fs.existsSync(this.sessionFilePath)) return;
+    if (!keepDeviceFingerprint) {
+      assertNotSymlink(this.sessionFilePath);
+      fs.unlinkSync(this.sessionFilePath);
+      return;
+    }
+    try {
+      const existing = this.loadSession();
+      const bfpCookies = existing.cookies.filter((c) => isTrustedBfpCookie(c));
+      this.saveSession({
+        v: 1,
+        bfp: existing.bfp,
+        updatedAt: Date.now(),
+        cookies: bfpCookies,
+      });
+    } catch {
+      assertNotSymlink(this.sessionFilePath);
+      fs.unlinkSync(this.sessionFilePath);
+    }
+  }
+
+  loadPowerHistory(): PowerHistoryStore {
+    const empty = (): PowerHistoryStore => ({
+      v: 1,
+      rooms: Object.create(null) as Record<string, PowerSnapshot[]>,
+    });
+    const filePath = this.powerHistoryPath;
+    if (!fs.existsSync(filePath)) {
+      return empty();
+    }
+    assertNotSymlink(filePath);
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as PowerHistoryStore;
+      if (!parsed || parsed.v !== 1 || typeof parsed.rooms !== 'object' || parsed.rooms === null) {
+        return empty();
+      }
+      const safeRooms = Object.create(null) as Record<string, PowerSnapshot[]>;
+      for (const [k, v] of Object.entries(parsed.rooms)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        if (Array.isArray(v)) {
+          safeRooms[k] = v;
+        }
+      }
+      return {
+        v: 1,
+        ...(typeof parsed.principal === 'string' && parsed.principal.trim()
+          ? { principal: parsed.principal.trim() }
+          : {}),
+        rooms: safeRooms,
+      };
+    } catch {
+      return empty();
+    }
+  }
+
+  appendPowerSnapshot(snapshot: PowerSnapshot, principal?: string): void {
+    const roomKey = snapshot.roomName;
+    if (!roomKey || roomKey === '__proto__' || roomKey === 'constructor' || roomKey === 'prototype') {
+      throw new AppError('security', '拒绝写入非法房间名到电费历史存储');
+    }
+    const store = this.loadPowerHistory();
+    const cleanPrincipal = principal?.trim();
+    if (cleanPrincipal && store.principal && store.principal !== cleanPrincipal) {
+      store.rooms = Object.create(null) as Record<string, PowerSnapshot[]>;
+    }
+    if (cleanPrincipal) {
+      store.principal = cleanPrincipal;
+    }
+    const list = Object.hasOwn(store.rooms, roomKey) ? store.rooms[roomKey]! : [];
+    list.push(snapshot);
+    const cutoffMs = Date.now() - MAX_POWER_HISTORY_DAYS * 24 * 3600 * 1000;
+    const pruned = list
+      .filter((s) => s.ts >= cutoffMs)
+      .sort((a, b) => a.ts - b.ts);
+    store.rooms[roomKey] = pruned;
+    atomicWritePrivateFile(this.powerHistoryPath, `${JSON.stringify(store, null, 2)}\n`);
+  }
+
+  clearPowerHistory(): void {
+    const filePath = this.powerHistoryPath;
+    if (!fs.existsSync(filePath)) return;
+    assertNotSymlink(filePath);
+    fs.unlinkSync(filePath);
+  }
+
+  loadAcademicCache(): AcademicCacheStore {
+    const filePath = this.academicCachePath;
+    if (!fs.existsSync(filePath)) {
+      return { v: 1 };
+    }
+    assertNotSymlink(filePath);
+    try {
+      const blob = JSON.parse(fs.readFileSync(filePath, 'utf8')) as EncryptedBlob;
+      const secret = this.resolveSecret();
+      const plaintext = decryptLocalBlob(blob, secret);
+      const parsed = JSON.parse(plaintext) as AcademicCacheStore;
+      if (!parsed || parsed.v !== 1) return { v: 1 };
+      const out: AcademicCacheStore = { v: 1 };
+      if (typeof parsed.principal === 'string' && parsed.principal.trim()) {
+        out.principal = parsed.principal.trim();
+      }
+      if (
+        parsed.schedule &&
+        typeof parsed.schedule === 'object' &&
+        typeof parsed.schedule.semesterId === 'string' &&
+        typeof parsed.schedule.syncedAt === 'number' &&
+        Array.isArray(parsed.schedule.courses)
+      ) {
+        out.schedule = parsed.schedule;
+      }
+      if (
+        parsed.exams &&
+        typeof parsed.exams === 'object' &&
+        typeof parsed.exams.semesterId === 'string' &&
+        typeof parsed.exams.syncedAt === 'number' &&
+        Array.isArray(parsed.exams.exams)
+      ) {
+        out.exams = parsed.exams;
+      }
+      return out;
+    } catch {
+      writeDiag('本地教务离线缓存文件无法解密或已损坏，已忽略缓存（可重新运行 `uestc eams sync --webvpn` 重建）');
+      return { v: 1 };
+    }
+  }
+
+  saveAcademicCache(data: AcademicCacheStore): void {
+    const secret = this.resolveSecret();
+    const normalized: AcademicCacheStore = { ...data, v: 1 };
+    const blob = encryptLocalBlob(JSON.stringify(normalized), secret);
+    atomicWritePrivateFile(this.academicCachePath, `${JSON.stringify(blob, null, 2)}\n`);
+  }
+
+  clearAcademicCache(): void {
+    const filePath = this.academicCachePath;
+    if (!fs.existsSync(filePath)) return;
+    assertNotSymlink(filePath);
+    fs.unlinkSync(filePath);
+  }
+}
