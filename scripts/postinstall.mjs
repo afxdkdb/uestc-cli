@@ -2,7 +2,9 @@
 /**
  * npm postinstall：自动将 skills/uestc-cli/SKILL.md 安装到本机主流 AI Agent 技能目录：
  *   - 默认安装：~/.claude/skills/uestc-cli/SKILL.md、~/.agents/skills/uestc-cli/SKILL.md
- *   - 按存在自动适配：~/.codex、~/.cursor、~/.openclaw、~/.gemini/config、~/.gemini/antigravity
+ *     （DeepSeek Harness / DSH 与 Codex 均原生扫描 ~/.agents/skills，避免同机产生重复 Skill）
+ *   - 自定义 DSH_HOME 或传入 --dsh：同步写入 $DSH_HOME/skills/uestc-cli/SKILL.md（默认 ~/.dsh/skills/uestc-cli）
+ *   - 按存在自动适配：~/.cursor、~/.openclaw、~/.gemini/config、~/.gemini/antigravity
  * 设置 UESTC_CLI_NO_SKILL=1 或在 CI 环境中自动跳过；任何文件系统异常仅打印 stderr 警告，绝不阻断安装。
  */
 import crypto from 'node:crypto';
@@ -23,13 +25,30 @@ function isSymlinkSafe(targetPath) {
   }
 }
 
-function hasSymlinkInChain(homeDir, targetDir) {
-  const rel = path.relative(homeDir, targetDir);
+const DARWIN_SYSTEM_ROOT_SYMLINKS = new Set(['/tmp', '/var', '/etc']);
+
+function hasSymlinkInChain(rootDir, targetDir) {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(targetDir);
+  const rel = path.relative(resolvedRoot, resolvedTarget);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-    return true;
+    // 若目标不在 home 下（如自定义 DSH_HOME），逐级从根目录检查所有祖先路径
+    const parsed = path.parse(resolvedTarget);
+    const allParts = resolvedTarget.slice(parsed.root.length).split(path.sep).filter(Boolean);
+    let cursor = parsed.root;
+    for (const part of allParts) {
+      cursor = path.join(cursor, part);
+      if (process.platform === 'darwin' && DARWIN_SYSTEM_ROOT_SYMLINKS.has(cursor)) {
+        continue;
+      }
+      if (isSymlinkSafe(cursor)) {
+        return true;
+      }
+    }
+    return false;
   }
   const parts = rel.split(path.sep).filter(Boolean);
-  let cursor = homeDir;
+  let cursor = resolvedRoot;
   for (const part of parts) {
     cursor = path.join(cursor, part);
     if (isSymlinkSafe(cursor)) {
@@ -84,11 +103,13 @@ function installTo(srcFile, homeDir, targetDir) {
 }
 
 function main() {
-  if (process.env.UESTC_CLI_NO_SKILL === '1') {
+  const args = new Set(process.argv.slice(2));
+  const forceDsh = args.has('--dsh');
+  if (process.env.UESTC_CLI_NO_SKILL === '1' && !forceDsh) {
     log('检测到 UESTC_CLI_NO_SKILL=1，跳过 Skill 自动安装');
     return;
   }
-  if (process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true') {
+  if ((process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true') && !forceDsh) {
     return;
   }
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -97,24 +118,37 @@ function main() {
     return;
   }
   const home = os.homedir();
-  const targets = [
-    path.join(home, '.claude', 'skills', 'uestc-cli'),
-    path.join(home, '.agents', 'skills', 'uestc-cli'),
-  ];
-  const optionalRoots = [
-    path.join(home, '.codex'),
-    path.join(home, '.cursor'),
-    path.join(home, '.openclaw'),
-    path.join(home, '.gemini', 'config'),
-    path.join(home, '.gemini', 'antigravity'),
-  ];
-  for (const base of optionalRoots) {
-    try {
-      if (fs.existsSync(base) && !isSymlinkSafe(base)) {
-        targets.push(path.join(base, 'skills', 'uestc-cli'));
+  const customDshHome = process.env.DSH_HOME && process.env.DSH_HOME.trim()
+    ? path.resolve(process.env.DSH_HOME.trim())
+    : '';
+  const dshHome = customDshHome || path.join(home, '.dsh');
+
+  const targets = [];
+  if (forceDsh) {
+    targets.push(path.join(dshHome, 'skills', 'uestc-cli'));
+  } else {
+    targets.push(
+      path.join(home, '.claude', 'skills', 'uestc-cli'),
+      path.join(home, '.agents', 'skills', 'uestc-cli')
+    );
+    // 若用户显式配置了自定义 DSH_HOME（且目录已存在），一并写入以便独立隔离环境发现
+    if (customDshHome && fs.existsSync(customDshHome) && !isSymlinkSafe(customDshHome)) {
+      targets.push(path.join(customDshHome, 'skills', 'uestc-cli'));
+    }
+    const optionalRoots = [
+      path.join(home, '.cursor'),
+      path.join(home, '.openclaw'),
+      path.join(home, '.gemini', 'config'),
+      path.join(home, '.gemini', 'antigravity'),
+    ];
+    for (const base of optionalRoots) {
+      try {
+        if (fs.existsSync(base) && !isSymlinkSafe(base)) {
+          targets.push(path.join(base, 'skills', 'uestc-cli'));
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
   }
   const seen = new Set();

@@ -2,7 +2,7 @@
 
 电子科技大学（UESTC）校园服务命令行工具、本地可视化控制台与 AI Agent Skill。
 
-适用于所有成电本科生与研究生日常终端查询、本地可视化看课表与电费，以及接入 Claude Code、Codex、Cursor、Antigravity、OpenClaw 等 AI 助手。
+适用于所有成电本科生与研究生日常终端查询、本地可视化看课表与电费，以及接入 DeepSeek Harness（DSH）、Claude Code、Codex、Cursor、Antigravity、OpenClaw 等 AI 助手。
 
 ## 功能一览
 
@@ -23,7 +23,7 @@
 npm install -g uestc-cli
 ```
 
-安装完成后可直接在任意目录运行 `uestc`，同时自动把 [skills/uestc-cli/SKILL.md](skills/uestc-cli/SKILL.md) 同步到本机 AI Agent 技能目录（默认 `~/.claude/skills/uestc-cli/` 与 `~/.agents/skills/uestc-cli/`，并自动适配已存在的 `~/.codex`、`~/.cursor`、`~/.openclaw`、`~/.gemini/config`、`~/.gemini/antigravity`；设置 `UESTC_CLI_NO_SKILL=1` 可跳过）。
+安装完成后可直接在任意目录运行 `uestc`，同时自动把 [skills/uestc-cli/SKILL.md](skills/uestc-cli/SKILL.md) 同步到本机 AI Agent 技能目录（默认 `~/.claude/skills/uestc-cli/` 与 `~/.agents/skills/uestc-cli/`——DeepSeek Harness/DSH 与 Codex 均原生扫描 `~/.agents/skills`；若设置了自定义 `DSH_HOME` 或运行 `npm run install-skill:dsh` 则同步写入 `$DSH_HOME/skills/uestc-cli/`，同时自动适配已存在的 `~/.cursor`、`~/.openclaw`、`~/.gemini/config`、`~/.gemini/antigravity`；设置 `UESTC_CLI_NO_SKILL=1` 可跳过）。
 
 ### 方式二：免安装直接试用（npx）
 
@@ -92,11 +92,12 @@ uestc ui --export-html ./campus-today.html --offline
 
 ## 支持的 AI Agent
 
-| 工具 | Skill 自动安装路径 | 说明 |
+| 工具 | Skill 加载路径 | 说明 |
 | :--- | :--- | :--- |
+| DeepSeek Harness（DSH） | `~/.agents/skills/uestc-cli/SKILL.md` 或 `$DSH_HOME/skills/uestc-cli/SKILL.md` | 默认通过 `~/.agents/skills` 自动发现（避免同名重复），在 `dsh tui` / `dsh web` / `dsh headless` 中支持 `/uestc-cli` 或自动触发；自定义 `DSH_HOME` 时自动写入，或执行 `npm run install-skill:dsh` 单独写入 `$DSH_HOME/skills` |
 | Claude Code | `~/.claude/skills/uestc-cli/SKILL.md` | `npm install -g` 默认安装 |
-| 通用 Agent Skills 规范 | `~/.agents/skills/uestc-cli/SKILL.md` | `npm install -g` 默认安装 |
-| Codex / Cursor / OpenClaw / Antigravity | 各自用户配置目录下的 `skills/uestc-cli/SKILL.md` | 检测到对应工具目录时自动写入 |
+| Codex | `~/.agents/skills/uestc-cli/SKILL.md` | 默认通过 `~/.agents/skills` 自动发现 |
+| Cursor / OpenClaw / Antigravity | 各自用户配置目录下的 `skills/uestc-cli/SKILL.md` | 检测到对应工具目录时自动写入 |
 
 所有命令均遵循 Agent 友好契约：`stdout` 固定输出单个 JSON 对象（支持 `--compact` 省 token），诊断提示走 `stderr`，非 TTY 终端绝不卡死等待交互。
 

@@ -24,6 +24,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "test": "npm run build && tsc -p tsconfig.test.json && node --test .test-dist/test/*.test.js",
     "install-skill": "node scripts/postinstall.mjs",
+    "install-skill:dsh": "node scripts/postinstall.mjs --dsh",
     "postinstall": "node scripts/postinstall.mjs",
     "prepublishOnly": "npm run typecheck && npm test"
   },
@@ -51,6 +52,9 @@
     "agent-skill",
     "claude-skill",
     "codex-skill",
+    "dsh",
+    "deepseek-harness",
+    "dsh-skill",
     "cursor-skill",
     "antigravity-skill"
   ],

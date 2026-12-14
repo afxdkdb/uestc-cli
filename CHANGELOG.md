@@ -12,4 +12,4 @@ All notable changes to `uestc-cli` are documented in this file.
 - **本地可视化校园控制台 (`uestc ui`)**：零依赖内置 Web 控制台，提供今日总览、7×12 冲突合并周课表、30 日电费 SVG 趋势图、OPAC 图书馆与教师实时检索、消息与校车时刻 5 个视图，支持深浅色切换及 `--export-html` 脱敏离线快照导出。
 - **本科与研究生教务**：支持 `eams sync` 本地加密课表/考表离线缓存、双引擎课表解析与 `.ics` 导出、成绩/GPA/平时成绩、考表与 `.ics` 导出、学籍、空教室，以及研究生系统自适应解析。
 - **校园生活与校园网**：融合门户公网直连电费与一卡通、365 天电量趋势预测、OPAC 书目检索与精确馆藏架位 `lib detail`、成电教师主页检索 `teacher search`、融合门户收件箱 `portal inbox`、清水河/沙河班车实时倒计时 `bus next`、校历及深澜 SRUN 7 种校园网接入。
-- **多 Agent 技能分发与开源工程化**：提供标准 `skills/uestc-cli/SKILL.md`、多 Agent 自动安装脚本 `scripts/postinstall.mjs`、跨平台 GitHub Actions CI/Release 流水线、`SECURITY.md` 与 `CONTRIBUTING.md`。
+- **多 Agent 技能分发与开源工程化**：提供标准 `skills/uestc-cli/SKILL.md`、多 Agent 自动安装脚本 `scripts/postinstall.mjs`（原生适配 DeepSeek Harness/DSH、Claude Code、Codex、Cursor、Antigravity、OpenClaw，支持 `--dsh` 与自定义 `DSH_HOME`）、跨平台 GitHub Actions CI/Release 流水线、`SECURITY.md` 与 `CONTRIBUTING.md`。
