@@ -219,6 +219,23 @@ ${staticCspMeta}
         </article>
       </div>
     </div>
+    <nav class="card campus-links" aria-labelledby="campusLinksTitle">
+      <h2 id="campusLinksTitle"><i class="tint purple">${icon('chain')}</i>友情链接</h2>
+      <div class="campus-sites">
+        <a class="blue" href="https://www.jwc.uestc.edu.cn/" target="_blank" rel="noopener noreferrer"
+           aria-label="教务处官网（在新标签页打开）">
+          <i class="tint">${icon('cap')}</i>
+          <span><strong class="row-title">教务处</strong><small>教学管理 · 办事指南</small></span>
+          ${icon('arrow')}
+        </a>
+        <a class="green" href="https://xgb.uestc.edu.cn/" target="_blank" rel="noopener noreferrer"
+           aria-label="学工部官网（在新标签页打开）">
+          <i class="tint">${icon('people')}</i>
+          <span><strong class="row-title">学工部</strong><small>学生资助 · 就业指导</small></span>
+          ${icon('arrow')}
+        </a>
+      </div>
+    </nav>
   </section>
   <section class="view" id="view-schedule">
     <article class="card">

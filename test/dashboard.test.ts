@@ -72,7 +72,16 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
       assert.equal(attributes?.trim(), 'nonce="' + nonce + '"');
       assert.doesNotThrow(() => new Script(source!));
     }
-    assert.doesNotMatch(html, /\sstyle=|<link[^>]+rel="stylesheet"|\s(?:href|src)="https?:/);
+    // These are user-initiated navigations, never remote resources loaded with the dashboard.
+    const sites = [...html.matchAll(/<a\b[^>]*\bhref="(https?:[^"]+)"[^>]*>/g)];
+    assert.deepEqual(sites.map(([, href]) => href), ['https://www.jwc.uestc.edu.cn/', 'https://xgb.uestc.edu.cn/']);
+    let resources = html;
+    for (const [anchor, href] of sites) {
+      assert.match(anchor, /target="_blank"/);
+      assert.match(anchor, /rel="noopener noreferrer"/);
+      resources = resources.replace(anchor, anchor.replace(' href="' + href + '"', ''));
+    }
+    assert.doesNotMatch(resources, /\sstyle=|<link[^>]+rel="stylesheet"|\s(?:href|src)="https?:/);
     assert.equal(html.includes('http-equiv="Content-Security-Policy"'), Boolean(staticSnapshot));
   }
 });
