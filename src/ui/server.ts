@@ -426,7 +426,8 @@ export async function startUiServer(
     }
 
     if (req.method === 'GET' && url.pathname === '/api/dashboard') {
-      const brief = await deps.today.buildBrief({ offline: false });
+      // Message bodies and personalized links belong only in the authenticated live view.
+      const brief = await deps.today.buildBrief({ offline: false, includeInboxDetails: true });
       const cache = loadOwnAcademicCache(deps);
       let powerTrend = null;
       let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
@@ -502,6 +503,12 @@ export async function startUiServer(
         'X-Skipped-Events': skipped,
       });
       res.end(content);
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/inbox/read') {
+      await deps.life.markPortalMessageRead(url.searchParams.get('id') ?? '');
+      sendJson(res, 200, { ok: true, data: { marked: true } }, extraSecrets());
       return;
     }
 

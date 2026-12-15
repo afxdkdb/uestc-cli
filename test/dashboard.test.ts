@@ -195,6 +195,73 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'shuttle passed');
 });
 
+it('opens the selected inbox message and marks only that ID after portal confirmation', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const brief = ${JSON.stringify(snapshot.brief)};
+    const message = (id, hasRead) => ({
+      id, title: '预览' + id, sourceName: '示例来源', time: '09:30', hasRead,
+      detail: {title: '标题' + id, parts: [{text:'正文' + id}, {text:'<img>', href:'javascript:void(0)'}]},
+    });
+    const a = message('11', true), b = message('12', false), older = message('13', false);
+    b.detail.originalUrl = 'https://www.uestc.edu.cn/';
+    older.detail.originalUrl = 'https://outside.example/';
+    brief.inbox = {messages:[a,b], unreadPreview:[b,older], unreadMessages:2, messageTotal:30, unreadEmails:1, todoCount:3};
+    const calls = [];
+    let finish;
+    window.fetch = async (url, options) => {
+      const ok = data => ({ok:true, json:async () => ({ok:true,data})});
+      if (url === '/api/dashboard') return ok({brief});
+      calls.push(url);
+      if (options.method !== 'POST' || options.headers['X-Uestc-Ui'] !== '1') throw Error('wrong method');
+      if (url.endsWith('=12')) return new Promise(resolve => { finish = () => resolve(ok({marked:true})); });
+      throw Error('offline');
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const find = s => document.querySelector(s);
+      const rows = () => document.querySelectorAll('#inboxMessagesList button.inbox-message');
+      const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+      const count = () => find('#kpiStrip [data-go=inbox] .kpi-val').textContent;
+      const close = () => find('#closeNotice').click();
+      try {
+        while (find('#btnRefresh').disabled) await tick();
+        find('#nav-inbox').click();
+        rows()[0].click();
+        if (!find('#noticeDialog').open || !find('#noticeBody').textContent.includes('正文11') ||
+            !find('#messageOriginal').hidden || calls.length) throw Error('already read');
+        close();
+        find('[data-filter=unread]').click();
+        rows()[0].click();
+        if (!find('#noticeDate').textContent.includes('示例来源 · 09:30') || find('#noticeTitle').textContent !== '标题12' ||
+            find('#messageOriginal').hidden || find('#messageOriginal').hostname !== 'www.uestc.edu.cn' ||
+            find('#noticeBody a, #noticeBody img') || count() !== '2条') throw Error('wrong detail');
+        close();
+        rows()[0].click();
+        if (calls.length !== 1) throw Error('duplicate mark');
+        close();
+        rows()[1].click();
+        await tick();
+        finish();
+        await tick();
+        if (find('#noticeTitle').textContent !== '标题13' || !find('#noticeBody').textContent.includes('正文13') ||
+            !find('#messageOriginal').hidden || !find('#messageStatus').textContent.includes('未确认'))
+          throw Error('lost body or stale result');
+        close();
+        if (rows().length !== 1 || count() !== '1条' || document.activeElement !== rows()[0] ||
+            calls.join() !== '/api/inbox/read?id=12,/api/inbox/read?id=13') throw Error('incorrect read state');
+        find('[data-filter=all]').click();
+        if (!rows()[1].textContent.includes('已读')) throw Error('incorrect badge');
+        document.body.textContent = 'messages passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'messages passed', [
+    '--virtual-time-budget=2000',
+  ]);
+});
+
 it('marks all inbox broadcasts after portal success, leaving mail, tasks and notices unchanged', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

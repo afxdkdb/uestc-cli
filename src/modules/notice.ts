@@ -18,7 +18,7 @@ function campusLink(raw: unknown): string | undefined {
   }
 }
 
-export function noticeParts(content: string, files: unknown): NoticePart[] {
+export function noticeParts(content: string, files?: unknown): NoticePart[] {
   const parts: NoticePart[] = [];
   function append(text: string, href?: string) {
     if (!text) return;
@@ -74,4 +74,46 @@ export function noticeParts(content: string, files: unknown): NoticePart[] {
     parts.at(-1)!.text = parts.at(-1)!.text.trimEnd();
   }
   return parts.filter(part => part.text);
+}
+
+const messageUrl = /https?:\/\/[^\s<>"'，。；！？、（）【】\u4e00-\u9fff]+/gi;
+
+// Some portal titles consist of a short source label followed by the entire message.
+export function inboxTitle(raw: unknown, body: unknown): { title: string; preview: string } {
+  const title = sanitizeExternalText(String(raw ?? '').replace(messageUrl, '〔链接〕'), 1000);
+  const text = typeof body === 'string' ? sanitizeExternalText(body.replace(messageUrl, '〔链接〕'), 1000) : '';
+  if (text && title.endsWith(text)) {
+    const prefix = title.slice(0, -text.length).trim();
+    if (!prefix || /^【[^】]+】$/.test(prefix)) {
+      return { title: prefix || '群发消息', preview: sanitizeExternalText(title, 60) };
+    }
+  }
+  const heading = sanitizeExternalText(title, 240) || '群发消息';
+  return { title: heading, preview: heading };
+}
+
+// Inbox content may include an HTML anchor, a bare URL, or a separate original article.
+// Keep private query strings in the link target, never in the link label.
+export function inboxContent(body: unknown, url: unknown): { parts: NoticePart[]; originalUrl?: string } {
+  const parts: NoticePart[] = [];
+  for (const part of noticeParts(typeof body === 'string' ? body : '')) {
+    if (part.href) {
+      const label = part.text.replace(messageUrl, new URL(part.href).hostname);
+      parts.push({ text: label, href: part.href });
+      continue;
+    }
+    let start = 0;
+    for (const match of part.text.matchAll(messageUrl)) {
+      const raw = match[0].replace(/[.,;:!?)\]]+$/, '');
+      const href = campusLink(raw);
+      if (!href) continue;
+      const index = match.index!;
+      if (index > start) parts.push({ text: part.text.slice(start, index) });
+      parts.push({ text: new URL(href).hostname, href });
+      start = index + raw.length;
+    }
+    if (start < part.text.length) parts.push({ text: part.text.slice(start) });
+  }
+  const originalUrl = campusLink(url);
+  return originalUrl ? { parts, originalUrl } : { parts };
 }

@@ -10,7 +10,7 @@ import { extractHtmlTables, stripHtmlTags } from '../core/html.js';
 import { addDaysUtc, formatUtcYmd, parseIsoDate, writeCalendarFile, type IcsEvent } from '../core/ics.js';
 import { redactUrl, sanitizeExternalText } from '../core/redact.js';
 import { toWebVpnUrl } from '../core/webvpn.js';
-import { noticeParts, type NoticePart } from './notice.js';
+import { inboxContent, inboxTitle, noticeParts, type NoticePart } from './notice.js';
 import { ONLINE_SITE_BASE } from './power.js';
 
 export const ECARD_BASE = 'https://ecard.uestc.edu.cn';
@@ -53,19 +53,24 @@ export interface PortalMessageItem {
   hasRead: boolean;
   sourceName: string;
   title: string;
+  detail?: { title: string; parts: NoticePart[]; originalUrl?: string };
 }
 
-function portalMessages(items: unknown, limit: number): PortalMessageItem[] {
+function portalMessages(items: unknown, limit: number, includeDetails: boolean): PortalMessageItem[] {
   if (!Array.isArray(items)) return [];
   return items.slice(0, limit)
     .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
-    .map((rec) => ({
-      id: sanitizeExternalText(String(rec.log_id ?? rec.id ?? ''), 40),
-      time: sanitizeExternalText(String(rec.time ?? ''), 40),
-      hasRead: rec.has_read === true || rec.has_read === 1 || rec.has_read === '1',
-      sourceName: sanitizeExternalText(String(rec.source_name ?? ''), 64),
-      title: sanitizeExternalText(String(rec.title ?? ''), 240),
-    }));
+    .map((rec) => {
+      const { title, preview } = inboxTitle(rec.title, rec.content);
+      return {
+        id: sanitizeExternalText(String(rec.log_id ?? rec.id ?? ''), 40),
+        time: sanitizeExternalText(String(rec.time ?? ''), 40),
+        hasRead: rec.has_read === true || rec.has_read === 1 || rec.has_read === '1',
+        sourceName: sanitizeExternalText(String(rec.source_name ?? ''), 64),
+        title: includeDetails ? preview : title,
+        ...(includeDetails ? { detail: { title, ...inboxContent(rec.content, rec.url) } } : {}),
+      };
+    });
 }
 
 export interface PortalTodoItem {
@@ -334,7 +339,7 @@ export class CampusLifeService {
     return { ...portalNotice(data), parts };
   }
 
-  async getPortalInbox(limit = 10): Promise<PortalInboxReport> {
+  async getPortalInbox(limit = 10, includeDetails = false): Promise<PortalInboxReport> {
     const safeLimit = Math.max(1, Math.min(30, Math.floor(limit)));
     return this.subsystems.withReadRetry('online', async () => {
       const headers = {
@@ -385,7 +390,7 @@ export class CampusLifeService {
 
       const mj = parsePortalJson(msgResp.body, '群发消息');
       const md = (mj.d && typeof mj.d === 'object' ? mj.d : {}) as Record<string, unknown>;
-      const messages = portalMessages(md.data, safeLimit);
+      const messages = portalMessages(md.data, safeLimit, includeDetails);
       const messageTotal = typeof md.count === 'number' ? md.count : messages.length;
       let unreadMessages = messages.filter((m) => !m.hasRead).length;
       let unreadPreview: PortalMessageItem[] | undefined;
@@ -398,7 +403,7 @@ export class CampusLifeService {
           try {
             const { e, d } = JSON.parse(unread.body);
             if (e === 0 && Number.isSafeInteger(d?.count) && d.count >= 0 && Array.isArray(d.data)) {
-              unreadPreview = portalMessages(d.data, safeLimit).filter(m => !m.hasRead);
+              unreadPreview = portalMessages(d.data, safeLimit, includeDetails).filter(m => !m.hasRead);
               unreadMessages = d.count;
             }
           } catch {
@@ -420,12 +425,21 @@ export class CampusLifeService {
   }
 
   async markAllPortalMessagesRead(): Promise<void> {
+    return this.setPortalMessagesRead('whole=1');
+  }
+
+  async markPortalMessageRead(id: string): Promise<void> {
+    if (!/^[1-9]\d{0,19}$/.test(id)) throw new AppError('input', '无效的群发消息编号');
+    return this.setPortalMessagesRead('log_id=' + id);
+  }
+
+  private async setPortalMessagesRead(query: string): Promise<void> {
     // The portal exposes this write as a GET. Do not wrap it in withReadRetry.
     await this.subsystems.ensureReady('online', false);
     const uncertain = '未能确认群发消息已读状态，请刷新后核对';
     let resp;
     try {
-      resp = await this.auth.http.get(`${this.siteBase}/set_msg_read?whole=1`, {
+      resp = await this.auth.http.get(`${this.siteBase}/set_msg_read?${query}`, {
         channel: 'campus',
         followRedirects: false,
         headers: {

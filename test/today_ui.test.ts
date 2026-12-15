@@ -107,12 +107,13 @@ describe('modules/today + new life APIs + local UI server security', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-inbox-'));
     try {
       let writes = 0;
+      const writeTargets: string[] = [];
       let result = 'failure';
       const mockFetch: FetchLike = async input => {
         const url = new URL(String(input));
         if (url.pathname.endsWith('/set_msg_read')) {
           writes++;
-          assert.equal(url.search, '?whole=1');
+          writeTargets.push(url.search);
           if (result === 'invalid') return new Response('unexpected response');
           if (result === 'expired') return Response.json({ e: 401 });
           return Response.json({ e: result === 'success' ? 0 : 500 });
@@ -121,7 +122,12 @@ describe('modules/today + new life APIs + local UI server security', () => {
           const unread = url.searchParams.get('read_status') === 'unread';
           return Response.json({ e: 0, d: {
             count: unread ? 12 : 40,
-            data: [{ log_id: unread ? '2' : '1', has_read: !unread, title: unread ? '早期群发' : '近期群发' }],
+            data: [{
+              log_id: unread ? '2' : '1', has_read: !unread,
+              title: unread ? '早期群发' : '【示例】正文详见 https://www.uestc.edu.cn/?a=1。',
+              content: unread ? '<p>校内正文</p><script>ignored()</script>' : '正文详见 https://www.uestc.edu.cn/?a=1。',
+              url: unread ? 'https://outside.example/' : 'https://my.uestc.edu.cn/article',
+            }],
           } });
         }
         return Response.json({ e: 0, d: {} });
@@ -135,6 +141,16 @@ describe('modules/today + new life APIs + local UI server security', () => {
       assert.equal(inbox.messages[0]?.hasRead, true);
       assert.equal(inbox.unreadMessages, 12);
       assert.equal(inbox.unreadPreview?.[0]?.title, '早期群发');
+      assert.equal(inbox.messages[0]?.title, '【示例】');
+      assert.doesNotMatch(JSON.stringify(inbox), /校内正文|正文详见|https:/);
+      const live = await life.getPortalInbox(1, true);
+      assert.equal(live.messages[0]?.detail?.originalUrl, 'https://my.uestc.edu.cn/article');
+      assert.deepEqual(live.messages[0]?.detail?.parts[1], {
+        text: 'www.uestc.edu.cn',
+        href: 'https://www.uestc.edu.cn/?a=1',
+      });
+      assert.doesNotMatch(live.messages[0]!.title, /https:/);
+      assert.deepEqual(live.unreadPreview?.[0]?.detail, { title: '早期群发', parts: [{ text: '校内正文' }] });
       const ui = await startUiServer({
         auth, life, power, eams: new EamsService(auth, sub), today: new TodayService(auth, power, life),
       }, { port: 0 });
@@ -157,6 +173,12 @@ describe('modules/today + new life APIs + local UI server security', () => {
         result = 'success';
         assert.deepEqual(JSON.parse((await mark()).body), { ok: true, data: { marked: true } });
         assert.equal(writes, 4);
+        const single = '/api/inbox/read?id=2';
+        assert.equal((await rawHttpGet(ui.port, single, headers)).status, 404);
+        assert.equal((await rawHttpGet(ui.port, single, { Cookie }, 'POST')).status, 403);
+        assert.equal((await rawHttpGet(ui.port, '/api/inbox/read?id=2%26whole%3D1', headers, 'POST')).status, 400);
+        assert.equal((await rawHttpGet(ui.port, single, headers, 'POST')).status, 200);
+        assert.deepEqual(writeTargets, [...Array(4).fill('?whole=1'), '?log_id=2']);
       } finally {
         await ui.close();
       }
@@ -193,7 +215,7 @@ describe('modules/today + new life APIs + local UI server security', () => {
           return new Response(JSON.stringify({ e: 0, d: { total: 1, data: [{ id: '1', title: '奖学金确认', status_name: '待处理', create_time: '2026-12-14' }] } }), { status: 200 });
         }
         if (url.includes('/site/get_msg_list')) {
-          return new Response(JSON.stringify({ e: 0, d: { count: 1, data: [{ log_id: '9', time: '2026-12-14', has_read: false, source_name: '移动校园', title: '校园通知' }] } }), { status: 200 });
+          return new Response(JSON.stringify({ e: 0, d: { count: 1, data: [{ log_id: '9', time: '2026-12-14', has_read: false, source_name: '移动校园', title: '校园通知', content: '模拟消息正文', url: 'https://my.uestc.edu.cn/article' }] } }), { status: 200 });
         }
         if (url.includes('/site/get_book_num')) {
           return new Response(JSON.stringify({ e: 0, d: { count: 1 }, m: 'ok' }), { status: 200 });
@@ -362,6 +384,8 @@ describe('modules/today + new life APIs + local UI server security', () => {
         const dashJson = JSON.parse(dashRes.body) as { ok: boolean; data: { courses: unknown[] } };
         assert.equal(dashJson.ok, true);
         assert.equal(dashJson.data.courses.length, 1);
+        assert.match(dashRes.body, /模拟消息正文/);
+        assert.equal(brief.inbox?.messages[0]?.detail, undefined);
 
         const noticePath = '/api/notice/detail?id=1';
         assert.equal((await rawHttpGet(ui.port, noticePath)).status, 401);
@@ -437,6 +461,7 @@ describe('modules/today + new life APIs + local UI server security', () => {
         const staticHtmlPath = path.join(tmp, 'campus.html');
         const exported = await exportStaticDashboardHtml({ auth, eams, power, life, today }, staticHtmlPath, true);
         const exportedHtml = fs.readFileSync(exported.file, 'utf8');
+        assert.doesNotMatch(exportedHtml, /模拟消息正文|my\.uestc\.edu\.cn\/article/);
         assert.ok(!exportedHtml.includes('微积分</script>'), 'script breakout must be escaped in static JSON');
         assert.ok(exportedHtml.includes('\\u003c/script\\u003e'));
         assert.ok(exportedHtml.includes('http-equiv="Content-Security-Policy"'), 'static HTML must include CSP meta');

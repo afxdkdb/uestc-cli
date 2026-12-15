@@ -454,6 +454,10 @@ h1 {
 #noticeBody a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
 #noticeBody[aria-busy] { color: var(--muted); }
 #retryNotice { margin-top: 16px; }
+.message-reader .notice-bar { color: var(--accent-text); }
+#messageOriginal { margin-top: 22px; color: var(--accent-text); background: var(--accent-soft); }
+#messageOriginal .ic { transform: rotate(-45deg); }
+#messageStatus:not(:empty) { margin-top: 16px; }
 #exportForm { padding: clamp(16px, 4vw, 26px); }
 .export-head, .export-actions { display: flex; gap: 10px; }
 .export-head { align-items: start; justify-content: space-between; }
@@ -763,6 +767,13 @@ th.tt-period { z-index: 3; }
 #ecardDetailList .row:not(:first-child) { padding: 11px 2px; }
 #ecardDetailList .row-title { font-size: 15px; }
 #ecardDetailList .meta { color: var(--sub); }
+button.inbox-message { width: 100%; text-align: left; }
+.inbox-message .message-info { min-width: 0; margin-right: auto; }
+.inbox-message .row-title, .inbox-message .row-sub { display: block; overflow-wrap: anywhere; }
+.inbox-message .tag { margin-left: 8px; }
+.inbox-message .i-right { width: 16px; height: 16px; color: var(--muted); }
+button.inbox-message:is(:hover, :focus-visible) :is(.row-title, .i-right) { color: var(--accent-text); }
+button.inbox-message:active:not(:disabled) { transform: none; }
 #btnReadInbox { margin-left: auto; }
 #btnReadInbox[aria-busy] { cursor: progress; }
 @media (max-width: 460px) {

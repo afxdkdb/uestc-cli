@@ -201,7 +201,11 @@ export class TodayService {
     private readonly life: CampusLifeService
   ) {}
 
-  async buildBrief(options: { offline?: boolean; nowDate?: Date } = {}): Promise<TodayBriefReport> {
+  async buildBrief(options: {
+    offline?: boolean;
+    nowDate?: Date;
+    includeInboxDetails?: boolean;
+  } = {}): Promise<TodayBriefReport> {
     const now = options.nowDate ?? new Date();
     const bj = new Date(now.getTime() + 8 * 3600 * 1000);
     const beijingDate = bj.toISOString().slice(0, 10);
@@ -258,7 +262,7 @@ export class TodayService {
       const settled = await Promise.allSettled([
         this.power.query(),
         this.life.getEcardInfo(),
-        this.life.getPortalInbox(6),
+        this.life.getPortalInbox(6, options.includeInboxDetails),
         this.life.getLibraryLoans(),
         this.life.getPortalNotices(5),
       ]);

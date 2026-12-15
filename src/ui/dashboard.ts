@@ -377,13 +377,15 @@ ${staticCspMeta}
 </main>
 <dialog id="noticeDialog" aria-labelledby="noticeTitle">
   <div class="notice-bar">
-    <span>${icon('speaker')}校园通知</span>
+    <span id="readerLabel">${icon('speaker')}校园通知</span>
     <button type="button" class="icon-btn" id="closeNotice" aria-label="关闭通知详情">${icon('close')}</button>
   </div>
   <article id="noticeArticle" tabindex="0">
     <h2 id="noticeTitle"></h2>
     <p class="meta" id="noticeDate"></p>
     <div id="noticeBody" role="status"></div>
+    <a class="btn" id="messageOriginal" target="_blank" rel="noopener noreferrer" hidden>查看原文 ${icon('arrow')}</a>
+    <p class="meta" id="messageStatus" role="status"></p>
     <button class="btn" type="button" id="retryNotice" hidden>${icon('refresh')}重新加载</button>
   </article>
 </dialog>
@@ -937,40 +939,66 @@ ${bootstrapCode}
   const noticeDialog = $('noticeDialog');
   let pendingNotice = null;
 
+  let activeMessage = null;
+  const pendingMessageReads = new Set();
+
+  function focusMessage(index) {
+    const rows = $('inboxMessagesList').querySelectorAll('button');
+    const target = rows[Math.min(index, rows.length - 1)] || $('msgFilter').querySelector('[aria-pressed=true]');
+    target?.focus({ preventScroll: true });
+  }
+
   function closeNotice() {
     pendingNotice?.abort();
     pendingNotice = null;
     noticeDialog.close();
+    if (activeMessage) focusMessage(activeMessage.index);
+    activeMessage = null;
+    clear($('noticeBody'));
+    $('messageOriginal').removeAttribute('href');
   }
   $('closeNotice').addEventListener('click', closeNotice);
   noticeDialog.addEventListener('cancel', closeNotice);
 
-  async function openNotice(n) {
+  function showReader(title, meta, inbox) {
     pendingNotice?.abort();
-    const request = new AbortController();
-    pendingNotice = request;
-    const body = $('noticeBody'), retry = $('retryNotice');
-    $('noticeTitle').textContent = n.title;
-    $('noticeDate').textContent = n.publishTime || '';
-    body.textContent = '正在读取通知…';
-    body.setAttribute('aria-busy', 'true');
-    retry.hidden = true;
+    noticeDialog.classList.toggle('message-reader', inbox);
+    $('readerLabel').replaceChildren(icon(inbox ? 'mail' : 'speaker'), inbox ? '校园收件箱' : '校园通知');
+    $('noticeTitle').textContent = title;
+    $('noticeDate').textContent = meta;
+    $('noticeBody').removeAttribute('aria-busy');
+    $('messageOriginal').hidden = true;
+    $('messageStatus').textContent = '';
+    $('retryNotice').hidden = true;
     if (!noticeDialog.open) noticeDialog.showModal();
     $('closeNotice').focus({ preventScroll: true });
     $('noticeArticle').scrollTop = 0;
+  }
+
+  function renderReaderBody(parts) {
+    const content = document.createDocumentFragment();
+    for (const part of parts) {
+      content.append(isSafeCampusUrl(part.href)
+        ? el('a', { href: part.href, target: '_blank', rel: 'noopener noreferrer', text: part.text })
+        : document.createTextNode(part.text));
+    }
+    $('noticeBody').replaceChildren(content);
+  }
+
+  async function openNotice(n) {
+    const body = $('noticeBody'), retry = $('retryNotice');
+    body.textContent = '正在读取通知…';
+    showReader(n.title, n.publishTime || '', false);
+    body.setAttribute('aria-busy', 'true');
+    const request = new AbortController();
+    pendingNotice = request;
     try {
       const detail = await apiGet('/api/notice/detail?id=' + encodeURIComponent(n.id), request.signal);
       if (request.signal.aborted || !noticeDialog.open) return;
       if (detail?.id !== n.id || !detail.parts?.length) throw Error('未能读取对应的通知正文');
       $('noticeTitle').textContent = detail.title || n.title;
       $('noticeDate').textContent = detail.publishTime || n.publishTime || '';
-      const content = document.createDocumentFragment();
-      for (const part of detail.parts) {
-        content.append(isSafeCampusUrl(part.href)
-          ? el('a', { href: part.href, target: '_blank', rel: 'noopener noreferrer', text: part.text })
-          : document.createTextNode(part.text));
-      }
-      body.replaceChildren(content);
+      renderReaderBody(detail.parts);
       markNoticesRead([n], false);
     } catch (error) {
       if (request.signal.aborted || !noticeDialog.open) return;
@@ -1020,6 +1048,50 @@ ${bootstrapCode}
     updateNoticeStatus();
   }
 
+  async function openInboxMessage(message, index) {
+    const { id, detail } = message;
+    const inbox = state.brief.inbox;
+    if (state.isStatic || !detail) return;
+    activeMessage = { id, index };
+    const hasOriginal = isSafeCampusUrl(detail.originalUrl);
+    const hasBody = detail.parts.length > 0;
+    showReader(detail.title || message.title, [message.sourceName, message.time].filter(Boolean).join(' · '), true);
+    if (hasBody) renderReaderBody(detail.parts);
+    else $('noticeBody').textContent = hasOriginal ? '请打开原文查看详情。' : '这条消息未附带正文。';
+    if (hasOriginal) {
+      const link = $('messageOriginal');
+      link.href = detail.originalUrl;
+      link.hidden = false;
+    }
+    if (message.hasRead || (!hasBody && !hasOriginal) || !/^[1-9][0-9]{0,19}$/.test(id)) return;
+    const status = $('messageStatus');
+    if (busy) return;
+    status.textContent = '正在同步已读状态…';
+    if (pendingMessageReads.has(id)) return;
+    pendingMessageReads.add(id);
+    updateControls();
+    try {
+      const result = await apiPost('/api/inbox/read?id=' + encodeURIComponent(id));
+      if (result?.marked !== true) throw Error('未确认已读状态');
+      if (inbox !== state.brief.inbox) return;
+      for (const item of inbox.messages) {
+        if (item.id === id) item.hasRead = true;
+      }
+      if (inbox.unreadPreview) inbox.unreadPreview = inbox.unreadPreview.filter(m => m.id !== id);
+      inbox.unreadMessages = Math.max(0, inbox.unreadMessages - 1);
+      if (activeMessage?.id === id) status.textContent = '';
+      renderInboxView();
+      renderKpis();
+    } catch {
+      const warning = '已读状态未确认，请刷新后核对。';
+      if (activeMessage?.id === id) status.textContent = warning;
+      else if (!noticeDialog.open) showToast(warning);
+    } finally {
+      pendingMessageReads.delete(id);
+      updateControls();
+    }
+  }
+
   function renderInboxView() {
     const inbox = state.brief?.inbox,
       box = $('inboxMessagesList');
@@ -1033,25 +1105,35 @@ ${bootstrapCode}
       ? '未读邮件 ' + inbox.unreadEmails + ' · 待办 ' + inbox.todoCount + ' · 群发 ' + inbox.messageTotal +
         '（未读 ' + inbox.unreadMessages + '）'
       : '';
+    const focused = Array.from(box.querySelectorAll('button')).indexOf(document.activeElement);
     clear(box);
-    if (!messages.length)
-      return empty(
-        box,
-        'mail',
-        inbox ? (unread ? '没有未读群发消息' : '暂无群发消息') : '暂未获取校园消息',
-        '',
-        'green'
-      );
-    for (const m of messages)
+    if (!messages.length) {
+      const older = unread && inbox?.unreadMessages > 0;
+      const label = !inbox ? '暂未获取校园消息' : !unread ? '暂无群发消息'
+        : older ? '还有 ' + inbox.unreadMessages + ' 条未读群发消息' : '没有未读群发消息';
+      empty(box, 'mail', label, '', 'green');
+      if (older && !state.isStatic) {
+        box.append(el('button', { className: 'link', type: 'button', text: '刷新未读列表', onclick: () => refresh('refresh') }));
+      }
+    }
+    messages.forEach((m, index) => {
+      const canOpen = !state.isStatic && !!m.detail;
       box.append(
-        el('div', { className: 'row' }, [
-          el('div', {}, [
-            named('div', 'row-title', m.title),
-            named('div', 'row-sub', [m.sourceName || '校园通知', m.time].filter(Boolean).join(' · ')),
+        el(canOpen ? 'button' : 'div', {
+          className: 'row inbox-message',
+          ...(canOpen ? { type: 'button', 'aria-haspopup': 'dialog', 'aria-controls': 'noticeDialog',
+            onclick: () => openInboxMessage(m, index) } : {}),
+        }, [
+          el('span', { className: 'message-info' }, [
+            named('span', 'row-title', m.title),
+            named('span', 'row-sub', [m.sourceName || '校园通知', m.time].filter(Boolean).join(' · ')),
           ]),
-          m.hasRead ? chip('已读') : chip('未读', 'accent'),
+          chip(m.hasRead ? '已读' : '未读', m.hasRead ? '' : 'accent'),
+          canOpen ? icon('right') : null,
         ])
       );
+    });
+    if (focused !== -1) focusMessage(focused);
   }
 
   function renderTimetable() {
@@ -1822,15 +1904,20 @@ ${bootstrapCode}
   }
   let busy = false;
   const readInbox = $('btnReadInbox');
+  function updateControls() {
+    const locked = busy || state.isStatic || pendingMessageReads.size > 0;
+    for (const id of ['btnRefresh', 'btnSync', 'btnQueryPower']) $(id).disabled = locked;
+    readInbox.disabled = locked || !state.brief?.inbox?.unreadMessages;
+  }
+
   function setBusy(value) {
     busy = value;
-    for (const id of ['btnRefresh', 'btnSync', 'btnQueryPower']) $(id).disabled = value || state.isStatic;
-    readInbox.disabled = value || state.isStatic || !state.brief?.inbox?.unreadMessages;
+    updateControls();
   }
 
   readInbox.addEventListener('click', async () => {
     const inbox = state.brief?.inbox;
-    if (busy || state.isStatic || !inbox?.unreadMessages) return;
+    if (busy || pendingMessageReads.size || state.isStatic || !inbox?.unreadMessages) return;
     setBusy(true);
     readInbox.setAttribute('aria-busy', 'true');
     readInbox.querySelector('span').textContent = '正在标记…';
@@ -1853,7 +1940,7 @@ ${bootstrapCode}
   });
 
   async function refresh(type) {
-    if (busy || (state.isStatic && type !== 'init')) return;
+    if (busy || pendingMessageReads.size || (state.isStatic && type !== 'init')) return;
     setBusy(true);
     const key = { sync: 'btnSync', power: 'btnQueryPower', refresh: 'btnRefresh', init: 'btnRefresh' }[type];
     $(key).setAttribute('aria-busy', 'true');
