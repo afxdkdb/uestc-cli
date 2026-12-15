@@ -19,6 +19,7 @@ const campusSites = [
   { title: '学工部', detail: '学生资助 · 就业指导', href: 'https://xgb.uestc.edu.cn/', tone: 'green', symbol: 'people' },
   { title: '云中成电', detail: '在线办事 · 服务查询', href: 'https://eportal.uestc.edu.cn/new/index.html?browser=no', tone: 'yellow', symbol: 'services' },
   { title: '正版软件', detail: '软件下载 · 激活指南', href: 'https://ms.uestc.edu.cn/', tone: 'c5', symbol: 'software' },
+  { title: '大创', detail: '创新创业 · 训练计划', href: 'https://cxxl.uestc.edu.cn/System/Home/Default', tone: 'purple', symbol: 'bulb' },
 ] as const;
 
 const campusLinks = campusSites.map(({ title, detail, href, tone, symbol }) => `
