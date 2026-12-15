@@ -154,6 +154,7 @@ export async function runCli(
           {
             ...(port !== undefined ? { port } : {}),
             noOpen: getBoolFlag(flags, 'no-open'),
+            reopenOnStdin: getBoolFlag(flags, 'reopen-on-stdin'),
             ...(exportHtmlPath ? { exportHtmlPath } : {}),
             offline: getBoolFlag(flags, 'offline'),
           }

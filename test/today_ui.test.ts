@@ -52,6 +52,48 @@ function rawHttpGet(
 }
 
 describe('modules/today + new life APIs + local UI server security', () => {
+  it('renews a one-use desktop link after cookie loss without ending other browser sessions', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-reopen-'));
+    try {
+      const store = new ConfigStore(tmp);
+      const auth = new UestcAuth({ store });
+      const sub = new SubsystemManager(auth);
+      const life = new CampusLifeService(auth, sub);
+      const power = new PowerService(auth, sub, store);
+      const ui = await startUiServer({
+        auth, life, power, eams: new EamsService(auth, sub), today: new TodayService(auth, power, life),
+      }, { port: 0 });
+      try {
+        const visit = (url: string, cookie?: string) =>
+          rawHttpGet(ui.port, url.slice(ui.baseUrl.length), cookie ? { Cookie: cookie } : {});
+        const original = await visit(ui.launchUrl);
+        assert.equal(original.status, 302);
+        const cookie = original.headers['set-cookie']![0]!.split(';')[0]!;
+        assert.equal((await rawHttpGet(ui.port, '/')).status, 401);
+        assert.equal((await visit(ui.launchUrl)).status, 401);
+
+        const superseded = ui.renewLaunchUrl();
+        const fresh = ui.renewLaunchUrl();
+        assert.equal((await visit(superseded)).status, 401);
+        const reopened = await visit(fresh);
+        assert.equal(reopened.status, 302);
+        assert.equal(reopened.headers.location, '/');
+        assert.match(reopened.headers['set-cookie']![0]!, /HttpOnly; SameSite=Strict/);
+        assert.equal((await visit(fresh)).status, 401);
+        assert.equal((await rawHttpGet(ui.port, '/', { Cookie: cookie })).status, 200);
+
+        const returning = ui.renewLaunchUrl();
+        assert.equal((await visit(returning, cookie)).status, 302);
+        assert.equal((await visit(returning)).status, 401);
+        assert.equal((await rawHttpGet(ui.port, '/api/dashboard')).status, 401);
+      } finally {
+        await ui.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('reads only a matching portal name for the greeting without changing the signed-in account', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-greeting-'));
     try {
