@@ -216,6 +216,54 @@ it('switches the header emblem and tab icon together in an offline snapshot', { 
   checkInBrowser(html.replace('</body>', probe + '</body>'), 'emblems passed');
 });
 
+it('exports schedules and exams only after confirming the selected format', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const downloads = [];
+    const requests = [];
+    const data = { brief: ${JSON.stringify(snapshot.brief)}, courses: ${JSON.stringify(courses)}, exams: [{courseName:'测试'}] };
+    HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+    window.fetch = async url => {
+      if (url === '/api/dashboard') return { ok: true, json: async () => ({ ok: true, data }) };
+      requests.push(url);
+      const type = url.includes('/csv/') ? 'text/csv; charset=utf-8' : url.includes('/xlsx/')
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/calendar';
+      return { ok: true, headers: new Headers({ 'Content-Type': type }), blob: async () => new Blob(['test']) };
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const byId = id => document.getElementById(id);
+      const dialog = byId('exportDialog');
+      try {
+        const buttons = document.querySelectorAll('[data-export]');
+        if (buttons.length !== 3) throw Error('missing export button');
+        for (const button of buttons) {
+          const kind = button.dataset.export;
+          byId(button.closest('#view-today') ? 'nav-today' : 'nav-schedule').click();
+          button.click();
+          if (!dialog.open || !dialog.querySelector('input[value=xlsx]').checked) throw Error('default format');
+          byId('cancelExport').click();
+          if (dialog.open || requests.length) throw Error('unexpected request after cancel');
+          for (const format of ['xlsx', 'csv', 'ics']) {
+            button.click();
+            dialog.querySelector('input[value=' + format + ']').click();
+            if (requests.length) throw Error('request before confirmation');
+            byId('downloadExport').click();
+            await Promise.resolve();
+            await Promise.resolve();
+            if (requests.shift() !== '/api/' + format + '/' + kind ||
+                downloads.shift() !== 'uestc-' + kind + '.' + format || dialog.open)
+              throw Error('incorrect export ' + kind + ' ' + format);
+          }
+        }
+        document.body.textContent = 'exports passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'exports passed');
+});
+
 function checkInBrowser(html: string, expected: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
   try {

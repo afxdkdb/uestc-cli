@@ -1,4 +1,5 @@
 import { deflateRawSync } from 'node:zlib';
+import { calendarHeaders, calendarRows } from './calendar-table.js';
 import type { IcsEvent } from './ics.js';
 import { AppError } from './errors.js';
 
@@ -81,21 +82,16 @@ function timeCell(ref: string, hhmm?: string): string {
 }
 
 export function renderCalendarXlsx(events: readonly IcsEvent[]): Buffer {
-  if (events.length > 100000) throw new AppError('input', '单次导出日程过多，请缩小学期范围');
-  const titles = ['日期', '星期', '开始时间', '结束时间', '日程', '地点', '备注'];
-  const heading = titles.map((title, i) => textCell('ABCDEFG'[i] + '1', title, 1)).join('');
-  const rows = [...events].sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? '').localeCompare(b.startTime ?? ''))
-    .map((event, index) => {
-      const r = index + 2;
-      const d = event.date;
-      const date = new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6)));
-      const serial = date.getTime() / 86400000 + 25569;
-      return `<row r="${r}" ht="42" customHeight="1"><c r="A${r}" s="2"><v>${serial}</v></c>` +
-        textCell('B' + r, '周' + '日一二三四五六'[date.getUTCDay()]) +
-        timeCell('C' + r, event.startTime) + timeCell('D' + r, event.endTime) +
-        textCell('E' + r, event.summary) + textCell('F' + r, event.location) +
-        textCell('G' + r, event.description) + '</row>';
-    });
+  const heading = calendarHeaders.map((title, i) => textCell('ABCDEFG'[i] + '1', title, 1)).join('');
+  const rows = calendarRows(events).map(({ event, date, weekday }, index) => {
+    const r = index + 2;
+    const serial = date.getTime() / 86400000 + 25569;
+    return `<row r="${r}" ht="42" customHeight="1"><c r="A${r}" s="2"><v>${serial}</v></c>` +
+      textCell('B' + r, weekday) +
+      timeCell('C' + r, event.startTime) + timeCell('D' + r, event.endTime) +
+      textCell('E' + r, event.summary) + textCell('F' + r, event.location) +
+      textCell('G' + r, event.description) + '</row>';
+  });
   const columns = [16, 10, 15, 15, 42, 30, 60].map((w, i) =>
     `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('');
   return zip({

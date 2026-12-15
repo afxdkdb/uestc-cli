@@ -417,11 +417,64 @@ h1 {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-dialog.card { color: var(--text); width: min(360px,92vw); }
-dialog::backdrop { background: #12112560; }
-dialog [data-format] { display: grid; grid-template-columns: auto 1fr; width: 100%; text-align: left; padding: 12px; margin-top: 8px; font-size: 15px; white-space: normal; }
-dialog small { grid-column: 2; color: var(--muted); }
-#exportStatus:not(:empty) { margin-top: 12px; overflow-wrap: anywhere; }
+#exportDialog {
+  width: min(450px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--border);
+  border-radius: var(--round);
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 84px #17163836;
+  overscroll-behavior: contain;
+}
+#exportDialog::backdrop { background: #12172f58; backdrop-filter: blur(4px); }
+#exportForm { padding: clamp(16px, 4vw, 26px); }
+.export-head, .export-actions { display: flex; gap: 10px; }
+.export-head { align-items: start; justify-content: space-between; }
+#exportTitle { font-size: 22px; letter-spacing: 0.3px; }
+#exportScope { margin-top: 5px; }
+#closeExport { margin: -5px -6px 0 0; flex: none; color: var(--muted); }
+#exportChoices { border: none; padding: 0; margin: 22px 0 0; min-width: 0; }
+#exportChoices legend { padding: 0; font-weight: 650; font-size: 14px; color: var(--sub); }
+.export-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background-color 0.16s, border-color 0.16s;
+}
+.export-option .tint { height: 40px; width: 40px; border-radius: 12px; }
+.export-option .tint .ic { height: 22px; width: 22px; }
+.export-option small { margin-left: 3px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.export-option .meta { display: block; margin-top: 2px; font-weight: 400; }
+.export-option input { width: 18px; height: 18px; margin: 0; accent-color: var(--action); cursor: pointer; }
+.export-option:hover { border-color: var(--accent); }
+.export-option:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 65%, var(--surface));
+  box-shadow: inset 0 0 0 0.5px var(--accent);
+}
+.export-option:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+#exportDate { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#firstMonday { padding: 6px 10px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; }
+#exportStatus:not(:empty) { margin-top: 14px; overflow-wrap: anywhere; color: var(--danger); font-size: 14px; }
+.export-actions { justify-content: flex-end; margin-top: 24px; }
+#downloadExport { min-width: 136px; min-height: 42px; }
+@media (max-width: 450px) {
+  .export-option { padding: 12px 10px; gap: 9px; font-size: 14px; }
+  .export-option .tint { width: 34px; height: 34px; }
+  .export-option .meta { font-size: 12px; }
+  .export-actions { margin-top: 18px; }
+  #downloadExport { flex: 1; }
+}
 .view > .card + .card { margin-top: var(--gap); }
 .section-head,
 .row,
