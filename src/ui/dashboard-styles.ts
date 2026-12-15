@@ -1,5 +1,12 @@
 // The same nonce-protected stylesheet serves the live UI and single-file exports.
 export const dashboardStyles = `
+#loginBar:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--sun); color:var(--warn); padding:12px 18px; border-radius:16px; margin:0 0 16px }
+#loginBar button { flex-shrink:0 }
+#loginDialog { width:min(380px,92vw); border:1px solid var(--border); border-radius:var(--round); background:var(--surface); color:var(--text); padding:22px; text-align:center; margin:auto }
+#loginDialog::backdrop { background:#10172d66; backdrop-filter:blur(5px) }
+#loginQr { width:min(252px,100%); height:auto; border-radius:16px; image-rendering:pixelated }
+#loginStatus { margin:14px 0; font-weight:600 }
+#loginDialog .meta { text-align:left; margin-top:14px }
 :root {
   color-scheme: light;
   --bg: #f6f7fc;
