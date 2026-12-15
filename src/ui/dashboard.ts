@@ -2,7 +2,7 @@ import type { AcademicCacheStore, PowerSnapshot } from '../core/config.js';
 import type { PowerTrendReport } from '../modules/power.js';
 import { SHUTTLE_DEPARTURES } from '../modules/life.js';
 import type { TodayBriefReport } from '../modules/today.js';
-import { campus, dashboardTemplates, icon } from './art.js';
+import { campus, campusEmblem, dashboardTemplates, icon } from './art.js';
 import { dashboardStyles } from './dashboard-styles.js';
 
 export interface StaticDashboardSnapshot {
@@ -47,7 +47,7 @@ export function renderDashboardHtml(options: {
 ${staticCspMeta}
 <meta name="description" content="电子科技大学校园控制台，查看课表、考试、电费、一卡通、校车和消息。">
 <meta name="theme-color" content="#f6f7fc">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='18' height='18' rx='6' fill='%238e7af4'/%3E%3Crect x='22' width='18' height='18' rx='6' fill='%2376bbfa'/%3E%3Crect y='22' width='18' height='18' rx='6' fill='%235cd3b1'/%3E%3Crect x='22' y='22' width='18' height='18' rx='6' fill='%23ffcb69'/%3E%3C/svg%3E">
+<link id="campusIcon" rel="icon" type="image/png">
 <script nonce="${nonce}">
   try {
     if (localStorage.getItem('uestc-ui-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
@@ -63,13 +63,8 @@ ${staticCspMeta}
 <header class="topbar">
   <div class="wrap headbar">
     <button type="button" class="brand" data-go="today" aria-label="成电校园，返回今日总览">
-      <svg viewBox="0 0 44 44" width="40" height="40" aria-hidden="true">
-        <path fill="#8e7af4" d="M2 8Q2 3 7 3H13Q21 3 21 12V21H12Q2 21 2 12Z" />
-        <path fill="#76bbfa" d="M23 20V12Q23 3 32 3H37Q42 3 42 8V12Q42 20 33 20Z" />
-        <path fill="#5cd3b1" d="M2 27Q2 23 7 23H21V41L8 37Q2 35 2 29Z" />
-        <path fill="#ffcb69" d="M23 23H37Q42 23 42 27V29Q42 35 36 37L23 41Z" />
-        <path d="M21 41C23 33 29 25 42 23Q26 20 23 3C22 15 14 21 2 22Q17 24 21 41Z" fill="white" />
-      </svg>
+      <img id="emblem-light" width="44" height="44" alt="" src="${campusEmblem('light')}">
+      <img id="emblem-dark" width="44" height="44" alt="" src="${campusEmblem('dark')}">
       <span>
         成电校园
         <small>UESTC CAMPUS</small>
@@ -1525,6 +1520,7 @@ ${bootstrapCode}
   function setTheme(next) {
     const dark = next === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $('campusIcon').href = $('emblem-' + document.documentElement.dataset.theme).src;
     $('btnTheme').replaceChildren(icon(dark ? 'sun' : 'moon'));
     $('btnTheme').title = dark ? '切换浅色模式' : '切换深色模式';
     $('btnTheme').setAttribute('aria-label', $('btnTheme').title);

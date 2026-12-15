@@ -142,6 +142,9 @@ h2,
 .status-note { display: flex; align-items: center; }
 .headbar { height: var(--bar); justify-content: space-between; gap: 16px; }
 .brand { gap: 10px; letter-spacing: 1.2px; font-size: 20px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+.brand img { flex: none; object-fit: contain; }
+[data-theme='light'] #emblem-dark,
+[data-theme='dark'] #emblem-light { display: none; }
 .brand small {
   display: block;
   letter-spacing: 1.45px;
@@ -895,7 +898,7 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   .search-bar .ic { left: 10px; }
   .search-bar .btn { padding-inline: 14px; }
   .exam .time-block { min-width: 47px; font-size: 15px; }
-  .brand svg { width: 34px; height: 34px; }
+  .brand img { width: 36px; height: 36px; }
   #main[data-page='today'] .hero { padding-bottom: calc(27vw + 14px); }
   #main[data-page='today'] .campus { max-width: 100%; width: 100%; right: 0; }
   .klass .meta-line > span ~ span:before { content: ' · '; }
