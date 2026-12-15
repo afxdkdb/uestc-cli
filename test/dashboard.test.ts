@@ -287,6 +287,7 @@ it('switches semester exams in place across months, dates and filters', { skip: 
         if (box.querySelector('table') || !toggle.textContent.includes('切换为日历显示')) throw Error('initial mode');
         toggle.click();
         const prev = byId('btnPrevExamMonth'), next = byId('btnNextExamMonth'), nav = byId('examMonthNav');
+        const thisMonth = byId('btnThisExamMonth');
         const checkMonth = (label, dates, count) => {
           if (nav.hidden || box.querySelectorAll('.exam-calendar').length !== 1 ||
               box.querySelectorAll('.exam-calendar time').length !== dates ||
@@ -294,7 +295,8 @@ it('switches semester exams in place across months, dates and filters', { skip: 
             throw Error('wrong month: ' + label);
         };
         checkMonth('2027 年 12 月', 31, 2);
-        if (!prev.disabled || next.disabled || !toggle.textContent.includes('切换为列表显示')) throw Error('first month');
+        if (!prev.disabled || next.disabled || !thisMonth.disabled || !toggle.textContent.includes('切换为列表显示'))
+          throw Error('first month');
         next.click();
         checkMonth('2028 年 1 月', 31, 1);
         if (prev.disabled || next.disabled || day('2028-01-01').cellIndex !== 5 || day('2027-12-31'))
@@ -306,9 +308,10 @@ it('switches semester exams in place across months, dates and filters', { skip: 
         next.click();
         checkMonth('2028 年 2 月', 29, 1);
         if (!next.disabled || prev.disabled || day('2028-02-29').cellIndex !== 1) throw Error('last month');
-        prev.click();
-        prev.click();
+        if (thisMonth.disabled || thisMonth.textContent !== '本月') throw Error('missing current month jump');
+        thisMonth.click();
         checkMonth('2027 年 12 月', 31, 2);
+        if (!thisMonth.disabled || document.activeElement !== next) throw Error('current month focus');
         const today = day('2027-12-31');
         const labels = [...today.querySelectorAll('.exam-event strong')].map(n => n.textContent);
         if (labels.join() !== 'Early,Late' || today.getAttribute('aria-current') !== 'date') throw Error('same day');
@@ -331,6 +334,16 @@ it('switches semester exams in place across months, dates and filters', { skip: 
         now = Date.parse('2028-01-01T00:00:00+08:00');
         document.dispatchEvent(new Event('visibilitychange'));
         if (day('2027-12-31') || day('2028-01-01').getAttribute('aria-current') !== 'date') throw Error('new day');
+        filter('finished');
+        checkMonth('2027 年 12 月', 31, 2);
+        thisMonth.click();
+        checkMonth('2028 年 1 月', 31, 0);
+        if (!thisMonth.disabled || prev.disabled || !next.disabled || !day('2028-01-01') ||
+            !byId('examFilter').querySelector('[value="finished"]').checked || box.querySelector('.exam-event'))
+          throw Error('empty current month or lost filter');
+        prev.click();
+        checkMonth('2027 年 12 月', 31, 2);
+        filter('pending');
         toggle.click();
         if (box.querySelector('table') || box.querySelectorAll('.exam').length !== 3 || requests !== 1)
           throw Error('list filter or refetch');
@@ -364,7 +377,9 @@ it('filters semester exams using the snapshot clock when offline', { skip: !brow
       next.click();
       const november = document.querySelector('.exam-calendar [data-date="2026-11-10"]');
       const moved = november && next.disabled && prev.offsetHeight >= 44 && document.activeElement === prev;
-      prev.click();
+      const thisMonth = document.getElementById('btnThisExamMonth');
+      thisMonth.click();
+      if (!thisMonth.disabled || thisMonth.offsetHeight < 44) throw Error('snapshot current month');
       const current = document.querySelector('.exam-calendar [aria-current="date"]');
       const jump = current?.querySelector('.exam-jump');
       jump?.click();

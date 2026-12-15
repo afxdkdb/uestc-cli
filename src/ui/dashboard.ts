@@ -277,13 +277,14 @@ ${staticCspMeta}
         </div>
         <button class="link" data-export="exams">${icon('download')}导出考表</button>
       </div>
-      <div id="examMonthNav" class="exam-month-nav" hidden>
+      <div id="examMonthNav" class="weeks exam-month-nav" hidden>
         <button type="button" id="btnPrevExamMonth" aria-label="上个月" aria-controls="allExamsList">${icon('left')}</button>
         <div aria-live="polite" aria-atomic="true">
           <h3 id="examMonthLabel"></h3>
           <div id="examMonthCount" class="meta"></div>
         </div>
         <button type="button" id="btnNextExamMonth" aria-label="下个月" aria-controls="allExamsList">${icon('right')}</button>
+        <button type="button" id="btnThisExamMonth" value="current" aria-controls="allExamsList">本月</button>
       </div>
       <div id="allExamsList"></div>
     </article>
@@ -799,6 +800,7 @@ ${bootstrapCode}
   const monthNav = $('examMonthNav');
   const prevMonth = $('btnPrevExamMonth');
   const nextMonth = $('btnNextExamMonth');
+  const thisMonth = $('btnThisExamMonth');
   let termSource, termRows = [], termToday, calendarView = false, selectedExamMonth;
   function updateTermExams(today, time) {
     const exams = state.exams.length ? state.exams : state.brief.upcomingExams || [];
@@ -836,11 +838,11 @@ ${bootstrapCode}
     renderTermExams();
   });
 
-  for (const button of [prevMonth, nextMonth]) {
+  for (const button of [prevMonth, nextMonth, thisMonth]) {
     button.addEventListener('click', () => {
       selectedExamMonth = button.value;
       renderTermExams();
-      if (button.disabled) (button === prevMonth ? nextMonth : prevMonth).focus({ preventScroll: true });
+      if (button.disabled) (prevMonth.disabled ? nextMonth : prevMonth).focus({ preventScroll: true });
     });
   }
 
@@ -868,12 +870,16 @@ ${bootstrapCode}
       if (!months.has(month)) months.set(month, []);
       months.get(month).push(ex);
     }
+    const current = termToday.slice(0, 7);
+    const followCurrent = selectedExamMonth === 'current';
+    // Only an explicit jump to this month can show a month without matching exams.
+    if (followCurrent && months.size && !months.has(current)) months.set(current, []);
     const keys = [...months.keys()].sort();
     monthNav.hidden = !keys.length;
     if (keys.length) {
-      // Follow the Beijing month until the user chooses one. Filters may remove that choice.
-      if (!months.has(selectedExamMonth)) selectedExamMonth = undefined;
-      const month = selectedExamMonth || keys.find(key => key >= termToday.slice(0, 7)) || keys.at(-1);
+      if (!followCurrent && !months.has(selectedExamMonth)) selectedExamMonth = undefined;
+      const month = followCurrent ? current : selectedExamMonth || keys.find(key => key >= current) || keys.at(-1);
+      thisMonth.disabled = month === current;
       const index = keys.indexOf(month);
       prevMonth.value = keys[index - 1] || '';
       nextMonth.value = keys[index + 1] || '';

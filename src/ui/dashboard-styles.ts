@@ -659,25 +659,13 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
 #btnExamView { background: var(--accent-soft); color: var(--accent-text); padding: 0 12px; min-height: 44px; }
 #btnExamView:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .exam-month-nav {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0 14px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px auto 14px;
   text-align: center;
 }
 .exam-month-nav > div { min-width: 120px; }
-.exam-month-nav button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.exam-month-nav button:disabled { background: var(--surface-alt); color: var(--sub); }
-.exam-month-nav button:not(:disabled):hover { box-shadow: inset 0 0 0 1px currentColor; }
+.exam-month-nav button { min-width: 44px; min-height: 44px; }
 .exam-month + .exam-undated { margin-top: 24px; }
 .exam-month-nav h3, .exam-undated h3 { font-size: 17px; font-weight: 700; margin: 0; }
 .exam-calendar {
@@ -809,7 +797,8 @@ button.notice:active:not(:disabled) { transform: none; }
 
 .weeks button { padding-inline: 8px; }
 #weekIndicator { min-width: 95px; text-align: center; font-weight: 650; font-size: 14px; }
-#btnThisWeek { color: var(--accent-text); background: var(--surface); }
+#btnThisWeek,
+#btnThisExamMonth { color: var(--accent-text); background: var(--surface); }
 .tt-wrap {
   --tt-bottom: 24px;
   overflow-x: auto;
