@@ -453,6 +453,12 @@ export async function startUiServer(
       return;
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/notice/detail') {
+      const data = await deps.life.getPortalNoticeDetail(url.searchParams.get('id') ?? '');
+      sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/lib/search') {
       const q = url.searchParams.get('q') ?? '';
       const limit = Number.parseInt(url.searchParams.get('limit') ?? '10', 10) || 10;

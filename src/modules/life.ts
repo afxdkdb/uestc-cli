@@ -10,6 +10,7 @@ import { extractHtmlTables, stripHtmlTags } from '../core/html.js';
 import { addDaysUtc, formatUtcYmd, parseIsoDate, writeCalendarFile, type IcsEvent } from '../core/ics.js';
 import { redactUrl, sanitizeExternalText } from '../core/redact.js';
 import { toWebVpnUrl } from '../core/webvpn.js';
+import { noticeParts, type NoticePart } from './notice.js';
 import { ONLINE_SITE_BASE } from './power.js';
 
 export const ECARD_BASE = 'https://ecard.uestc.edu.cn';
@@ -35,6 +36,15 @@ export interface PortalNoticeItem {
   title: string;
   publishTime: string;
   isTop: boolean;
+}
+
+function portalNotice(rec: Record<string, unknown>): PortalNoticeItem {
+  return {
+    id: sanitizeExternalText(String(rec.id ?? ''), 48),
+    title: sanitizeExternalText(String(rec.title ?? ''), 200),
+    publishTime: sanitizeExternalText(String(rec.publish_time ?? rec.create_time ?? ''), 40),
+    isTop: rec.is_top === 1 || rec.is_top === true,
+  };
 }
 
 export interface PortalMessageItem {
@@ -248,23 +258,15 @@ export class CampusLifeService {
     });
   }
 
-  async getPortalNotices(limit = 10): Promise<{
-    total: number;
-    count: number;
-    notices: PortalNoticeItem[];
-  }> {
-    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  private async readSchoolNotice(path: string): Promise<Record<string, unknown>> {
     return this.subsystems.withReadRetry('online', async () => {
-      const resp = await this.auth.http.get(
-        `${this.siteBase}/school_notice/lists?page=1&limit=${safeLimit}`,
-        {
-          channel: 'campus',
-          headers: {
-            Referer: 'https://online.uestc.edu.cn/page/',
-            Accept: 'application/json, text/plain, */*',
-          },
-        }
-      );
+      const resp = await this.auth.http.get(`${this.siteBase}/school_notice/${path}`, {
+        channel: 'campus',
+        headers: {
+          Referer: 'https://online.uestc.edu.cn/page/',
+          Accept: 'application/json, text/plain, */*',
+        },
+      });
       if (looksUnauthenticated(resp)) {
         throw new AppError('unauthenticated', '融合门户会话已过期');
       }
@@ -274,31 +276,48 @@ export class CampusLifeService {
       } catch {
         throw new AppError('schema_changed', '校内通知接口返回非 JSON');
       }
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        throw new AppError('schema_changed', '校内通知接口返回数据异常');
+      }
       if (json.e !== 0) {
         if (isPortalAuthError(json)) {
           throw new AppError('unauthenticated', '融合门户通知接口返回未认证状态');
         }
         throw new AppError('service', `校内通知接口返回异常：${sanitizeExternalText(String(json.m ?? json.e), 80)}`);
       }
-      const d = (json.d && typeof json.d === 'object' ? json.d : {}) as Record<string, unknown>;
-      const rawList = Array.isArray(d.list) ? d.list.slice(0, safeLimit) : [];
-      const notices: PortalNoticeItem[] = [];
-      for (const item of rawList) {
-        if (!item || typeof item !== 'object') continue;
-        const rec = item as Record<string, unknown>;
-        notices.push({
-          id: sanitizeExternalText(String(rec.id ?? ''), 48),
-          title: sanitizeExternalText(String(rec.title ?? ''), 200),
-          publishTime: sanitizeExternalText(String(rec.publish_time ?? rec.create_time ?? ''), 40),
-          isTop: rec.is_top === 1 || rec.is_top === true,
-        });
-      }
-      return {
-        total: typeof d.total === 'number' ? d.total : notices.length,
-        count: notices.length,
-        notices,
-      };
+      return (json.d && typeof json.d === 'object' ? json.d : {}) as Record<string, unknown>;
     });
+  }
+
+  async getPortalNotices(limit = 10): Promise<{
+    total: number;
+    count: number;
+    notices: PortalNoticeItem[];
+  }> {
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+    const d = await this.readSchoolNotice(`lists?page=1&limit=${safeLimit}`);
+    const rawList = Array.isArray(d.list) ? d.list.slice(0, safeLimit) : [];
+    const notices: PortalNoticeItem[] = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      notices.push(portalNotice(item));
+    }
+    return {
+      total: typeof d.total === 'number' ? d.total : notices.length,
+      count: notices.length,
+      notices,
+    };
+  }
+
+  async getPortalNoticeDetail(id: string): Promise<PortalNoticeItem & { parts: NoticePart[] }> {
+    if (!/^[1-9]\d{0,19}$/.test(id)) throw new AppError('input', '无效的通知编号');
+    const data = await this.readSchoolNotice('detail?id=' + id);
+    if (String(data.id) !== id || data.is_del === 1 || data.is_del === true) {
+      throw new AppError('service', '通知不存在或已下架，请刷新列表');
+    }
+    const parts = noticeParts(typeof data.content === 'string' ? data.content : '', data.files);
+    if (!parts.length) throw new AppError('service', '这条通知暂无可展示的正文，请在融合门户查看');
+    return { ...portalNotice(data), parts };
   }
 
   async getPortalInbox(limit = 10): Promise<PortalInboxReport> {

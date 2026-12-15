@@ -417,6 +417,7 @@ h1 {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+#noticeDialog,
 #exportDialog {
   width: min(450px, calc(100vw - 28px));
   max-width: none;
@@ -429,7 +430,30 @@ h1 {
   box-shadow: 0 24px 84px #17163836;
   overscroll-behavior: contain;
 }
+#noticeDialog::backdrop,
 #exportDialog::backdrop { background: #12172f58; backdrop-filter: blur(4px); }
+#noticeDialog {
+  width: min(700px, calc(100vw - 28px));
+  max-height: min(84dvh, 880px);
+  --notice-pad: clamp(18px, 4vw, 34px);
+}
+#noticeDialog[open] { display: flex; flex-direction: column; }
+.notice-bar, .notice-bar span { display: flex; align-items: center; gap: 9px; }
+.notice-bar {
+  justify-content: space-between;
+  padding: 12px calc(var(--notice-pad) - 8px) 12px var(--notice-pad);
+  border-bottom: 1px solid var(--border);
+  color: var(--ok);
+  font-weight: 650;
+}
+#noticeArticle { padding: 24px var(--notice-pad) 32px; overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain; }
+#noticeArticle:focus-visible { outline-offset: -4px; }
+#noticeTitle { display: block; font-size: clamp(19px, 3vw, 24px); line-height: 1.45; }
+#noticeDate { margin: 9px 0 20px; }
+#noticeBody { color: var(--sub); font-size: 16px; line-height: 1.95; white-space: pre-line; }
+#noticeBody a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+#noticeBody[aria-busy] { color: var(--muted); }
+#retryNotice { margin-top: 16px; }
 #exportForm { padding: clamp(16px, 4vw, 26px); }
 .export-head, .export-actions { display: flex; gap: 10px; }
 .export-head { align-items: start; justify-content: space-between; }
@@ -599,9 +623,14 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
   border-radius: 50%;
   background: var(--ok);
 }
-.notice .row-title { font-size: 15px; font-weight: 550; }
+button.notice { width: 100%; text-align: left; }
+.notice .row-title { font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
+.notice .meta { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.notice .i-right { width: 15px; height: 15px; }
+button.notice:is(:hover, :focus-visible) .row-title,
+button.notice:is(:hover, :focus-visible) .i-right { color: var(--accent-text); }
+button.notice:active:not(:disabled) { transform: none; }
 .notice .notice-read { color: var(--muted); font-weight: 450; }
-.notice .meta { flex-shrink: 0; }
 .notice .tag { margin-right: 7px; }
 .empty {
   justify-content: center;

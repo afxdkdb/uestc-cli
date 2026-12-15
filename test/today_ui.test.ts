@@ -136,6 +136,9 @@ describe('modules/today + new life APIs + local UI server security', () => {
         if (url.includes('/site/get_book_num')) {
           return new Response(JSON.stringify({ e: 0, d: { count: 1 }, m: 'ok' }), { status: 200 });
         }
+        if (url.endsWith('/site/school_notice/detail?id=1')) {
+          return Response.json({ e: 0, d: { id: 1, title: '放假通知', content: '<p>放假安排</p>' } });
+        }
         if (url.includes('/site/school_notice/lists')) {
           return new Response(JSON.stringify({ e: 0, d: { total: 1, list: [{ id: 1, title: '放假通知', publish_time: '2026-12-10', is_top: 1 }] } }), { status: 200 });
         }
@@ -297,6 +300,13 @@ describe('modules/today + new life APIs + local UI server security', () => {
         const dashJson = JSON.parse(dashRes.body) as { ok: boolean; data: { courses: unknown[] } };
         assert.equal(dashJson.ok, true);
         assert.equal(dashJson.data.courses.length, 1);
+
+        const noticePath = '/api/notice/detail?id=1';
+        assert.equal((await rawHttpGet(ui.port, noticePath)).status, 401);
+        assert.equal((await rawHttpGet(ui.port, '/api/notice/detail?id=bad', { Cookie: cookiePair })).status, 400);
+        const detail = await rawHttpGet(ui.port, noticePath, { Cookie: cookiePair });
+        assert.equal(detail.status, 200);
+        assert.deepEqual(JSON.parse(detail.body).data.parts, [{ text: '放假安排' }]);
 
         const icsRes = await rawHttpGet(ui.port, '/api/ics/schedule', {
           Host: `127.0.0.1:${ui.port}`,

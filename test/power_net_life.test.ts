@@ -200,6 +200,49 @@ describe('modules/power + modules/net + modules/life', () => {
     );
   });
 
+  it('loads the matching portal notice and keeps paragraphs, safe links and attachments as text parts', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-notice-'));
+    try {
+      let requests = 0;
+      const content = '<p>通知&amp;说明</p><p>请<a href="https://www.uestc.edu.cn/info?a=1&amp;b=2">查看详情</a></p>' +
+        '<script>ignored()</script><a href="javascript:void(0)">普通文字</a><br>' +
+        '<img src="https://other.example/image.jpg" alt="示意图">' + '长'.repeat(2200);
+      const mockFetch: FetchLike = async input => {
+        requests++;
+        const url = new URL(String(input));
+        if (url.pathname.endsWith('/user_info')) return Response.json({ e: 0, d: {} });
+        if (!url.pathname.endsWith('/school_notice/detail')) return new Response('ok');
+        const id = url.searchParams.get('id');
+        const files = JSON.stringify([{name:'附件',url:'/notice/file.pdf'}, {name:'ignore',url:'https://other.example/'}]);
+        return Response.json({
+          e: 0,
+          d: {
+            id: id === '2' ? 99 : Number(id),
+            title: '学校通知',
+            content: id === '3' ? '' : content,
+            files: id === '3' ? '[]' : files,
+          },
+        });
+      };
+      const auth = new UestcAuth({ store: new ConfigStore(tmp), httpConfig: { fetchImpl: mockFetch } });
+      const life = new CampusLifeService(auth, new SubsystemManager(auth));
+      await assert.rejects(life.getPortalNoticeDetail('1&other=2'), /无效的通知编号/);
+      assert.equal(requests, 0);
+      const detail = await life.getPortalNoticeDetail('1');
+      assert.equal(detail.id, '1');
+      assert.equal(detail.parts.map(p => p.text).join(''),
+        '通知&说明\n请查看详情\n普通文字\n示意图' + '长'.repeat(2200) + '\n附件');
+      assert.deepEqual(detail.parts.filter(p => p.href), [
+        { text: '查看详情', href: 'https://www.uestc.edu.cn/info?a=1&b=2' },
+        { text: '附件', href: 'https://online.uestc.edu.cn/notice/file.pdf' },
+      ]);
+      await assert.rejects(life.getPortalNoticeDetail('2'), /不存在或已下架/);
+      await assert.rejects(life.getPortalNoticeDetail('3'), /暂无可展示的正文/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('CampusLifeService enforces --confirm gate on ecard loss, supports portal ecard/notices/loans, OPAC search, and calendar/bus/webvpn', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-life-test-'));
     try {

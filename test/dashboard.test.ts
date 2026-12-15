@@ -260,6 +260,77 @@ it('marks all loaded notices read in both panels without changing inbox messages
   ]);
 });
 
+it('opens the selected notice, retries failed loads and ignores late responses', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const brief = ${JSON.stringify(snapshot.brief)};
+    brief.notices = ['31', '32', '33'].map(id => ({id, title: '通知' + id, publishTime: '2026-11-01'}));
+    const calls = [];
+    let slow;
+    window.fetch = async (url, options) => {
+      const ok = data => ({ok: true, json: async () => ({ok: true, data})});
+      if (url === '/api/dashboard') return ok({brief});
+      calls.push(url);
+      const id = url.split('=')[1];
+      const detail = ok({id, title: '标题' + id, parts: [
+        {text:'正文' + id}, {text:'校内链接', href:'https://www.uestc.edu.cn/'},
+        {text:'<img>', href:'javascript:void(0)'}
+      ]});
+      if (id === '31') return new Promise(resolve => {
+        slow = {finish: () => resolve(detail), signal: options.signal};
+      });
+      if (id === '32' && calls.length === 2) throw Error('请求超时');
+      return detail;
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const find = selector => document.querySelector(selector);
+      const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+      const dialog = find('#noticeDialog');
+      const retry = find('#retryNotice');
+      const close = find('#closeNotice');
+      try {
+        while (find('#btnRefresh').disabled) await tick();
+        const rows = document.querySelectorAll('#todayNoticesList button.notice');
+        if (rows.length !== 3 || calls.length) throw Error('list should not prefetch');
+        rows[0].click();
+        if (!dialog.open || !slow) throw Error('missing dialog');
+        close.click();
+        if (!slow.signal.aborted) throw Error('request not cancelled');
+        rows[1].focus();
+        rows[1].click();
+        await tick();
+        if (retry.hidden || !rows[1].querySelector('.notice-dot')) throw Error('failed load marked as read');
+        retry.click();
+        await tick();
+        slow.finish();
+        await tick();
+        if (find('#noticeTitle').textContent !== '标题32' || !find('#noticeBody').textContent.includes('正文32'))
+          throw Error('wrong notice');
+        if (document.querySelectorAll('#noticeBody a').length !== 1 || find('#noticeBody img'))
+          throw Error('unsafe content');
+        close.click();
+        if (document.activeElement !== rows[1]) throw Error('lost focus');
+        if (rows[1].querySelector('.notice-dot') || !rows[0].querySelector('.notice-dot'))
+          throw Error('incorrect read state');
+        find('#nav-inbox').click();
+        const all = document.querySelectorAll('#inboxNoticesList button.notice');
+        if (all[1].querySelector('.notice-dot')) throw Error('stale read state');
+        all[2].click();
+        await tick();
+        if (!dialog.open || find('#noticeTitle').textContent !== '标题33' ||
+            calls.join() !== ['31','32','32','33'].map(id => '/api/notice/detail?id=' + id).join())
+          throw Error('wrong request');
+        document.body.textContent = 'details passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'details passed', [
+    '--virtual-time-budget=2000',
+  ]);
+});
+
 it('switches the header emblem and tab icon together in an offline snapshot', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce, staticSnapshot: snapshot });
   const probe = `<script nonce="${nonce}">

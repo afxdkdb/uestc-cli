@@ -372,6 +372,18 @@ ${staticCspMeta}
     </div>
   </section>
 </main>
+<dialog id="noticeDialog" aria-labelledby="noticeTitle">
+  <div class="notice-bar">
+    <span>${icon('speaker')}校园通知</span>
+    <button type="button" class="icon-btn" id="closeNotice" aria-label="关闭通知详情">${icon('close')}</button>
+  </div>
+  <article id="noticeArticle" tabindex="0">
+    <h2 id="noticeTitle"></h2>
+    <p class="meta" id="noticeDate"></p>
+    <div id="noticeBody" role="status"></div>
+    <button class="btn" type="button" id="retryNotice" hidden>${icon('refresh')}重新加载</button>
+  </article>
+</dialog>
 <dialog id="exportDialog" aria-labelledby="exportTitle" aria-describedby="exportScope">
   <form id="exportForm">
     <div class="export-head">
@@ -467,8 +479,8 @@ ${bootstrapCode}
     toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
   }
 
-  async function apiGet(path) {
-    const resp = await fetch(path, { credentials: 'same-origin' });
+  async function apiGet(path, signal) {
+    const resp = await fetch(path, { credentials: 'same-origin', signal });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
       throw new Error((j.error && j.error.message) || ('HTTP ' + resp.status));
@@ -873,7 +885,7 @@ ${bootstrapCode}
     }
   }
 
-  function updateNotices() {
+  function updateNoticeStatus() {
     const notices = state.notices;
     const hasUnread = notices.some(n => !readNotices.has(n.key));
     for (const button of document.querySelectorAll('[data-read-notices]')) {
@@ -881,12 +893,20 @@ ${bootstrapCode}
       button.title = hasUnread ? '将当前校园通知全部标为已读，仅在此浏览器生效'
         : notices.length ? '校园通知已全部读完' : '暂无校园通知';
     }
-    renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
-    renderNotices($('inboxNoticesList'), notices, false);
+    // Keep the original button in the DOM so closing the dialog restores keyboard focus.
+    for (const box of [$('todayNoticesList'), $('inboxNoticesList')]) {
+      box.querySelectorAll('.notice .row-title').forEach((title, index) => {
+        const read = readNotices.has(notices[index].key);
+        title.classList.toggle('notice-read', read);
+        const dot = title.querySelector('.notice-dot');
+        if (read) dot?.remove();
+        else if (!dot) title.prepend(el('span', { className: 'notice-dot', role: 'img', 'aria-label': '未读' }));
+      });
+    }
   }
 
-  function markNoticesRead() {
-    const unread = state.notices.filter(n => !readNotices.has(n.key));
+  function markNoticesRead(notices, announce) {
+    const unread = notices.filter(n => !readNotices.has(n.key));
     if (!unread.length) return;
     for (const n of unread) readNotices.add(n.key);
     readNotices = new Set([...readNotices].slice(-noticeLimit));
@@ -899,32 +919,86 @@ ${bootstrapCode}
         // The current page still remembers the action.
       }
     }
-    updateNotices();
-    showToast('已将 ' + unread.length + ' 条校园通知标为已读' + (saved ? '' : '，仅本页有效'));
+    updateNoticeStatus();
+    if (announce) showToast('已将 ' + unread.length + ' 条校园通知标为已读' + (saved ? '' : '，仅本页有效'));
   }
 
   for (const button of document.querySelectorAll('[data-read-notices]'))
-    button.addEventListener('click', markNoticesRead);
+    button.addEventListener('click', () => markNoticesRead(state.notices, true));
   window.addEventListener('storage', event => {
     if (event.key !== noticeStorage && event.key !== null) return;
     readNotices = new Set(savedNoticeKeys());
-    updateNotices();
+    updateNoticeStatus();
   });
+
+  const noticeDialog = $('noticeDialog');
+  let pendingNotice = null;
+
+  function closeNotice() {
+    pendingNotice?.abort();
+    pendingNotice = null;
+    noticeDialog.close();
+  }
+  $('closeNotice').addEventListener('click', closeNotice);
+  noticeDialog.addEventListener('cancel', closeNotice);
+
+  async function openNotice(n) {
+    pendingNotice?.abort();
+    const request = new AbortController();
+    pendingNotice = request;
+    const body = $('noticeBody'), retry = $('retryNotice');
+    $('noticeTitle').textContent = n.title;
+    $('noticeDate').textContent = n.publishTime || '';
+    body.textContent = '正在读取通知…';
+    body.setAttribute('aria-busy', 'true');
+    retry.hidden = true;
+    if (!noticeDialog.open) noticeDialog.showModal();
+    $('closeNotice').focus({ preventScroll: true });
+    $('noticeArticle').scrollTop = 0;
+    try {
+      const detail = await apiGet('/api/notice/detail?id=' + encodeURIComponent(n.id), request.signal);
+      if (request.signal.aborted || !noticeDialog.open) return;
+      if (detail?.id !== n.id || !detail.parts?.length) throw Error('未能读取对应的通知正文');
+      $('noticeTitle').textContent = detail.title || n.title;
+      $('noticeDate').textContent = detail.publishTime || n.publishTime || '';
+      const content = document.createDocumentFragment();
+      for (const part of detail.parts) {
+        content.append(isSafeCampusUrl(part.href)
+          ? el('a', { href: part.href, target: '_blank', rel: 'noopener noreferrer', text: part.text })
+          : document.createTextNode(part.text));
+      }
+      body.replaceChildren(content);
+      markNoticesRead([n], false);
+    } catch (error) {
+      if (request.signal.aborted || !noticeDialog.open) return;
+      body.textContent = error instanceof TypeError ? '无法连接控制台，请检查本机服务后重试。' : '读取失败。' + error.message;
+      retry.onclick = () => openNotice(n);
+      retry.hidden = false;
+    } finally {
+      if (pendingNotice === request) {
+        pendingNotice = null;
+        body.removeAttribute('aria-busy');
+      }
+    }
+  }
 
   function renderNotices(box, notices, brief) {
     clear(box);
     if (!notices.length) return empty(box, 'speaker', '暂无校内通知', '', 'green');
     for (const n of notices) {
-      const title = named('div', 'row-title', n.title);
+      const title = named('span', 'row-title', n.title);
       if (n.isTop) title.prepend(chip('置顶', 'accent'));
-      if (readNotices.has(n.key)) title.classList.add('notice-read');
-      else title.prepend(el('span', { className: 'notice-dot', role: 'img', 'aria-label': '未读' }));
+      const canOpen = !state.isStatic && /^[1-9][0-9]{0,19}$/.test(n.id);
       const date = String(n.publishTime || '');
       const dt = brief ? date.match(/^\\d{4}[-/.](\\d{1,2}[-/.]\\d{1,2})/)?.[1] : null;
       box.append(
-        el('div', { className: 'row notice' }, [
+        el(canOpen ? 'button' : 'div', {
+          className: 'row notice',
+          ...(canOpen ? { type: 'button', 'aria-haspopup': 'dialog', 'aria-controls': 'noticeDialog', onclick: () => openNotice(n) }
+            : { title: state.isStatic ? '请在在线控制台查看正文' : '缺少有效的通知编号' }),
+        }, [
           title,
-          el('span', { className: 'meta', text: dt || date, title: date }),
+          el('span', { className: 'meta', title: date }, [dt || date, canOpen ? icon('right') : null]),
         ])
       );
     }
@@ -938,7 +1012,9 @@ ${bootstrapCode}
     renderExamsList($('todayExamsList'), b.upcomingExams);
     renderExamsList($('allExamsList'), state.exams?.length ? state.exams : b.upcomingExams);
     updateBusPanel();
-    updateNotices();
+    renderNotices($('todayNoticesList'), state.notices.slice(0, 5), true);
+    renderNotices($('inboxNoticesList'), state.notices, false);
+    updateNoticeStatus();
   }
 
   function renderInboxView() {
