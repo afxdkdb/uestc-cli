@@ -1,10 +1,40 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { selectAcademic, updateAcademic, type ExamItem } from '../src/modules/eams.js';
+import { parseEamsGrades, selectAcademic, updateAcademic, type ExamItem } from '../src/modules/eams.js';
 import { computeUpcomingExams, filterClassesForDay } from '../src/modules/today.js';
 import { extraNotices, studentNotice } from '../src/modules/news.js';
 import { SafeHttpClient } from '../src/core/http.js';
+import { parseEcardLedger } from '../src/modules/life.js';
 import { CookieJar } from '../src/core/cookies.js';
+
+it('skips GPA summaries and never presents the final grade as a GPA', () => {
+  const summary = '<table><tr><th>平均绩点</th></tr><tr><td>3</td></tr></table>';
+  const head = ['学年学期', '课程代码', '序号', '课程名称', '课程类别', '学分', '总评成绩', '最终'];
+  const row = ['学期', 'A', '1', '测试课程', '选修', '2', '80', '81'];
+  const detail =
+    '<table><tr><th>' +
+    head.join('</th><th>') +
+    '</th></tr><tr><td>' +
+    row.join('</td><td>') +
+    '</td></tr></table>';
+  const result = parseEamsGrades(summary + detail);
+  assert.equal(result.length, 1);
+  assert.equal(result[0]?.finalScore, '81');
+  assert.equal(result[0]?.gpa, '');
+});
+
+it('only treats dated transactions as a ledger, filters inclusive dates and rejects login forms', () => {
+  const html =
+    '<select name="selType"><option selected="true">消费</option></select>' +
+    '<table><tr><th>交易日期</th><th>交易时间</th><th>交易设备</th><th>交易金额</th></tr>' +
+    '<tr><td>20260603</td><td>090000</td><td>模拟食堂</td><td>8</td></tr>' +
+    '<tr><td>20260604</td><td>080000</td><td>模拟超市</td><td>5</td></tr></table>';
+  const rows = parseEcardLedger(html, '2026-06-03', '2026-06-03');
+  assert.equal(rows?.length, 1);
+  assert.equal(rows?.[0]?.['交易类型'], '消费');
+  assert.equal(parseEcardLedger('<div class="login_wrap"></div>' + html), undefined);
+  assert.equal(parseEcardLedger('<table><tr><td>登录</td></tr></table>'), undefined);
+});
 
 it('preserves each term and exam type independently without replacing the active schedule', () => {
   const s = (semesterId: string) => ({ semesterId, semesterLabel: 'term-' + semesterId, syncedAt: 1, courses: [] });
