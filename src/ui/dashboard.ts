@@ -8,6 +8,7 @@ import { planner } from './planner.js';
 import { study } from './study.js';
 import { spending } from './spending.js';
 import { preferences } from './preferences.js';
+import { mailPanel } from './mailPanel.js';
 import { inboxTools } from './inboxTools.js';
 import { syncTools } from './syncTools.js';
 import { deskStyle } from './deskStyle.js';
@@ -423,6 +424,11 @@ ${staticCspMeta}
               <i class="tint purple">${icon('mail')}</i>
               校园收件箱
             </h2>
+          </div>
+          <div class="meta" id="inboxSummaryMeta"></div>
+          ${staticSnapshot ? '' : '<section id="mailPanel" class="mail-panel" aria-label="学生邮箱未读邮件"></section>'}
+          <div class="section-head inbox-head broadcast-head">
+            <h3>群发消息</h3>
             <button type="button" id="btnReadInbox" aria-describedby="inboxScope" class="link read-all" aria-label="群发消息全部已读" disabled>
               ${icon('readAll')}<span>全部已读</span>
             </button>
@@ -431,10 +437,9 @@ ${staticCspMeta}
               <button aria-pressed="false" data-filter="unread">未读</button>
             </div>
           </div>
-          <div class="meta" id="inboxSummaryMeta"></div>
-          <div class="meta" id="inboxScope" hidden>打开消息会同步已读。「全部已读」会更新融合门户所有分页的群发消息。</div>
+          <div class="meta" id="inboxScope" hidden>打开群发消息会同步已读。「全部已读」仅作用于所有分页的群发消息。</div>
           <div id="inboxMessagesList"></div>
-          ${staticSnapshot ? '' : '<div id="portalTasks"></div><button id="moreInbox" class="desk-btn" hidden>加载更多消息与待办</button>'}
+          ${staticSnapshot ? '' : '<div id="messagePager"></div><div id="portalTasks"></div><div id="taskPager"></div>'}
         </article>
         <article class="card" id="allNotices">
           <div class="section-head">
@@ -447,7 +452,7 @@ ${staticCspMeta}
           ${noticeFilters}
           ${staticSnapshot ? '' : '<div class="desk-flex" id="deskNoticeFilters"></div><div id="newsError" class="meta"></div>'}
           <div id="inboxNoticesList"></div>
-          ${staticSnapshot ? '' : '<button class="desk-btn" id="moreNotices" hidden>加载更多校内通知</button>'}
+          ${staticSnapshot ? '' : '<div id="newsPager"></div>'}
         </article>
       </div>
       <article class="card" id="routes">
@@ -1203,6 +1208,7 @@ ${bootstrapCode}
     return desk ? desk.filterNews(list) : list;
   }
 
+  const noticeRows = new WeakMap();
   function updateNoticeStatus() {
     const notices = currentNotices();
     const hasUnread = notices.some(n => !readNotices.has(n.key));
@@ -1213,8 +1219,8 @@ ${bootstrapCode}
     }
     // Keep the original button in the DOM so closing the dialog restores keyboard focus.
     for (const box of [$('todayNoticesList'), $('inboxNoticesList')]) {
-      box.querySelectorAll('.notice .row-title').forEach((title, index) => {
-        const read = readNotices.has(notices[index].key);
+      box.querySelectorAll('.notice .row-title').forEach((title) => {
+        const read = readNotices.has(noticeRows.get(title));
         title.classList.toggle('notice-read', read);
         const dot = title.querySelector('.notice-dot');
         if (read) dot?.remove();
@@ -1269,6 +1275,7 @@ ${bootstrapCode}
     noticeDialog.close();
     if (activeMessage) focusMessage(activeMessage.index);
     activeMessage = null;
+    desk?.closeMailReader();
     clear($('noticeBody'));
     $('messageOriginal').removeAttribute('href');
   }
@@ -1347,6 +1354,7 @@ ${bootstrapCode}
     }
     for (const n of notices) {
       const title = named('span', 'row-title', n.title);
+      noticeRows.set(title, n.key);
       if (desk?.flagged(n, 'saved')) title.prepend(chip('收藏', 'ok'));
       if (n.isTop || desk?.flagged(n, 'pinned')) title.prepend(chip('置顶', 'accent'));
       if (n.source && !noticeSource) title.prepend(chip(n.source.replace(/公告$/, ''), n.source === '学生事务公告' ? 'ok' : 'accent'));
@@ -1392,7 +1400,7 @@ ${bootstrapCode}
     }
     const notices = currentNotices();
     renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
-    renderNotices($('inboxNoticesList'), notices, false);
+    renderNotices($('inboxNoticesList'), desk ? desk.newsPage(notices) : notices, false);
     updateNoticeStatus();
   }
 
@@ -1428,6 +1436,7 @@ ${bootstrapCode}
     status.textContent = '正在同步已读状态…';
     if (pendingMessageReads.has(id)) return;
     pendingMessageReads.add(id);
+    let confirmed = false;
     updateControls();
     try {
       const result = await apiPost('/api/inbox/read?id=' + encodeURIComponent(id));
@@ -1437,6 +1446,7 @@ ${bootstrapCode}
         if (item.id === id) item.hasRead = true;
       }
       if (inbox.unreadPreview) inbox.unreadPreview = inbox.unreadPreview.filter(m => m.id !== id);
+      confirmed = true;
       inbox.unreadMessages = Math.max(0, inbox.unreadMessages - 1);
       if (activeMessage?.id === id) status.textContent = '';
       renderInboxView();
@@ -1448,6 +1458,7 @@ ${bootstrapCode}
     } finally {
       pendingMessageReads.delete(id);
       updateControls();
+      if (confirmed && !pendingMessageReads.size) desk?.refillUnread();
     }
   }
 
@@ -1456,7 +1467,8 @@ ${bootstrapCode}
       box = $('inboxMessagesList');
     const unread = state.filter === 'unread';
     const all = inbox?.messages || [];
-    const messages = unread ? (inbox?.unreadPreview ?? all.filter(m => !m.hasRead)) : all;
+    const rows = unread ? (inbox?.unreadPreview ?? all.filter(m => !m.hasRead)) : all;
+    const messages = desk ? desk.messagePage(rows, unread) : rows;
     $('inboxScope').hidden = state.isStatic || !inbox?.unreadMessages;
     readInbox.title = state.isStatic ? '离线快照无法修改群发消息'
       : !inbox ? '暂未获取校园消息'
@@ -2221,6 +2233,7 @@ ${bootstrapCode}
   });
   bindSwitch('msgFilter', ({ filter }) => {
     state.filter = filter;
+    if (desk) desk.resetInbox();
     renderInboxView();
   });
 
@@ -2312,6 +2325,7 @@ ${bootstrapCode}
       inbox.messages.forEach(m => { m.hasRead = true; });
       inbox.unreadMessages = 0;
       inbox.unreadPreview = [];
+      if (state.filter === 'unread') desk?.resetInbox();
       renderInboxView();
       renderKpis();
       showToast('融合门户群发消息已全部标为已读');
@@ -2353,6 +2367,7 @@ ${bootstrapCode}
         note = document.documentElement.classList.contains('private') ? '电量已更新' : '剩余 ' + p.remainingEnergyKwh + ' 度，余额 ' + p.remainingMoneyCny + ' 元';
       }
       await loadDashboard();
+      if (type === 'refresh') await desk?.refreshMailbox();
       if (type !== 'init') showToast(note || '校园数据已更新');
     } catch (e) {
       if (!state.brief) {
@@ -2398,6 +2413,7 @@ ${bootstrapCode}
       const result = await apiGet('/api/session').catch(() => ({ health: 'unknown' }));
       if (!dialog.open && !busy) {
         state.health = result.health;
+        if (['expired', 'signed-out'].includes(result.health)) desk?.expireMailbox();
         sessionBanner(result.health);
         if (state.brief) renderKpis();
       }
@@ -2473,7 +2489,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, inboxTools, syncTools].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, inboxTools, mailPanel, syncTools].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

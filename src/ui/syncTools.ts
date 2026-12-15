@@ -58,7 +58,9 @@ export const syncTools = String.raw`
       }
       if (key === 'inbox') {
         b.inbox = await get('inbox');
-        inboxPage = 1;
+        resetInbox(true);
+        resetMailbox(owner);
+        if (mailData) await listLetters(1, mailLimit);
         renderInboxView();
         inboxTools();
       }
@@ -82,8 +84,9 @@ export const syncTools = String.raw`
           state.notices = old.filter((n) => (n.source ? uni.unavailable.includes(n.source) : !portal));
           await joinNews([...uni.notices, ...(portal?.notices || [])]);
           state.brief.jwcUnavailable = uni.unavailable;
-          noticePage = 1;
-          $('moreNotices').hidden = !portal || portal.total <= 5;
+          if (portal) b.portalNoticeTotal = portal.total;
+          noticePage = portalPage = 1;
+          renderNoticePanels();
         }
         await publicNews();
       }
@@ -191,7 +194,8 @@ export const syncTools = String.raw`
     nowTime = b.beijingTime || bj().slice(11, 16);
     state.clock = nowTime;
     lastMinute = '';
-    inboxPage = noticePage = 1;
+    resetInbox(true);
+    noticePage = portalPage = 1;
     stopScan = true;
     const stamp = b.generatedAt || Date.now();
     Object.assign(stamps, {
@@ -202,7 +206,7 @@ export const syncTools = String.raw`
       inbox: b.inbox ? stamp : 0,
       news: state.notices.length ? stamp : 0,
     });
-    $('moreNotices').hidden = !b.inbox && state.health !== 'active';
+    resetMailbox(key);
     makeIndex();
     inboxTools();
     showUpdates();
@@ -220,7 +224,15 @@ export const syncTools = String.raw`
     noticeActions,
     flagged,
     bodies,
+    newsPage,
+    messagePage,
+    resetInbox,
+    refillUnread,
+    closeMailReader,
+    refreshMailbox,
+    expireMailbox,
     clearSource: () => {
+      noticePage = 1;
       origin.value = 'all';
     },
     open,

@@ -73,8 +73,11 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       if (days < 0 || days > 92) throw new AppError('input', '每次最多查询 93 天流水');
       return deps.life.getEcardBills({ startDate, endDate });
     }
-    case '/api/campus/inbox':
-      return deps.life.getPortalInbox(6, true, page);
+    case '/api/campus/inbox': {
+      const limit = Number(query.get('limit') ?? 6);
+      if (![5, 6, 10, 20].includes(limit)) throw new AppError('input', '每页消息条数无效');
+      return deps.life.getPortalInbox(limit, true, page);
+    }
     case '/api/campus/notices':
       return deps.life.getPortalNotices(5, page);
     case '/api/campus/news':

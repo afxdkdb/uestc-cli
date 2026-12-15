@@ -1,3 +1,4 @@
+import { connect } from 'node:tls';
 import { CookieJar } from './cookies.js';
 import { AppError } from './errors.js';
 import { redactUrl, sanitizeControlChars } from './redact.js';
@@ -256,6 +257,12 @@ export class SafeHttpClient {
     this.userAgent = cfg.userAgent ?? DEFAULT_USER_AGENT;
     this.fetchImpl = cfg.fetchImpl ?? ((input, init) => fetch(input, init));
     this.allowLoopbackForTest = cfg.allowLoopbackForTest ?? false;
+  }
+
+  // Dedicated non-HTTP channel. No portal cookies, redirects, custom hosts or TLS overrides.
+  openStudentMail() {
+    const host = 'edu.icoremail.net';
+    return connect({ host, servername: host, port: 993, minVersion: 'TLSv1.2', rejectUnauthorized: true });
   }
 
   clone(overrides: { useWebVpn?: boolean; timeoutMs?: number; cookies?: CookieJar } = {}): SafeHttpClient {
