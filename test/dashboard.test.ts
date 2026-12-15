@@ -130,6 +130,91 @@ it('fills each course interval including partial and complete overlaps', { skip:
   checkInBrowser(html.replace('</body>', probe + '</body>'), 'layout passed');
 });
 
+it('filters semester exams at the Beijing end minute without narrowing exports', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    let now = Date.parse('2026-12-31T11:59:40+08:00'), tick, requests = 0;
+    Date.now = () => now;
+    window.setTimeout = (fn, ms) => { tick = () => { now += ms; fn(); }; return 1; };
+    const brief = ${JSON.stringify(snapshot.brief)};
+    const exam = (courseName, date, timeRange) => ({ courseName, date, timeRange, status: '正常' });
+    const exams = [
+      exam('A', '2026/12/9', '10:00-12:00'),
+      exam('B', '2026-12-31', '第17周 星期四 10：00–12：00'),
+      exam('C', '2026-12-31', '待定'),
+      exam('D', '2027-1-1', '8:00 至 9:30'),
+    ];
+    brief.upcomingExams = [{ ...exams[1], daysLeft: 0 }];
+    window.fetch = async () => {
+      requests++;
+      return { ok: true, json: async () => ({ ok: true, data: { brief, exams } }) };
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', () => {
+      const byId = id => document.getElementById(id);
+      const [all, finished, pending] = byId('examFilter').querySelectorAll('input');
+      function check(courses, count) {
+        const rows = [...byId('allExamsList').querySelectorAll('.exam')];
+        if (rows.map(row => row.querySelector('.row-title').textContent).join('') !== courses)
+          throw Error('wrong list for ' + courses);
+        const counts = [...byId('examFilter').querySelectorAll('span')].map(n => n.textContent).join(',');
+        if (counts !== [4, count, 4 - count].join(',')) throw Error('wrong counts ' + counts);
+        for (const row of rows) {
+          const done = 'ABCD'.indexOf(row.querySelector('.row-title').textContent) < count;
+          if (row.querySelector('.tag').textContent !== (done ? '已考完' : '未考完')) throw Error('wrong badge');
+        }
+      }
+      try {
+        byId('nav-schedule').click();
+        check('ABCD', 1);
+        finished.click();
+        check('A', 1);
+        tick();
+        check('AB', 2);
+        pending.click();
+        check('CD', 2);
+        document.querySelector('#termExams [data-export]').click();
+        if (!byId('exportScope').textContent.includes('4 场')) throw Error('filtered export');
+        byId('exportDialog').close();
+        now = Date.parse('2027-01-01T00:00:00+08:00');
+        document.dispatchEvent(new Event('visibilitychange'));
+        check('D', 3);
+        now = Date.parse('2027-01-01T09:30:00+08:00');
+        document.dispatchEvent(new Event('visibilitychange'));
+        check('', 4);
+        if (!byId('allExamsList').textContent.includes('全部结束')) throw Error('no empty state');
+        all.click();
+        check('ABCD', 4);
+        if (requests !== 1 || !byId('todayExamsList').textContent.includes('今天')) throw Error('side effect');
+        document.body.textContent = 'semester passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'semester passed');
+});
+
+it('filters semester exams using the snapshot clock when offline', { skip: !browser }, () => {
+  const exam = {
+    courseName: 'A', examType: 1, examTypeName: '期末考试', date: '2026-09-07',
+    timeRange: '08:00-10:00', address: '', seat: '', status: '正常',
+  };
+  const exams = { semesterId: 'example', examType: '1', syncedAt: 0, exams: [exam, { ...exam, date: '待定' }] };
+  const staticSnapshot = { ...snapshot, cache: { ...snapshot.cache, exams } };
+  const html = renderDashboardHtml({ nonce, staticSnapshot });
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', () => {
+      document.querySelector('#examFilter [value="finished"]').click();
+      const empty = document.getElementById('allExamsList').textContent.includes('暂无已考完');
+      document.querySelector('#examFilter [value="pending"]').click();
+      if (empty && document.querySelectorAll('#allExamsList .exam').length === 2)
+        document.body.textContent = 'snapshot passed';
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', '<script nonce="' + nonce + '">Date.now = () => 1893456000000</script></head>')
+    .replace('</body>', probe + '</body>'), 'snapshot passed');
+});
+
 it('updates both shuttle panels at minute boundaries without refetching the dashboard', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

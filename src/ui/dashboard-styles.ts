@@ -589,6 +589,44 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
   min-height: 58px;
   font-size: 16px;
 }
+.exam-filter {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  min-width: 300px;
+  user-select: none;
+  touch-action: pan-y pinch-zoom;
+}
+.exam-filter::before {
+  content: '';
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset: 0;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 4px #33356416;
+  transition: transform 0.22s ease;
+}
+.exam-filter:has([value='finished']:checked)::before { transform: translateX(100%); }
+.exam-filter:has([value='pending']:checked)::before { transform: translateX(200%); }
+.exam-filter label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: 14px;
+  color: var(--sub);
+  border-radius: 9px;
+  cursor: pointer;
+}
+.exam-filter input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.exam-filter label:has(:checked) { color: var(--accent-text); font-weight: 650; }
+.exam-filter label:has(:focus-visible) { outline: 3px solid var(--accent); }
+.exam-filter span { font-size: 13px; }
+.exam.finished .time-block { background: var(--mint); color: var(--ok); }
 .exam .time-block small { color: inherit; font-size: 12px; }
 .route-line { flex-wrap: wrap; }
 .route-name { display: flex; align-items: center; gap: 9px; }
@@ -943,6 +981,7 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   .avatar,
   .link,
   .switch button,
+  .exam-filter label,
   .weeks button { min-height: 44px; }
   .icon-btn,
   .avatar { width: 44px; }
@@ -977,6 +1016,7 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   .tile-art { right: 4%; width: 29%; top: 20%; }
   .kpi-sub { font-size: 12px; }
   .section-head { gap: 7px; margin-bottom: 6px; }
+  .exam-filter { order: 1; width: 100%; min-width: 0; }
   h2 { font-size: 17px; gap: 8px; }
   .tint { width: 30px; height: 30px; border-radius: 10px; }
   .tint .ic { width: 18px; }

@@ -244,6 +244,11 @@ ${staticCspMeta}
           <i class="tint yellow">${icon('exam')}</i>
           本学期考试
         </h2>
+        <div class="switch exam-filter" id="examFilter" role="radiogroup" aria-label="按考试进度筛选" aria-controls="allExamsList">
+          <label><input type="radio" name="examFilter" value="all" checked>全部 <span id="examTotal">0</span></label>
+          <label><input type="radio" name="examFilter" value="finished">已考完 <span id="examFinished">0</span></label>
+          <label><input type="radio" name="examFilter" value="pending">未考完 <span id="examPending">0</span></label>
+        </div>
         <button class="link" data-export="exams">${icon('download')}导出考表</button>
       </div>
       <div id="allExamsList"></div>
@@ -734,6 +739,63 @@ ${bootstrapCode}
         : '本学期课程';
   }
 
+  function examFinished(ex, today, time) {
+    const date = /^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})(?!\\d)/.exec(ex.date);
+    if (!date) return false;
+    const day = date[1] + '-' + date[2].padStart(2, '0') + '-' + date[3].padStart(2, '0');
+    const stamp = Date.parse(day + 'T00:00:00Z');
+    if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== day) return false;
+    if (day !== today) return day < today;
+    // A date alone is not enough to mark an exam finished on the exam day.
+    const range = /\\d{1,2}:\\d{2}\\s*[-~至–—～]\\s*(\\d{1,2}):([0-5]\\d)/.exec(String(ex.timeRange).replace(/：/g, ':'));
+    return Boolean(range && time >= range[1].padStart(2, '0') + ':' + range[2]);
+  }
+
+  const examFilter = $('examFilter');
+  let termSource, termRows = [];
+  function updateTermExams(today, time) {
+    const exams = state.exams.length ? state.exams : state.brief.upcomingExams || [];
+    const rows = exams.map(ex => ({ ...ex, finished: examFinished(ex, today, time) }));
+    if (exams === termSource && rows.every((ex, i) => ex.finished === termRows[i].finished)) return;
+    termSource = exams;
+    termRows = rows;
+    const done = termRows.filter(ex => ex.finished).length;
+    $('examTotal').textContent = termRows.length;
+    $('examFinished').textContent = done;
+    $('examPending').textContent = termRows.length - done;
+    renderTermExams();
+  }
+
+  function renderTermExams() {
+    const mode = examFilter.querySelector(':checked').value;
+    const visible = termRows.filter(ex => mode === 'all' || ex.finished === (mode === 'finished'));
+    const box = $('allExamsList');
+    if (termRows.length && !visible.length) {
+      clear(box);
+      return empty(box, 'exam', mode === 'finished' ? '暂无已考完的考试' : '本学期考试已全部结束', '', 'yellow');
+    }
+    renderExamsList(box, visible);
+  }
+
+  examFilter.addEventListener('change', renderTermExams);
+  // Capture a horizontal drag so the radio at release wins, even on touch screens.
+  let examStartX = null;
+  examFilter.addEventListener('pointerdown', e => {
+    if (e.isPrimary && e.button === 0) examStartX = e.clientX;
+  });
+  examFilter.addEventListener('pointermove', e => {
+    if (e.isPrimary && e.buttons === 1 && examStartX !== null && Math.abs(e.clientX - examStartX) > 10)
+      examFilter.setPointerCapture(e.pointerId);
+  });
+  examFilter.addEventListener('pointercancel', () => { examStartX = null; });
+  examFilter.addEventListener('pointerup', e => {
+    if (!e.isPrimary) return;
+    examStartX = null;
+    if (!examFilter.hasPointerCapture(e.pointerId)) return;
+    const label = document.elementFromPoint(e.clientX, e.clientY)?.closest('#examFilter label');
+    if (label) label.click();
+  });
+
   function renderExamsList(box, exams) {
     clear(box);
     if (!exams?.length) {
@@ -750,9 +812,13 @@ ${bootstrapCode}
       const d = ex.daysLeft,
         dt = String(ex.date || '').match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})/);
       const flag = d == null ? ex.status || '' : d === 0 ? '今天' : d > 0 ? d + ' 天后' : '已结束';
-      const extra = [dt ? null : ex.date, ex.timeRange, ex.address, ex.seat ? '座位 ' + ex.seat : ''].filter(Boolean);
+      const term = ex.finished != null;
+      const extra = [
+        dt ? null : ex.date, ex.timeRange, ex.address, ex.seat ? '座位 ' + ex.seat : '',
+        term && ex.status !== '正常' ? ex.status : '',
+      ].filter(Boolean);
       box.append(
-        el('div', { className: 'exam' }, [
+        el('div', { className: ex.finished ? 'exam finished' : 'exam' }, [
           dt
             ? el('div', { className: 'time-block', title: ex.date }, [
                 named('small', '', dt[1]),
@@ -760,7 +826,9 @@ ${bootstrapCode}
               ])
             : null,
           el('div', {}, [named('div', 'row-title', ex.courseName), named('div', 'row-sub', extra.join(' · '))]),
-          flag ? chip(flag, d != null && d <= 7 && d >= 0 ? 'warn' : '') : null,
+          term
+            ? chip(ex.finished ? '已考完' : '未考完', ex.finished ? 'ok' : '')
+            : flag ? chip(flag, d != null && d <= 7 && d >= 0 ? 'warn' : '') : null,
         ])
       );
     }
@@ -819,12 +887,17 @@ ${bootstrapCode}
     if (!state.brief) return;
     const bus = state.brief.nextBus || {};
     let { nowBeijing = state.brief.beijingTime, dayType, departures = [] } = bus;
-    if (!state.isStatic) {
+    // Reuse the Beijing minute tick for semester exams, including tab resume.
+    if (state.isStatic) {
+      updateTermExams(state.brief.beijingDate, state.brief.beijingTime);
+    } else {
       const now = Date.now();
       const bj = new Date(now + 8 * 3600000);
-      $('dayChanged').hidden = bj.toISOString().slice(0, 10) === state.brief.beijingDate;
+      const today = bj.toISOString().slice(0, 10);
+      $('dayChanged').hidden = today === state.brief.beijingDate;
       const minute = bj.getUTCHours() * 60 + bj.getUTCMinutes();
       nowBeijing = bj.toISOString().slice(11, 16);
+      updateTermExams(today, nowBeijing);
       dayType = busDayType(bj.getUTCDay());
       const nextDayType = busDayType(bj.getUTCDay() + 1);
       departures = departures.map((route) => {
@@ -1041,7 +1114,6 @@ ${bootstrapCode}
     renderClassList($('tomorrowClassesList'), b.tomorrowClasses, '明天');
     updateClassDay();
     renderExamsList($('todayExamsList'), b.upcomingExams);
-    renderExamsList($('allExamsList'), state.exams?.length ? state.exams : b.upcomingExams);
     updateBusPanel();
     renderNotices($('todayNoticesList'), state.notices.slice(0, 5), true);
     renderNotices($('inboxNoticesList'), state.notices, false);
