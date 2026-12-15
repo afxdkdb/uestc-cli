@@ -566,7 +566,8 @@ ${bootstrapCode}
     const greeting =
       hour < 6 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
     const current = document.querySelector('[data-view="' + page + '"] span').textContent;
-    $('heroTitle').textContent = page === 'today' ? (state.isStatic ? '校园日程快照' : greeting + '，成电人') : current;
+    const welcome = state.isStatic ? '校园日程快照' : greeting + '，' + (b.displayName || '成电人');
+    $('heroTitle').textContent = page === 'today' ? welcome : current;
     document.title = current + ' · 成电校园 | UESTC Campus Console';
     if (!b.beijingDate) return;
     const [year, month, day] = b.beijingDate.split('-').map(Number);

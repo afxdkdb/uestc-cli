@@ -426,8 +426,11 @@ export async function startUiServer(
     }
 
     if (req.method === 'GET' && url.pathname === '/api/dashboard') {
-      // Message bodies and personalized links belong only in the authenticated live view.
-      const brief = await deps.today.buildBrief({ offline: false, includeInboxDetails: true });
+      // Keep names and message bodies exclusive to authenticated, live dashboards.
+      const [brief, displayName] = await Promise.all([
+        deps.today.buildBrief({ offline: false, includeInboxDetails: true }),
+        deps.life.getPortalDisplayName().catch(() => undefined),
+      ]);
       const cache = loadOwnAcademicCache(deps);
       let powerTrend = null;
       let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
@@ -443,7 +446,7 @@ export async function startUiServer(
         {
           ok: true,
           data: {
-            brief,
+            brief: { ...brief, displayName },
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
             powerTrend,

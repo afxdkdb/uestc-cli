@@ -79,6 +79,45 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
 
 // Set UESTC_TEST_BROWSER to a Chromium executable to exercise layout without a browser dependency.
 const browser = process.env.UESTC_TEST_BROWSER;
+it('greets the live account by name and clears it on refresh when unavailable', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    let displayName = '林同学';
+    window.fetch = async () => ({
+      ok: true,
+      json: async () => ({ ok: true, data: {
+        brief: { ...${JSON.stringify(snapshot.brief)}, principal: 'demo-account', displayName }
+      } })
+    });
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const byId = id => document.getElementById(id);
+      const title = byId('heroTitle');
+      async function refresh(name) {
+        displayName = name;
+        byId('btnRefresh').click();
+        while (byId('btnRefresh').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      try {
+        if (title.textContent !== '早上好，林同学') throw Error('missing name');
+        byId('nav-schedule').click();
+        if (title.textContent !== '课表与考试') throw Error('wrong page title');
+        byId('nav-today').click();
+        if (title.textContent !== '早上好，林同学') throw Error('lost name');
+        await refresh('<b>示例</b>');
+        if (title.children.length || title.textContent !== '早上好，<b>示例</b>') throw Error('expected plain text');
+        await refresh(undefined);
+        if (title.textContent !== '早上好，成电人') throw Error('stale name');
+        document.body.textContent = 'greeting passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'greeting passed', [
+    '--virtual-time-budget=2000',
+  ]);
+});
+
 it('fills each course interval including partial and complete overlaps', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce, staticSnapshot: snapshot });
   const probe = `<script nonce="${nonce}">
