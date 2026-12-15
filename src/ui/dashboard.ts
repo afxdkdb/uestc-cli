@@ -2,7 +2,7 @@ import type { AcademicCacheStore, PowerSnapshot } from '../core/config.js';
 import type { PowerTrendReport } from '../modules/power.js';
 import { SHUTTLE_DEPARTURES } from '../modules/life.js';
 import type { TodayBriefReport } from '../modules/today.js';
-import { campus, dashboardTemplates, icon } from './art.js';
+import { campus, campusEmblem, dashboardTemplates, icon } from './art.js';
 import { dashboardStyles } from './dashboard-styles.js';
 
 export interface StaticDashboardSnapshot {
@@ -47,7 +47,7 @@ export function renderDashboardHtml(options: {
 ${staticCspMeta}
 <meta name="description" content="电子科技大学校园控制台，查看课表、考试、电费、一卡通、校车和消息。">
 <meta name="theme-color" content="#f6f7fc">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='18' height='18' rx='6' fill='%238e7af4'/%3E%3Crect x='22' width='18' height='18' rx='6' fill='%2376bbfa'/%3E%3Crect y='22' width='18' height='18' rx='6' fill='%235cd3b1'/%3E%3Crect x='22' y='22' width='18' height='18' rx='6' fill='%23ffcb69'/%3E%3C/svg%3E">
+<link id="campusIcon" rel="icon" type="image/png">
 <script nonce="${nonce}">
   try {
     if (localStorage.getItem('uestc-ui-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
@@ -63,13 +63,8 @@ ${staticCspMeta}
 <header class="topbar">
   <div class="wrap headbar">
     <button type="button" class="brand" data-go="today" aria-label="成电校园，返回今日总览">
-      <svg viewBox="0 0 44 44" width="40" height="40" aria-hidden="true">
-        <path fill="#8e7af4" d="M2 8Q2 3 7 3H13Q21 3 21 12V21H12Q2 21 2 12Z" />
-        <path fill="#76bbfa" d="M23 20V12Q23 3 32 3H37Q42 3 42 8V12Q42 20 33 20Z" />
-        <path fill="#5cd3b1" d="M2 27Q2 23 7 23H21V41L8 37Q2 35 2 29Z" />
-        <path fill="#ffcb69" d="M23 23H37Q42 23 42 27V29Q42 35 36 37L23 41Z" />
-        <path d="M21 41C23 33 29 25 42 23Q26 20 23 3C22 15 14 21 2 22Q17 24 21 41Z" fill="white" />
-      </svg>
+      <img id="emblem-light" width="44" height="44" alt="" src="${campusEmblem('light')}">
+      <img id="emblem-dark" width="44" height="44" alt="" src="${campusEmblem('dark')}">
       <span>
         成电校园
         <small>UESTC CAMPUS</small>
@@ -369,11 +364,40 @@ ${staticCspMeta}
     </div>
   </section>
 </main>
-<dialog id="exportDialog" aria-labelledby="exportTitle" class="card">
-  <div class="section-head"><h2 id="exportTitle">导出日程</h2><button class="btn" id="cancelExport">取消</button></div>
-  <button class="btn" data-format="ics">${icon('calendar')}日历（.ics）<small>Apple 日历、Google 日历、Outlook</small></button>
-  <button class="btn" data-format="xlsx">${icon('exam')}Excel（.xlsx）<small>按日期、日程和地点筛选</small></button>
-  <div role="status" id="exportStatus"></div>
+<dialog id="exportDialog" aria-labelledby="exportTitle" aria-describedby="exportScope">
+  <form id="exportForm">
+    <div class="export-head">
+      <div>
+        <h2 id="exportTitle">导出课表</h2>
+        <p id="exportScope" class="meta"></p>
+      </div>
+      <button type="button" class="icon-btn" id="closeExport" aria-label="关闭导出窗口">${icon('close')}</button>
+    </div>
+    <fieldset id="exportChoices">
+      <legend>文件格式</legend>
+      <label class="export-option">
+        <span class="tint green">${icon('sheet')}</span>
+        <span>Excel 工作簿 <small>.xlsx</small><span class="meta">可编辑，支持按日期和地点筛选</span></span>
+        <input type="radio" name="format" value="xlsx" checked>
+      </label>
+      <label class="export-option">
+        <span class="tint blue">${icon('csv')}</span>
+        <span>CSV 表格 <small>.csv</small><span class="meta">UTF-8 编码，适合导入其他应用</span></span>
+        <input type="radio" name="format" value="csv">
+      </label>
+      <label class="export-option">
+        <span class="tint yellow">${icon('calendar')}</span>
+        <span>日历文件 <small>.ics</small><span class="meta">导入系统日历或 Outlook</span></span>
+        <input type="radio" name="format" value="ics">
+      </label>
+      <label id="exportDate" hidden>第 1 周周一<input type="date" id="firstMonday"></label>
+    </fieldset>
+    <p id="exportStatus" role="status"></p>
+    <div class="export-actions">
+      <button class="btn" type="button" id="cancelExport">取消</button>
+      <button class="btn btn-primary" type="submit" id="downloadExport">${icon('download')}<span>下载 Excel</span></button>
+    </div>
+  </form>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 ${dashboardTemplates}
@@ -1213,50 +1237,106 @@ ${bootstrapCode}
     });
   }
 
-  const dialog = document.getElementById('exportDialog');
-  const status = document.getElementById('exportStatus');
-  const choices = dialog.querySelectorAll('[data-format]');
-  let pendingDownload;
+  const dialog = $('exportDialog');
+  const exportForm = $('exportForm');
+  const download = $('downloadExport');
+  const exportStatus = $('exportStatus');
+  const formats = {
+    xlsx: { label: 'Excel', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    csv: { label: 'CSV', mime: 'text/csv' },
+    ics: { label: '日历', mime: 'text/calendar' },
+  };
+  let pendingDownload = null;
+
+  function updateExportButton() {
+    const format = exportForm.elements.format.value;
+    $('exportChoices').disabled = download.disabled = Boolean(pendingDownload);
+    download.setAttribute('aria-busy', String(Boolean(pendingDownload)));
+    download.querySelector('span').textContent = pendingDownload ? '正在生成…' : '下载 ' + formats[format].label;
+  }
+
   document.querySelectorAll('[data-export]').forEach((button) => {
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', 'exportDialog');
     button.addEventListener('click', () => {
+      if (state.isStatic || dialog.open) return;
+      const schedule = button.dataset.export === 'schedule';
       dialog.dataset.kind = button.dataset.export;
-      document.getElementById('exportTitle').textContent = button.textContent + ' · 选择格式';
-      status.textContent = '';
+      $('exportTitle').textContent = schedule ? '导出课表' : '导出考表';
+      $('exportScope').textContent = (schedule
+        ? '全部周次 · ' + state.courses.length + ' 门课程'
+        : '全部考试 · ' + state.exams.length + ' 场') + ' · 北京时间';
+      exportForm.reset();
+      $('exportDate').hidden = true;
+      exportStatus.textContent = '';
+      updateExportButton();
       dialog.showModal();
+      exportForm.querySelector('input:checked').focus({ preventScroll: true });
     });
   });
-  document.getElementById('cancelExport').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => pendingDownload?.abort());
-  choices.forEach((button) => button.addEventListener('click', async () => {
-    if (state.isStatic || pendingDownload) return;
+  exportForm.addEventListener('change', () => {
+    exportStatus.textContent = '';
+    updateExportButton();
+  });
+
+  function closeExport() {
+    pendingDownload?.abort();
+    pendingDownload = null;
+    dialog.close();
+  }
+  $('closeExport').addEventListener('click', closeExport);
+  $('cancelExport').addEventListener('click', closeExport);
+  dialog.addEventListener('cancel', closeExport);
+  exportForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!dialog.open || state.isStatic || pendingDownload) return;
     const kind = dialog.dataset.kind;
-    const format = button.dataset.format;
-    pendingDownload = new AbortController();
-    choices.forEach((b) => b.disabled = true);
-    status.textContent = '正在生成文件…';
+    const format = exportForm.elements.format.value;
+    let url = '/api/' + format + '/' + kind;
+    if (kind === 'schedule' && !$('exportDate').hidden) {
+      const date = $('firstMonday').value;
+      if (!date || new Date(date + 'T00:00:00Z').getUTCDay() !== 1) {
+        exportStatus.textContent = '请选择第 1 周的周一。';
+        $('firstMonday').focus();
+        return;
+      }
+      url += '?startDate=' + encodeURIComponent(date);
+    }
+    const request = new AbortController();
+    pendingDownload = request;
+    updateExportButton();
+    exportStatus.textContent = '';
     try {
-      const response = await fetch('/api/' + format + '/' + kind, { signal: pendingDownload.signal });
+      const response = await fetch(url, { signal: request.signal });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
+        if (request.signal.aborted) return;
+        if (kind === 'schedule' && error?.error?.message?.includes('第 1 周')) {
+          $('exportDate').hidden = false;
+          throw new Error('未能匹配校历，请选择本学期第 1 周的周一。');
+        }
         throw new Error(error?.error?.message || 'HTTP ' + response.status);
       }
-      const mime = format === 'ics' ? 'text/calendar' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      if (response.headers.get('content-type')?.split(';')[0] !== mime) throw new Error('文件格式异常，请重新打开控制台');
+      if (response.headers.get('content-type')?.split(';')[0] !== formats[format].mime)
+        throw new Error('文件格式异常，请重新打开控制台');
       const blob = await response.blob();
-      if (!dialog.open) return;
+      if (request.signal.aborted || !dialog.open) return;
+      if (!blob.size) throw new Error('没有可下载的内容');
       const link = el('a', { href: URL.createObjectURL(blob), download: 'uestc-' + kind + '.' + format });
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       dialog.close();
       const skipped = Number(response.headers.get('X-Skipped-Events'));
-      if (skipped) showToast('已跳过 ' + skipped + ' 条日期或时间不明的考试');
+      showToast(skipped ? '已跳过 ' + skipped + ' 条日期或时间不明的考试' : '已开始下载 ' + link.download);
     } catch (err) {
-      if (err.name !== 'AbortError') status.textContent = '导出失败：' + err.message;
+      if (!request.signal.aborted) exportStatus.textContent = err.message;
     } finally {
-      pendingDownload = null;
-      choices.forEach((b) => b.disabled = false);
+      if (pendingDownload === request) {
+        pendingDownload = null;
+        updateExportButton();
+      }
     }
-  }));
+  });
 
   // Week switcher
   function switchWeek(nextWeek) {
@@ -1525,6 +1605,7 @@ ${bootstrapCode}
   function setTheme(next) {
     const dark = next === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $('campusIcon').href = $('emblem-' + document.documentElement.dataset.theme).src;
     $('btnTheme').replaceChildren(icon(dark ? 'sun' : 'moon'));
     $('btnTheme').title = dark ? '切换浅色模式' : '切换深色模式';
     $('btnTheme').setAttribute('aria-label', $('btnTheme').title);
@@ -1553,7 +1634,7 @@ ${bootstrapCode}
         const ready = (schedule ? state.courses : state.exams).length > 0;
         const loaded = schedule ? hasSched() : hasExams();
         button.disabled = !ready;
-        button.title = ready ? '导出日历或 Excel 文件' : loaded ? '暂无可导出的日程' : '请先同步课表与考表';
+        button.title = ready ? '选择 Excel、CSV 或日历格式' : loaded ? '暂无可导出的日程' : '请先同步课表与考表';
       }
     }
   }

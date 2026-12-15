@@ -1,3 +1,4 @@
+import { renderCalendarCsv } from '../core/calendar-table.js';
 import { renderCalendarXlsx } from '../core/calendar-xlsx.js';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -475,18 +476,21 @@ export async function startUiServer(
       return;
     }
 
-    const download = /^\/api\/(ics|xlsx)\/(schedule|exams)$/.exec(url.pathname);
+    const download = /^\/api\/(ics|xlsx|csv)\/(schedule|exams)$/.exec(url.pathname);
     if (req.method === 'GET' && download) {
       const [, format, kind] = download;
       const { name, events, skipped } = kind === 'schedule'
         ? scheduleFromCache(deps, url.searchParams.get('startDate') ?? undefined)
         : examsFromCache(deps);
       if (!events.length) throw new AppError('input', '没有可导出的日程，请检查日期和时间');
-      const excel = format === 'xlsx';
-      const content = excel ? renderCalendarXlsx(events) : renderIcs(name, events);
+      const [mime, content]: [string, string | Buffer] = format === 'xlsx'
+        ? ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', renderCalendarXlsx(events)]
+        : format === 'csv'
+          ? ['text/csv; charset=utf-8', renderCalendarCsv(events)]
+          : ['text/calendar; charset=utf-8', renderIcs(name, events)];
       applySecurityHeaders(res);
       res.writeHead(200, {
-        'Content-Type': excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/calendar; charset=utf-8',
+        'Content-Type': mime,
         'Content-Disposition': `attachment; filename="uestc-${kind}.${format}"`,
         'X-Skipped-Events': skipped,
       });

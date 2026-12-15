@@ -314,6 +314,16 @@ describe('modules/today + new life APIs + local UI server security', () => {
           assert.match(String(xlsx.headers['content-type']), /spreadsheetml.sheet/);
           assert.ok(String(xlsx.headers['content-disposition']).includes(kind + '.xlsx'));
           assert.ok(xlsx.body.startsWith('PK'));
+
+          const csv = await rawHttpGet(ui.port, '/api/csv/' + kind, {
+            Host: `127.0.0.1:${ui.port}`,
+            Cookie: cookiePair,
+          });
+          assert.equal(csv.status, 200);
+          assert.match(String(csv.headers['content-type']), /text\/csv; charset=utf-8/);
+          assert.ok(String(csv.headers['content-disposition']).includes(kind + '.csv'));
+          assert.ok(csv.body.includes('微积分'));
+          assert.ok(csv.body.includes(kind === 'schedule' ? '第16周' : '座位 12'));
         }
 
         // 7) CSRF protection on POST without X-Uestc-Ui or with cross-origin Origin

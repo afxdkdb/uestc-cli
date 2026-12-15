@@ -1,3 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const resolveAsset = createRequire(import.meta.url).resolve;
+const emblems: Partial<Record<'light' | 'dark', string>> = {};
+
+// Keep the CLI lazy and embed each PNG once so saved dashboards also work offline.
+export function campusEmblem(theme: 'light' | 'dark'): string {
+  return emblems[theme] ??= 'data:image/png;base64,' +
+    readFileSync(resolveAsset('#campus-assets/uestc-' + theme + '.png'), 'base64');
+}
+
 // Only compile-time artwork enters HTML. Runtime campus data uses textContent.
 const strokes = {
   home: 'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
@@ -13,6 +25,9 @@ const strokes = {
   refresh: 'M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5m-5 4a8 8 0 0 0 14 4l2-2m0 5v-5h-5',
   cloud: 'M6 18a5 5 0 0 1-.8-9.9A7 7 0 0 1 19 9.5a4.5 4.5 0 0 1-1 8.6M12 21V11m-4 4 4-4 4 4',
   exam: 'M6 3h8l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 2-2zM14 3v6h5M8 12h5m-5 4h3',
+  sheet: 'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2zM3 9h18M3 15h18M10 9v12',
+  csv: 'M5 3h10l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 1-2zM14 3v6h6M8 12h8M8 16h4m3 0v1l-1 1',
+  close: 'M6 6l12 12M18 6L6 18',
   download: 'M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
   right: 'm9 6 6 6-6 6',
   left: 'm15 6-6 6 6 6',
