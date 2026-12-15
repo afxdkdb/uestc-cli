@@ -2,7 +2,12 @@
 
 All notable changes to `uestc-cli` are documented in this file.
 
-## [Unreleased]
+## [0.2.0] - Unreleased
+
+### Added
+- 在线首页按登录账号显示姓名，新增教务处和学工部链接。
+- 校园通知支持正文阅读与本地已读记录。群发消息支持查看详情、单条已读和跨页全部已读，后两项会同步至融合门户。
+- 本学期考试可按北京时间筛选已考完和未考完场次，导出始终包含全部场次。
 
 ### Changed
 - 控制台的课表、考表导出弹窗新增 CSV，默认选择 Excel，保留日历导出。

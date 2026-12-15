@@ -362,7 +362,7 @@ ${staticCspMeta}
               <i class="tint purple">${icon('mail')}</i>
               校园收件箱
             </h2>
-            <button type="button" id="btnReadInbox" class="link read-all" aria-label="群发消息全部已读" disabled>
+            <button type="button" id="btnReadInbox" aria-describedby="inboxScope" class="link read-all" aria-label="群发消息全部已读" disabled>
               ${icon('readAll')}<span>全部已读</span>
             </button>
             <div class="switch" id="msgFilter">
@@ -371,6 +371,7 @@ ${staticCspMeta}
             </div>
           </div>
           <div class="meta" id="inboxSummaryMeta"></div>
+          <div class="meta" id="inboxScope" hidden>打开消息会同步已读。「全部已读」会更新融合门户所有分页的群发消息。</div>
           <div id="inboxMessagesList"></div>
         </article>
         <article class="card" id="allNotices">
@@ -971,6 +972,7 @@ ${bootstrapCode}
 
   async function noticeKey(notice, principal) {
     const identity = JSON.stringify([principal, notice.id || [notice.publishTime, notice.title]]);
+    if (!principal || state.isStatic) return 'session:' + identity;
     if (!canSaveNotices) return identity;
     try {
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
@@ -986,7 +988,7 @@ ${bootstrapCode}
     const hasUnread = notices.some(n => !readNotices.has(n.key));
     for (const button of document.querySelectorAll('[data-read-notices]')) {
       button.disabled = !hasUnread;
-      button.title = hasUnread ? '将当前校园通知全部标为已读，仅在此浏览器生效'
+      button.title = hasUnread ? '将当前校园通知全部标为已读，不会修改融合门户'
         : notices.length ? '校园通知已全部读完' : '暂无校园通知';
     }
     // Keep the original button in the DOM so closing the dialog restores keyboard focus.
@@ -1007,9 +1009,10 @@ ${bootstrapCode}
     for (const n of unread) readNotices.add(n.key);
     readNotices = new Set([...readNotices].slice(-noticeLimit));
     let saved = false;
-    if (canSaveNotices) {
+    if (canSaveNotices && !state.isStatic && state.brief?.principal) {
       try {
-        localStorage.setItem(noticeStorage, JSON.stringify([...readNotices]));
+        const digests = [...readNotices].filter(key => !key.startsWith('session:'));
+        localStorage.setItem(noticeStorage, JSON.stringify(digests));
         saved = true;
       } catch {
         // The current page still remembers the action.
@@ -1023,7 +1026,8 @@ ${bootstrapCode}
     button.addEventListener('click', () => markNoticesRead(state.notices, true));
   window.addEventListener('storage', event => {
     if (event.key !== noticeStorage && event.key !== null) return;
-    readNotices = new Set(savedNoticeKeys());
+    const pageOnly = [...readNotices].filter(key => key.startsWith('session:'));
+    readNotices = new Set([...savedNoticeKeys(), ...pageOnly].slice(-noticeLimit));
     updateNoticeStatus();
   });
 
@@ -1155,7 +1159,10 @@ ${bootstrapCode}
     }
     if (message.hasRead || (!hasBody && !hasOriginal) || !/^[1-9][0-9]{0,19}$/.test(id)) return;
     const status = $('messageStatus');
-    if (busy) return;
+    if (busy) {
+      status.textContent = '数据更新中，已读状态未同步，请稍后重新打开。';
+      return;
+    }
     status.textContent = '正在同步已读状态…';
     if (pendingMessageReads.has(id)) return;
     pendingMessageReads.add(id);
@@ -1188,6 +1195,7 @@ ${bootstrapCode}
     const unread = state.filter === 'unread';
     const all = inbox?.messages || [];
     const messages = unread ? (inbox?.unreadPreview ?? all.filter(m => !m.hasRead)) : all;
+    $('inboxScope').hidden = state.isStatic || !inbox?.unreadMessages;
     readInbox.title = state.isStatic ? '离线快照无法修改群发消息'
       : !inbox ? '暂未获取校园消息'
       : inbox.unreadMessages ? '在融合门户将全部群发消息标为已读，不影响邮件和待办' : '没有未读群发消息';
@@ -1979,6 +1987,7 @@ ${bootstrapCode}
     state.notices = notices.length
       ? await Promise.all(notices.map(async n => ({ ...n, key: await noticeKey(n, data.brief.principal) })))
       : [];
+    if (noticeDialog.open) closeNotice();
     state.brief = data.brief;
     state.courses = data.courses || data.cache?.schedule?.courses || [];
     state.exams = data.exams || data.cache?.exams?.exams || [];

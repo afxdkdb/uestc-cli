@@ -499,6 +499,15 @@ it('marks all loaded notices read in both panels without changing inbox messages
         find('#nav-inbox').click();
         all.click();
         check(0, 0);
+        brief.principal = null;
+        find('#btnRefresh').click();
+        await loaded();
+        check(5, 7);
+        all.click();
+        check(0, 0);
+        if (localStorage.getItem('uestc-ui-read-notices-v1').includes('session:'))
+          throw Error('stored anonymous notices');
+        if (!find('#toast').textContent.includes('仅本页')) throw Error('missing page-only notice');
         brief.principal = 'second-account';
         find('#btnRefresh').click();
         await loaded();

@@ -327,7 +327,8 @@ export async function startUiServer(
   const bootstrapExpiresAt = Date.now() + BOOTSTRAP_TOKEN_TTL_MS;
   let bootstrapConsumed = false;
   let syncInFlight = false;
-  let markingInbox = false;
+  // Different messages may be read in parallel, but a bulk update must run alone.
+  const inboxWrites = new Set<string>();
   let boundPort = options.port ?? 3721;
 
   const extraSecrets = (): string[] => collectRuntimeSecrets(deps, [bootstrapToken, sessionToken]);
@@ -427,10 +428,14 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/api/dashboard') {
       // Keep names and message bodies exclusive to authenticated, live dashboards.
+      const account = deps.auth.getPrincipal();
       const [brief, displayName] = await Promise.all([
         deps.today.buildBrief({ offline: false, includeInboxDetails: true }),
         deps.life.getPortalDisplayName().catch(() => undefined),
       ]);
+      if (account !== deps.auth.getPrincipal()) {
+        throw new AppError('unauthenticated', '校园账号已切换，请刷新控制台');
+      }
       const cache = loadOwnAcademicCache(deps);
       let powerTrend = null;
       let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
@@ -509,23 +514,21 @@ export async function startUiServer(
       return;
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/inbox/read') {
-      await deps.life.markPortalMessageRead(url.searchParams.get('id') ?? '');
-      sendJson(res, 200, { ok: true, data: { marked: true } }, extraSecrets());
-      return;
-    }
-
-    if (req.method === 'POST' && url.pathname === '/api/inbox/read-all') {
-      if (markingInbox) {
-        sendJson(res, 409, { ok: false, error: { kind: 'service', message: '正在标记群发消息，请稍候' } }, extraSecrets());
+    if (req.method === 'POST' && (url.pathname === '/api/inbox/read' || url.pathname === '/api/inbox/read-all')) {
+      const all = url.pathname === '/api/inbox/read-all';
+      const id = url.searchParams.get('id') ?? '';
+      const key = all ? 'all' : 'message:' + id;
+      if (inboxWrites.has('all') || inboxWrites.has(key) || (all && inboxWrites.size > 0)) {
+        sendJson(res, 409, { ok: false, error: { kind: 'service', message: '正在同步已读状态，请稍后刷新核对' } }, extraSecrets());
         return;
       }
-      markingInbox = true;
+      inboxWrites.add(key);
       try {
-        await deps.life.markAllPortalMessagesRead();
+        if (all) await deps.life.markAllPortalMessagesRead();
+        else await deps.life.markPortalMessageRead(id);
         sendJson(res, 200, { ok: true, data: { marked: true } }, extraSecrets());
       } finally {
-        markingInbox = false;
+        inboxWrites.delete(key);
       }
       return;
     }

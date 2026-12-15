@@ -87,6 +87,38 @@ describe('modules/today + new life APIs + local UI server security', () => {
     }
   });
 
+  it('discards a dashboard response when the account changes during the request', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-changed-account-'));
+    try {
+      const store = new ConfigStore(tmp);
+      const auth = new UestcAuth({ store });
+      const sub = new SubsystemManager(auth);
+      const life = new CampusLifeService(auth, sub);
+      const power = new PowerService(auth, sub, store);
+      const today = new TodayService(auth, power, life);
+      auth.setPrincipal('first');
+      const brief = await today.buildBrief({ offline: true });
+      life.getPortalDisplayName = async () => '旧账号姓名';
+      today.buildBrief = async () => {
+        await Promise.resolve();
+        auth.setPrincipal('second');
+        return brief;
+      };
+      const ui = await startUiServer({ auth, life, power, today, eams: new EamsService(auth, sub) }, { port: 0 });
+      try {
+        const login = await rawHttpGet(ui.port, '/?token=' + ui.token);
+        const Cookie = login.headers['set-cookie']![0]!.split(';')[0]!;
+        const response = await rawHttpGet(ui.port, '/api/dashboard', { Cookie });
+        assert.equal(response.status, 401);
+        assert.doesNotMatch(response.body, /旧账号姓名/);
+      } finally {
+        await ui.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('filterClassesForDay, computeUpcomingExams, and getNextBusSchedule compute accurate timelines', () => {
     const courses = [
       {
@@ -144,11 +176,19 @@ describe('modules/today + new life APIs + local UI server security', () => {
       let writes = 0;
       const writeTargets: string[] = [];
       let result = 'failure';
+      let started!: () => void;
+      let resume!: () => void;
+      const pending = new Promise<void>(resolve => { started = resolve; });
+      const release = new Promise<void>(resolve => { resume = resolve; });
       const mockFetch: FetchLike = async input => {
         const url = new URL(String(input));
         if (url.pathname.endsWith('/set_msg_read')) {
           writes++;
           writeTargets.push(url.search);
+          if (writes === 6) {
+            started();
+            await release;
+          }
           if (result === 'invalid') return new Response('unexpected response');
           if (result === 'expired') return Response.json({ e: 401 });
           return Response.json({ e: result === 'success' ? 0 : 500 });
@@ -214,6 +254,17 @@ describe('modules/today + new life APIs + local UI server security', () => {
         assert.equal((await rawHttpGet(ui.port, '/api/inbox/read?id=2%26whole%3D1', headers, 'POST')).status, 400);
         assert.equal((await rawHttpGet(ui.port, single, headers, 'POST')).status, 200);
         assert.deepEqual(writeTargets, [...Array(4).fill('?whole=1'), '?log_id=2']);
+        const first = rawHttpGet(ui.port, single, headers, 'POST');
+        try {
+          await Promise.race([pending, first.then(() => assert.fail('expected pending write'))]);
+          assert.equal((await rawHttpGet(ui.port, single, headers, 'POST')).status, 409);
+          assert.equal((await mark()).status, 409);
+          assert.equal(writes, 6);
+        } finally {
+          resume();
+        }
+        assert.equal((await first).status, 200);
+        assert.equal((await mark()).status, 200);
       } finally {
         await ui.close();
       }
