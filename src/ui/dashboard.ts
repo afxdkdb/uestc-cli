@@ -43,6 +43,14 @@ const readNoticesButton = `<button type="button" class="link read-all" data-read
   ${icon('readAll')}全部已读
 </button>`;
 
+const noticeFilters = `<div class="switch notice-filters" role="group" aria-label="按通知来源筛选" hidden>
+  <button type="button" data-notice-source="" aria-pressed="true">全部</button>
+  <button type="button" data-notice-source="校内通知" aria-pressed="false">校内<span>通知</span></button>
+  <button type="button" data-notice-source="学生事务公告" aria-pressed="false" title="教务处 · 学生事务公告">学生事务<span>公告</span></button>
+  <button type="button" data-notice-source="教师事务公告" aria-pressed="false" title="教务处 · 教师事务公告">教师事务<span>公告</span></button>
+</div>
+<div class="meta notice-warning" role="status" hidden></div>`;
+
 const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 
 export function renderDashboardHtml(options: {
@@ -232,6 +240,7 @@ ${staticCspMeta}
               <button class="link" data-go="inbox" data-target="allNotices">查看全部 ${icon('right')}</button>
             </div>
           </div>
+          ${noticeFilters}
           <div id="todayNoticesList"></div>
         </article>
       </div>
@@ -400,6 +409,7 @@ ${staticCspMeta}
             </h2>
             ${readNoticesButton}
           </div>
+          ${noticeFilters}
           <div id="inboxNoticesList"></div>
         </article>
       </div>
@@ -1136,8 +1146,13 @@ ${bootstrapCode}
     }
   }
 
+  let noticeSource = '';
+  function currentNotices() {
+    return noticeSource ? state.notices.filter(n => (n.source || '校内通知') === noticeSource) : state.notices;
+  }
+
   function updateNoticeStatus() {
-    const notices = state.notices;
+    const notices = currentNotices();
     const hasUnread = notices.some(n => !readNotices.has(n.key));
     for (const button of document.querySelectorAll('[data-read-notices]')) {
       button.disabled = !hasUnread;
@@ -1176,7 +1191,7 @@ ${bootstrapCode}
   }
 
   for (const button of document.querySelectorAll('[data-read-notices]'))
-    button.addEventListener('click', () => markNoticesRead(state.notices, true));
+    button.addEventListener('click', () => markNoticesRead(currentNotices(), true));
   window.addEventListener('storage', event => {
     if (event.key !== noticeStorage && event.key !== null) return;
     const pageOnly = [...readNotices].filter(key => key.startsWith('session:'));
@@ -1233,10 +1248,18 @@ ${bootstrapCode}
     $('noticeBody').replaceChildren(content);
   }
 
+  function noticeMeta(n, date = n.publishTime) {
+    return [n.source && '教务处 · ' + n.source, date].filter(Boolean).join(' · ');
+  }
+
   async function openNotice(n) {
     const body = $('noticeBody'), retry = $('retryNotice');
     body.textContent = '正在读取通知…';
-    showReader(n.title, n.publishTime || '', false);
+    showReader(n.title, noticeMeta(n), false);
+    if (isSafeCampusUrl(n.originalUrl)) {
+      $('messageOriginal').href = n.originalUrl;
+      $('messageOriginal').hidden = false;
+    }
     body.setAttribute('aria-busy', 'true');
     const request = new AbortController();
     pendingNotice = request;
@@ -1245,7 +1268,7 @@ ${bootstrapCode}
       if (request.signal.aborted || !noticeDialog.open) return;
       if (detail?.id !== n.id || !detail.parts?.length) throw Error('未能读取对应的通知正文');
       $('noticeTitle').textContent = detail.title || n.title;
-      $('noticeDate').textContent = detail.publishTime || n.publishTime || '';
+      $('noticeDate').textContent = noticeMeta(n, detail.publishTime || n.publishTime);
       renderReaderBody(detail.parts);
       markNoticesRead([n], false);
     } catch (error) {
@@ -1263,11 +1286,15 @@ ${bootstrapCode}
 
   function renderNotices(box, notices, brief) {
     clear(box);
-    if (!notices.length) return empty(box, 'speaker', '暂无校内通知', '', 'green');
+    if (!notices.length) {
+      const missing = state.brief.jwcUnavailable?.includes(noticeSource);
+      return empty(box, 'speaker', missing ? '请稍后刷新数据重试' : '暂无' + (noticeSource || '校园通知'), '', 'green');
+    }
     for (const n of notices) {
       const title = named('span', 'row-title', n.title);
       if (n.isTop) title.prepend(chip('置顶', 'accent'));
-      const canOpen = !state.isStatic && /^[1-9][0-9]{0,19}$/.test(n.id);
+      if (n.source && !noticeSource) title.prepend(chip(n.source.replace(/公告$/, ''), n.source === '学生事务公告' ? 'ok' : 'accent'));
+      const canOpen = !state.isStatic && /^(?:[1-9][0-9]{0,19}|jwc:[1-9][0-9]{3}:[1-9][0-9]{0,11})$/.test(n.id);
       const date = String(n.publishTime || '');
       const dt = brief ? date.match(/^\\d{4}[-/.](\\d{1,2}[-/.]\\d{1,2})/)?.[1] : null;
       box.append(
@@ -1290,9 +1317,34 @@ ${bootstrapCode}
     updateClassDay();
     renderExamsList($('todayExamsList'), b.upcomingExams);
     updateBusPanel();
-    renderNotices($('todayNoticesList'), state.notices.slice(0, 5), true);
-    renderNotices($('inboxNoticesList'), state.notices, false);
+    renderNoticePanels();
+  }
+
+  function renderNoticePanels() {
+    const hasJwc = state.notices.some(n => n.source);
+    const unavailable = state.brief.jwcUnavailable || [];
+    if (!hasJwc) noticeSource = '';
+    for (const bar of document.querySelectorAll('.notice-filters')) {
+      bar.hidden = !hasJwc;
+      for (const button of bar.querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.noticeSource === noticeSource));
+      }
+    }
+    for (const warning of document.querySelectorAll('.notice-warning')) {
+      warning.hidden = !unavailable.length;
+      warning.textContent = unavailable.length ? '教务处' + unavailable.join('、') + '暂时无法加载' : '';
+    }
+    const notices = currentNotices();
+    renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
+    renderNotices($('inboxNoticesList'), notices, false);
     updateNoticeStatus();
+  }
+
+  for (const button of document.querySelectorAll('[data-notice-source]')) {
+    button.addEventListener('click', () => {
+      noticeSource = button.dataset.noticeSource;
+      renderNoticePanels();
+    });
   }
 
   async function openInboxMessage(message, index) {

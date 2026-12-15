@@ -659,6 +659,54 @@ it('marks all loaded notices read in both panels without changing inbox messages
   ]);
 });
 
+it('filters academic notices across both panels and marks only the selected source read', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const brief = ${JSON.stringify(snapshot.brief)};
+    brief.principal = 'demo';
+    brief.notices = [
+      {id:'12', title:'校内公告'},
+      {id:'jwc:1128:12', title:'教学安排', source:'教师事务公告'},
+      {id:'jwc:1126:12', title:'课程安排', source:'学生事务公告', originalUrl:'https://www.jwc.uestc.edu.cn/info/1126/12.htm'},
+      {id:'jwc:1127:13', title:'学生通知', source:'学生事务公告'}
+    ];
+    window.fetch = async url => {
+      const ok = data => ({ok:true, json:async () => ({ok:true, data})});
+      if (url === '/api/dashboard') return ok({brief});
+      if (url !== '/api/notice/detail?id=jwc%3A1126%3A12') throw Error('wrong article');
+      return ok({id:'jwc:1126:12', parts:[{text:'课程正文'}]});
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const find = selector => document.querySelector(selector);
+      const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+      const unread = () => document.querySelectorAll('#inboxNoticesList .notice-dot').length;
+      try {
+        while (find('#btnRefresh').disabled) await tick();
+        find('#view-today [data-notice-source="学生事务公告"]').click();
+        if (unread() !== 2 || !find('#allNotices [data-notice-source="学生事务公告"][aria-pressed="true"]'))
+          throw Error('source selection');
+        find('#todayNoticesList button.notice').click();
+        await tick();
+        if (unread() !== 1 || find('#messageOriginal').hidden || find('#messageOriginal').href !== brief.notices[2].originalUrl ||
+            !find('#noticeDate').textContent.includes('教务处 · 学生事务公告') || find('#noticeBody').textContent !== '课程正文')
+          throw Error('academic notice detail');
+        find('#closeNotice').click();
+        find('#view-today [data-read-notices]').click();
+        if (unread() !== 0) throw Error('source bulk read');
+        find('#allNotices [data-notice-source=""]').click();
+        if (unread() !== 2 || !find('#todayNoticesList .notice:first-child .notice-dot') ||
+            !find('#todayNoticesList .notice:nth-child(2) .notice-dot')) throw Error('unrelated items marked');
+        document.body.textContent = 'academic notices passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'academic notices passed', [
+    '--virtual-time-budget=2000', '--window-size=390,844',
+  ]);
+});
+
 it('opens the selected notice, retries failed loads and ignores late responses', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

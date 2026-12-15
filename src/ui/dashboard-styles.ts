@@ -759,6 +759,13 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
   padding: 5px 10px;
 }
 .notice-head { column-gap: 8px; }
+.notice-filters { container-type: inline-size; margin: 5px 0; }
+.switch.notice-filters button { padding-inline: 3px; flex: 1 0 auto; white-space: nowrap; }
+@container (max-width: 342px) {
+  .switch.notice-filters button { font-size: 13px; }
+  .notice-filters button span { display: none; }
+}
+.notice-warning { color: var(--warn); margin-top: 8px; }
 .notice-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .read-all { color: var(--ok); }
 .link.read-all:disabled { color: var(--muted); cursor: default; text-decoration: none; opacity: 0.78; }
@@ -772,14 +779,14 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
   background: var(--ok);
 }
 button.notice { width: 100%; text-align: left; }
-.notice .row-title { font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
+.notice .row-title { font-size: 15px; font-weight: 550; overflow-wrap: anywhere; text-wrap: pretty; }
 .notice .meta { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .notice .i-right { width: 15px; height: 15px; }
 button.notice:is(:hover, :focus-visible) .row-title,
 button.notice:is(:hover, :focus-visible) .i-right { color: var(--accent-text); }
 button.notice:active:not(:disabled) { transform: none; }
 .notice .notice-read { color: var(--muted); font-weight: 450; }
-.notice .tag { margin-right: 7px; }
+.notice .tag { margin-right: 7px; max-width: none; padding: 1px 6px; min-height: 22px; font-size: 12px; }
 .empty {
   justify-content: center;
   flex-direction: column;
