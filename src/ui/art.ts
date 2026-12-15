@@ -1,70 +1,202 @@
 // Only compile-time artwork enters HTML. Runtime campus data uses textContent.
-const paths = {
-  today: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  schedule: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4M8 14h2m4 0h2M8 17h2',
-  power: 'M14 2 4 14h7l-1 8 10-13h-7z',
-  search: 'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
-  inbox: 'M2 5h20v14H2zM2 6l10 8L22 6',
-  bus: 'M5 19V6q0-3 7-3t7 3v13zM5 12h14M8 16h1m6 0h1M7 19v2m10-2v2M3 8v3m18-3v3',
-  notice: 'M3 9v6h5l12 5V4L8 9zM8 9v6l2 6H7l-2-6',
-  exam: 'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4',
-  moon: 'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
-  bell: 'M4 17q2-2 2-8a6 6 0 0 1 12 0q0 6 2 8zM10 20q2 2 4 0',
-  cap: 'M2 9l10-5 10 5-10 5zM6 12v5q6 4 12 0v-5M22 9v7',
-  sync: 'M6 17a5 5 0 0 1 0-10 7 7 0 0 1 13 3 4 4 0 0 1-1 7M12 21V11m-4 4 4-4 4 4',
-  refresh: 'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
-  download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
-};
+const strokes = {
+  home: 'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
+  calendar:
+    'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2z M7.5 3v4m9-4v4M3 10h18M7.5 14h.1m4.4 0h.1m4.4 0h.1m-9.1 3.5h.1m4.4 0h.1',
+  bolt: 'M14 2 4 14h7l-1 8 10-13h-7z',
+  book: 'M12 6Q8 3 2 4.5V19Q8 17.5 12 21Q16 17.5 22 19V4.5Q16 3 12 6zM12 6v15',
+  mail: 'M5 5h14q3 0 3 3v8q0 3-3 3H5q-3 0-3-3V8q0-3 3-3zM3 7l8 6q1 1 2 0l8-6',
+  moon: 'M20.8 14.5A9.5 9.5 0 0 1 9.5 3.2a9.3 9.3 0 1 0 11.3 11.3Z',
+  sun: 'M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
+  bell: 'M18.5 10c0-9-13-9-13 0 0 4.5-2.5 5.2-2.5 7q0 1 1 1h16q1 0 1-1c0-1.8-2.5-2.5-2.5-7M10 21q2 1.6 4 0M12 3V2',
+  cap: 'M1.5 9 12 4l10.5 5L12 14zM5 11v5q7 6 14 0v-5m3-2v6',
+  refresh: 'M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5m-5 4a8 8 0 0 0 14 4l2-2m0 5v-5h-5',
+  cloud: 'M6 18a5 5 0 0 1-.8-9.9A7 7 0 0 1 19 9.5a4.5 4.5 0 0 1-1 8.6M12 21V11m-4 4 4-4 4 4',
+  exam: 'M6 3h8l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 2-2zM14 3v6h5M8 12h5m-5 4h3',
+  download: 'M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+  right: 'm9 6 6 6-6 6',
+  left: 'm15 6-6 6 6 6',
+  arrow: 'M3 12h17m-6-6 6 6-6 6',
+  bus: 'M5 19V6q0-3 7-3t7 3v13ZM5 7h14M5 14h14M8 16.5h.3m7.4 0h.3M7 19v2m10-2v2M2 9v3m20-3v3',
+  speaker: 'm3 10 6-1 11-5v16L9 15l-6-1zM9 9v6M5 15l2 6h3l-1-6',
+  card: 'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2zM2 10h20M6 15h3',
+  history: 'M4 11a8.5 8.5 0 1 1 2 7M3 5v6h5m4-4v5l3 2',
+  search: 'M17 10.5a6.8 6.8 0 1 1-13.6 0 6.8 6.8 0 0 1 13.6 0M16 16l5 5',
+  pin: 'M19 10c0 5-7 11-7 11s-7-6-7-11a7 7 0 0 1 14 0M14 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
 
-export function icon(name: keyof typeof paths) {
-  return `<svg aria-hidden="true" class="icon ${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+  person: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+  alert: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6m0 3.5v.1',
+};
+export function icon(key: keyof typeof strokes): string {
+  return (
+    '<svg aria-hidden="true" class="ic i-' +
+    key +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+    strokes[key] +
+    '"/></svg>'
+  );
 }
 
-export const campus = `<svg class="campus" aria-hidden="true" viewBox="0 0 720 200" preserveAspectRatio="xMaxYMax slice">
-<defs>
-  <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#89c8df"/><stop offset="1" stop-color="#ceecfa"/></linearGradient>
-  <pattern id="windows" width="14" height="15" patternUnits="userSpaceOnUse"><rect width="9" height="11" fill="#899cc6"/><path d="M0 1h9" stroke="#697ead"/></pattern>
-  <g id="tree"><path fill="currentColor" d="M0 0C-35 0-13-57 0-59S34 0 0 0"/><path d="M0 9v-46m0 19-9-10M0-11l10-11" stroke="#436886" fill="none" stroke-width="2"/></g>
-  <g id="wing"><path d="M0 0h155v80H0z" fill="#fff4df"/><path d="M5 6h148v66H5z" fill="url(#windows)"/><path d="M0 0h155" stroke="white" stroke-width="7"/></g>
-  <g id="hall">
-    <use href="#wing" transform="translate(260 87) skewY(-8)"/>
-    <use href="#wing" transform="translate(698 87) scale(-1 1) skewY(-8)"/>
-    <path fill="#fffaec" d="M370 48h220v107H370z"/>
-    <path fill="url(#windows)" d="M380 60h200v88H380z"/>
-    <path d="M358 45h244l-14 10H372z" fill="#9698c1"/>
-    <path d="M352 44h256" stroke="#fff" stroke-width="5"/>
-    <path fill="#fffaf1" d="M421 36h118v119H421z"/>
-    <text x="480" y="49" font-size="10" font-weight="bold" text-anchor="middle" letter-spacing="3" fill="#53648a">电子科技大学</text>
-    <path fill="#8199cf" d="M429 56h102v45H429z"/>
-    <path fill="#455986" d="M424 111h112v36H424z"/>
-    ${Array.from({length: 8}, (_,i) => `<path d="M${431+i*14} 56v45" stroke="#c4ddff"/><path d="M${431+i*14} 111v36" stroke="#fff6e9" stroke-width="6"/>`).join('')}
-    <path d="M414 105h132l-9 7H422zM416 147h128l8 8H408z" fill="#a4abc9"/>
-  </g>
-</defs>
-<circle cx="621" cy="53" r="36" fill="#fff3be"/><circle cx="621" cy="53" r="30" fill="#ffda78"/>
-<path fill="#fff" opacity=".8" d="M590 64q8-10 19-8 13-25 33-6 20-2 23 14zM238 42q12-13 26-8 14-24 34-3 19-3 27 11zM398 21q19-17 35-4l16 4z"/>
-<path d="M40 157Q173 69 250 97T470 118L720 58V180H40" fill="#b3dcdc"/>
-<path d="M480 36V10" stroke="#7384ac" stroke-width="2"/><path d="M481 10q12-4 22 2v11q-10-6-22-2" fill="#f47972"/>
-<use href="#hall"/>
-<path fill="url(#lake)" d="M0 155h720v45H0z"/>
-<use href="#hall" transform="translate(0 235) scale(1 -.51)" opacity=".28"/>
-<path d="M0 156h720M277 171h107m39 10h83m-205 8h104m115-24h80" stroke="#fff" stroke-width="2" opacity=".7"/>
-<path d="M0 151Q224 132 397 155L0 200M720 142l-153 14 153 43" fill="#80c9ab"/>
-${[94,137,171,199,223,249,278,317,347,369,392,570,595,619,648,680,717].map((x,i) =>
-  `<use href="#tree" color="${['#71b8a4','#a0d8a5','#ffdc83','#65b4b6'][i%4]}" transform="translate(${x} ${148+i%3*4}) scale(${.42+(i*7%5)*.105+(x>640?.55:0)})"/>`).join('')}
-<path d="M0 175q140-35 282 25H0M580 200q80-40 140-36v36" fill="#629fb0"/>
-<path d="M80 111c35-31 115 30 132-27 10-41-59 31 17 6q35-9 64-36" fill="none" stroke="#8487bb" stroke-width="1.6" stroke-dasharray="5 5"/>
-<path fill="white" d="M265 44l54-18-36 37 1-14z"/><path fill="#858bd2" d="M284 49l35-23-29 26-7 11z"/>
-<path d="M354 30q5 0 7 5 2-5 7-6m-3 14 5 3 5-4m201-16 5 3 6-5" fill="none" stroke="#7586ac" stroke-width="2"/>
+// A small campus landscape, assembled once from local SVG shapes. No external images or fonts.
+const series = (n: number, fn: (index: number) => string) =>
+  Array.from({ length: n }, (_, i) => fn(i)).join('');
+const use = (id: string, x: number, y: number, s: number | string = 1) =>
+  '<use href="#' + id + '" transform="translate(' + x + ' ' + y + ') scale(' + s + ')"/>';
+function tree(id: string, hi: string, mid: string, lo: string) {
+  return `<g id="${id}">
+ <path fill="${mid}" d="M-5 -71Q5 -80 12 -62Q17 -61 16 -54Q23 -51 21 -44Q29 -30 15 -25Q9 -17 -4 -21Q-22 -19 -21 -32Q-27 -37 -20 -46Q-21 -59 -13 -60Q-13 -69 -5 -71"/>
+ <path fill="${hi}" d="M-5 -71Q4 -79 11 -64L2 -62L6 -60L-1 -53L-6 -52L-4 -48L-12 -46L-12 -40L-21 -33Q-26 -39 -20 -46Q-21 -59 -13 -60Q-13 -69 -5 -71"/>
+ <path fill="${lo}" d="M18 -52Q22 -51 21 -44Q29 -30 15 -25Q9 -17 -4 -21Q-17 -20 -20 -29Q-12 -25 -10 -30Q-1 -27 3 -36Q12 -34 12 -43Z"/>
+ <path fill="none" stroke="#52558f" opacity=".76" stroke-width="1.6" stroke-linecap="round" d="M0 0Q2 -28 -2 -52 M0 -23L-12 -36M0 -30L12 -44M-1 -41L-8 -49"/>
+ <path d="M-3 0L0 -24L3 0" fill="#69658c"/></g>`;
+}
+const grove = (start: number, span: number, n: number, min: number, max: number) =>
+  series(n, (i) =>
+    use(
+      ['lime', 'mint', 'gold', 'mint', 'spruce', 'lime', 'gold'][i % 7]!,
+      Math.round(start + (span * i) / (n - 1)),
+      184 + ((i * 5) % 7),
+      (min + ((max - min) * ((i * 47 + 23) % 83)) / 83).toFixed(2)
+    )
+  );
+const wing = `<g id="wing">
+ <path d="M0 87L143 105V177H0" fill="#889ad9"/>
+ <path d="M0 81L156 102V110L0 97Z" fill="#f7f3e7"/>
+ <path d="M0 83L155 104V106L0 86" fill="#bbc5ee"/>
+ ${series(5, (i) => '<path fill="#dbdff8" d="M0 ' + (100 + 14 * i) + 'L147 ' + (113 + 11 * i) + 'v4L0 ' + (105 + 14 * i) + 'Z"/>')}
+ ${series(12, (i) => '<path fill="#eef0ff" d="M' + (i * 12 + 3) + ' ' + (93 + i * 1.3) + 'v' + (82 - i * 1.3) + 'h4V' + (93 + i * 1.3) + 'Z"/>')}
+ <path d="M6 93L27 99V174H6" fill="#959ed1" opacity=".7"/>
+ <path d="M74 102L92 104V175H74" fill="#fff0d1"/><path d="M74 102L80 103V175H74" fill="#b6aad3"/>
+ </g>`;
+export const campus = `<svg aria-hidden="true" class="campus" viewBox="0 0 850 240" preserveAspectRatio="xMaxYMax meet" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+ <linearGradient id="glass" x2=".3" y2="1"><stop stop-color="#697dcc"/><stop offset=".55" stop-color="#9eb8ec"/><stop offset="1" stop-color="#6b7fc4"/></linearGradient>
+ <linearGradient id="water" x2="0" y2="1"><stop stop-color="#bbdfed"/><stop offset="1" stop-color="#8ccbf0"/></linearGradient>
+ <linearGradient id="soft"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="white"/></linearGradient>
+ <mask id="fade"><rect width="850" height="240" fill="url(#soft)"/></mask>
+ <g id="cloud" fill="#fff" opacity=".77"><path d="M0 25Q3 16 20 17Q35 -13 60 7Q77 0 82 17Q96 13 106 25Z"/><rect x="72" y="30" width="56" height="3" rx="1.5"/></g>
+ <g id="bird"><path d="M0 0Q6 -3 11 3Q14 -4 23 -5Q16 -1 12 6Z" fill="#6c7fbe"/></g>
+ ${tree('mint', '#b1ecdc', '#73ceb9', '#52aca4')}${tree('spruce', '#a2dac6', '#60b5ae', '#458e9e')}
+ ${tree('gold', '#fff1a0', '#ffda6f', '#edab54')}${tree('lime', '#e6f29d', '#acd993', '#7bb99e')}
+ ${wing}
+ <g id="hall">
+  <use href="#wing" transform="translate(-94 0) scale(-1 1)"/><use href="#wing" x="94"/>
+  <path fill="#7d88ca" d="M-116 62H116V178H-116Z"/>
+  <path fill="url(#glass)" d="M-99 66H99V175H-99Z"/>
+  ${series(6, (i) => '<path d="M-104 ' + (75 + i * 15) + 'h208" stroke="#b9d0f2" stroke-width="2.2"/>')}
+  ${series(19, (i) => '<path d="M' + (i * 10 - 90) + ' 64v110" stroke="#d5e1fe" stroke-width="1.6"/>')}
+  <path fill="#fff" opacity=".20" d="M-81 70h48l-64 85v-63ZM-20 70h17l-78 104h-17ZM49 70h42L14 174h-44Z"/>
+  <path fill="#616eae" opacity=".8" d="M-128 62H126L109 78H-108Z"/>
+  ${series(2, (i) => '<g transform="scale(' + (i ? 1 : -1) + ' 1)"><path d="M55 71H119V176H55Z" fill="#fdf8ed"/><path d="M119 71L132 82V174H119Z" fill="#b0aedb"/><path d="M65 82H111V172H65Z" fill="#798ac5"/>' + series(5, (j) => '<rect x="61" y="' + (94 + j * 16) + '" width="54" height="6" fill="#e7e3ed"/>') + series(4, (j) => '<rect x="' + (65 + j * 13) + '" y="81" width="5" height="94" fill="#fff8e9"/>') + '<path fill="#bebedc" d="M55 76H62V171H55Z"/><path fill="#fff0ce" d="M47 68H55V175H47Z"/></g>')}
+  <path d="M-147 57H147L125 73H-125Z" fill="#9c9cc8"/><path d="M-147 53H147V60H-147Z" fill="#fffdf8"/>
+  <path d="M-116 49H116V53H-116Z" fill="#e5def2"/>
+  <path d="M-67 44H67V69H-67Z" fill="#fff9ef"/><path d="M-75 43H75V47H-75Z" fill="#fff"/>
+  <path d="M0 43V14" stroke="#8598c0" stroke-width="1.8"/><path d="M1 15q8-3 14 0t12 0v13q-6 3-12 0T1 28Z" fill="#f57872"/>
+  <text text-anchor="middle" x="2" y="62" fill="#616497" font-size="12" font-family="KaiTi,serif" font-weight="bold" letter-spacing="4">电子科技大学</text>
+  <path fill="#6578b6" d="M-53 133H53V177H-53Z"/>
+  <path d="M-64 126H64L54 143H-54Z" fill="#585e9e"/><rect x="-64" y="126" width="128" height="8" fill="#fff4d9"/>
+  ${series(6, (i) => '<rect x="' + (i * 19 - 51) + '" y="135" width="7" height="40" fill="#fff9ee"/>')}
+  <path d="M-63 171H63L95 190H-95Z" fill="#f9eee2"/>
+  ${series(5, (i) => '<path d="M-' + (63 + i * 6) + ' ' + (174 + i * 3.5) + 'h' + (126 + i * 12) + '" stroke="#c0bcda" stroke-width="1.4"/>')}
+ </g></defs>
+ <g mask="url(#fade)">
+  <circle cx="719" cy="66" r="50" fill="#fff9d6" opacity=".6"/><circle cx="719" cy="66" r="40" fill="#ffdf83"/>
+  <g class="clouds">${use('cloud', 273, 37, 0.69)}${use('cloud', 692, 51, 1)}${use('cloud', 429, 12, 0.51)}${use('cloud', 128, 95, 0.46)}</g>
+  <path d="M0 176Q105 155 160 123T278 110T397 116T527 110L724 100Q821 62 850 82V198H0" fill="#c9d9fa"/>
+  <path d="M0 143Q68 101 155 134T284 145Q338 112 380 130T559 134Q705 93 734 108T850 90V196H0" fill="#b6d4ee"/>
+  ${series(32, (i) => '<rect x="' + (i * 24 + 92) + '" y="' + (120 + Math.round(14 * Math.cos(i * 4))) + '" width="' + (14 + ((i * 37) % 27)) + '" height="70" fill="#a1c2e4" opacity=".6"/>')}
+  ${grove(60, 800, 39, 0.38, 0.8)}
+  <path d="M40 176H850V211H40Z" fill="#83c9c4"/>
+  <use href="#hall" x="550"/>
+  <path fill="url(#water)" d="M0 195L328 182H850V240H0Z"/>
+  <use href="#hall" transform="translate(550 259) scale(1 -.39)" opacity=".29"/>
+  <path d="M70 196L281 177H458L506 191H302Z" fill="#a0d6a9"/><path d="M587 191L633 178H850V198Z" fill="#86cda9"/>
+  ${grove(145, 209, 13, 0.48, 1.1)}${grove(358, 89, 7, 0.46, 0.77)}${grove(653, 128, 9, 0.47, 0.85)}
+  <path d="M170 191L497 188M628 188L850 193" stroke="#fff9df" stroke-width="4"/>
+  ${series(32, (i) => '<rect x="' + (230 + ((i * 139) % 600)) + '" y="' + (193 + ((i * 17) % 44)) + '" width="' + (12 + ((i * 67) % 65)) + '" height="' + (1 + (i % 2)) + '" rx="1" fill="#fff" opacity="' + (0.34 + (i % 4) * 0.13) + '"/>')}
+  <path d="M0 217Q174 185 295 201T413 231L449 240H0" fill="#93d2bc"/>
+  <path d="M0 216Q226 233 287 221T402 240H0" fill="#6dbaba"/>
+  ${use('gold', 264, 214, 1.23)}${use('mint', 220, 221, 1.04)}${use('spruce', 309, 221, 0.78)}
+  <path d="M850 188Q757 195 692 225L664 240H850" fill="#8bcdaf"/>
+  ${use('gold', 764, 209, 1.41)}${use('spruce', 830, 207, 1.76)}${use('lime', 809, 218, 1.04)}${use('mint', 724, 224, 0.8)}
+  <path d="M688 240Q711 218 749 220Q776 188 799 210Q817 177 850 198V240" fill="#5eaeb3"/>
+  <path d="M786 240Q788 224 809 226Q822 193 850 209V240" fill="#548eac"/>
+  ${use('bird', 363, 39, 0.75)}${use('bird', 390, 52, 0.54)}${use('bird', 643, 32, 0.66)}
+ </g>
+ <path d="M8 125C44 104 93 153 143 116C201 76 142 60 143 97S233 103 261 72" fill="none" stroke="#8b8ae1" stroke-width="1.8" stroke-dasharray="5 6" stroke-linecap="round"/>
+ <g class="plane"><path d="M242 52L313 31L276 85L270 65Z" fill="#fff"/><path d="M270 65L313 31L262 61L259 78Z" fill="#9599e9"/><path d="M259 78L270 65L273 72Z" fill="#777fcf"/></g>
 </svg>`;
 
-export const badges = [
-  '<path d="M38 6h23L43 32h22L24 75l10-32H14z"/>',
-  '<rect x="10" y="19" width="60" height="43" rx="8"/><path d="M18 43h12v-9H18z" fill="#ffe899"/><path d="M19 54h22m9-24q6 6 0 12m5-16q10 10 0 20" fill="none" stroke="white" stroke-width="3"/>',
-  '<rect x="13" y="16" width="54" height="50" rx="8"/><path fill="#fffdf3" d="M15 33h50v26q0 5-6 5H21q-6 0-6-5z"/><path d="M30 47l7 6 13-12M26 11v11m28-11v11" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>',
-  '<path d="M9 32 40 8l31 24v33H9z"/><rect x="17" y="21" width="46" height="35" fill="white" rx="4"/><path d="M25 30h30m-30 7h19" stroke="#a8dfcd" stroke-width="3"/><path d="M9 32l31 19 31-19v33H9z"/><path d="M9 65l31-20 31 20" fill="#fff" opacity=".28"/>',
-].map((shape,i) => `<svg aria-hidden="true" viewBox="0 0 80 80">
-  <linearGradient id="badge${i}" x2=".4" y2="1"><stop stop-color="white" stop-opacity=".55"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
-  <path fill="currentColor" d="M7 9l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM69 5l2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/>
-  <g transform="rotate(${[9,-16,12,-12][i]} 40 40)"><g fill="currentColor">${shape}</g><g fill="url(#badge${i})">${shape}</g></g>
-</svg>`);
+const art = {
+  power: [
+    '#cabfff',
+    '#8b74f7',
+    '#6e57d3',
+    `
+  <g transform="rotate(8 54 50)" stroke-linejoin="round">
+  <path d="M53 16L23 57L26 62H47L39 88L45 92L83 45L78 39H59L73 12L68 8Z" fill="#7d67da" stroke="#7d67da" stroke-width="4"/>
+  <path d="M45 10L23 57H48L39 87L78 40H55L68 8Z" fill="url(#fpower)" stroke="url(#fpower)" stroke-width="4"/>
+  <path d="M25 54L46 12L65 10M57 41L76 41" stroke="white" stroke-opacity=".7" stroke-width="2.3" fill="none"/>
+  </g>`,
+  ],
+  card: [
+    '#a9e1ff',
+    '#5b9bef',
+    '#477cca',
+    `
+  <g transform="rotate(-15 55 52) skewX(-2)">
+  <rect x="16" y="28" height="52" width="78" rx="10" fill="#5782cd"/>
+  <rect x="14" y="24" height="52" width="78" rx="10" fill="url(#fcard)" stroke="#d4ecff" stroke-width="1.5"/>
+  <path d="M25 76Q74 27 91 44V65Q91 76 81 76Z" fill="white" opacity=".19"/>
+  <rect x="24" y="36" width="15" height="12" rx="3" fill="#ffebaa"/>
+  <path d="M26 62h19m5 0h6" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <path d="M71 37q4 4 0 8M75 34q7 7 0 14M79 32q9 9 0 18" stroke="#fff" fill="none" stroke-width="2.3" stroke-linecap="round"/>
+  </g>`,
+  ],
+  exam: [
+    '#ffdd82',
+    '#ffae46',
+    '#e39531',
+    `
+  <g transform="rotate(11 52 50)">
+  <rect x="21" y="24" width="66" height="61" rx="12" fill="#ec9b43"/>
+  <rect x="17" y="19" width="66" height="62" rx="11" fill="url(#fexam)"/>
+  <path d="M17 40H83V70Q83 81 72 81H28Q17 81 17 70Z" fill="#fffefa"/>
+  <path d="M33 15v11M67 15v11" stroke="#bf7f35" stroke-width="7" stroke-linecap="round"/>
+  <path d="M33 14v10M67 14v10" stroke="#fff7d8" stroke-width="6" stroke-linecap="round"/>
+  <path d="M36 59L46 68L64 51" stroke="#ffb23d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>`,
+  ],
+  mail: [
+    '#8ae7c8',
+    '#40bc9e',
+    '#34a491',
+    `
+  <g transform="rotate(-10 52 50)">
+  <path d="M15 40L44 16Q53 10 62 16L91 40V72Q91 82 80 82H25Q15 82 15 72Z" fill="#38ac96"/>
+  <rect x="24" y="21" width="56" height="51" rx="6" fill="#fff"/>
+  <path d="M34 32h34M34 42h19" stroke="#acded9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M12 37L52 60L88 37V70Q88 79 79 79H21Q12 79 12 70Z" fill="url(#fmail)"/>
+  <path d="M15 76L46 55Q50 52 55 55L85 76Q84 79 78 79H23Q18 79 15 76" fill="#9eead0" opacity=".87"/>
+  </g>`,
+  ],
+};
+const tiles = Object.fromEntries(
+  Object.entries(art).map(([key, [a, b, c, p]]) => [
+    key,
+    `
+ <svg viewBox="0 0 104 104" class="tile-art" aria-hidden="true">
+  <defs><linearGradient id="f${key}" x1=".1" y1=".05" x2=".7" y2=".9"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
+  <ellipse cx="53" cy="91" rx="31" ry="4" fill="${c}" opacity=".12"/>
+  <path d="M12 19l2 6 6 2-6 2-2 6-2-6-6-2 6-2ZM88 9l1.5 4.5L94 15l-4.5 1.5L88 21l-1.5-4.5L82 15l4.5-1.5Z" fill="${b}" opacity=".8"/>
+  <circle cx="94" cy="73" r="3" fill="${a}"/>${p}</svg>`,
+  ])
+);
+
+// Keep templates local to the document so the exported page works without a server.
+export const dashboardTemplates = [
+  ...Object.entries(tiles).map(([key, svg]) => '<template id="art-' + key + '">' + svg + '</template>'),
+  ...(Object.keys(strokes) as Array<keyof typeof strokes>).map(
+    (key) => '<template id="icon-' + key + '">' + icon(key) + '</template>'
+  ),
+].join('\n');

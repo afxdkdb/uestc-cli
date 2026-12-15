@@ -2,6 +2,14 @@
 
 All notable changes to `uestc-cli` are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- 调整本地控制台五个视图的布局和配色，新增小屏底部导航、未读消息筛选及深浅色偏好记忆。
+
+### Fixed
+- 修复连堂课程色块只占单元格顶部的问题。课程按钮覆盖实际起止节次，重叠课程保留各自的时间范围。
+
 ## [0.1.0] - 2026-12-14
 
 ### Added

@@ -1,7 +1,8 @@
-import { badges, campus, icon } from './art.js';
 import type { AcademicCacheStore, PowerSnapshot } from '../core/config.js';
 import type { PowerTrendReport } from '../modules/power.js';
 import type { TodayBriefReport } from '../modules/today.js';
+import { campus, dashboardTemplates, icon } from './art.js';
+import { dashboardStyles } from './dashboard-styles.js';
 
 export interface StaticDashboardSnapshot {
   mode: 'static';
@@ -38,626 +39,342 @@ export function renderDashboardHtml(options: {
     : '';
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${staticCspMeta}
+<meta name="description" content="电子科技大学校园控制台，查看课表、考试、电费、一卡通、校车和消息。">
+<meta name="theme-color" content="#f6f7fc">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='18' height='18' rx='6' fill='%238e7af4'/%3E%3Crect x='22' width='18' height='18' rx='6' fill='%2376bbfa'/%3E%3Crect y='22' width='18' height='18' rx='6' fill='%235cd3b1'/%3E%3Crect x='22' y='22' width='18' height='18' rx='6' fill='%23ffcb69'/%3E%3C/svg%3E">
+<script nonce="${nonce}">
+  try {
+    if (localStorage.getItem('uestc-ui-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+  } catch {
+    // Storage can be disabled on file: URLs.
+  }
+</script>
 <title>成电校园 · UESTC Campus</title>
-<link rel="icon" href="data:,">
-<style nonce="${nonce}">
-:root {
-  --bg: #f6f6fc;
-  --surface: #ffffff;
-  --surface-alt: #f3f3fa;
-  --border: #e8e8f2;
-  --text: #222541;
-  --muted: #62647c;
-  --accent: #6652be;
-  --accent-soft: #efeaff;
-  --accent-text: #5942a6;
-  --ok: #0f766e;
-  --ok-soft: #e6f6f4;
-  --warn: #b45309;
-  --warn-soft: #fef3c7;
-  --danger: #b91c1c;
-  --danger-soft: #fee2e2;
-  --radius: 18px;
-  --radius-sm: 10px;
-}
-[data-theme="dark"] {
-  --bg: #0f1217;
-  --surface: #171b22;
-  --surface-alt: #1f2530;
-  --border: #2a3240;
-  --text: #f1f5f9;
-  --muted: #9aa4b2;
-  --accent: #bbaaff;
-  --accent-soft: #322c50;
-  --accent-text: #c5baff;
-  --ok: #2dd4bf;
-  --ok-soft: #122b2b;
-  --warn: #fbbf24;
-  --warn-soft: #2e2412;
-  --danger: #f87171;
-  --danger-soft: #31171a;
-}
-* { box-sizing: border-box; }
-html, body {
-  margin: 0;
-  padding: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  font-size: 13px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-}
-.num { font-variant-numeric: tabular-nums; }
-[hidden] { display: none !important; }
-button, input { font: inherit; }
-button { color: inherit; cursor: pointer; }
-.app { max-width: 1180px; margin: auto; padding: 22px 24px 48px; overflow-wrap: anywhere; }
-.icon { width: 17px; height: 17px; flex: none; }
-.topbar, .brand, .tools, .nav, .nav button, .date, h2, .foot, .days {
-  display: flex; align-items: center; gap: 8px;
-}
-.topbar {
-  background: var(--surface); border-bottom: 1px solid var(--border);
-  padding: 0 max(24px, (100% - 1132px)/2); justify-content: space-between;
-}
-.brand h1 { margin: 0; font-size: 18px; line-height: 1.15; }
-.brand small { display: block; font-size: 9px; letter-spacing: 1.45px; margin-top: 3px; }
-.mark { display: grid; grid-template-columns: 15px 15px; gap: 2px; }
-.mark i { height: 15px; border-radius: 4px 5px 12px 5px; background: #9681ee; }
-.mark i:nth-child(2) { background: #78c3fa; transform: rotate(90deg); }
-.mark i:nth-child(3) { background: #70d3af; transform: rotate(-90deg); }
-.mark i:last-child { background: #fac966; transform: rotate(180deg); }
-.tools .btn { border: 0; padding: 10px; }
-.tools .cap { width: 36px; height: 36px; padding: 7px; color: var(--accent); background: var(--accent-soft); border-radius: 50%; }
-.tools [aria-pressed=true] { color: var(--accent); }
-.hero {
-  position: relative; isolation: isolate; border-radius: 21px; overflow: hidden;
-  background: linear-gradient(110deg,#eee8ff,#dceaff 55%,#c9eef9); margin-bottom: 18px;
-}
-.campus {
-  position: absolute; right: 0; bottom: 0; width: 66%; height: auto; max-height: 100%; z-index: -1;
-  mask-image: linear-gradient(90deg,transparent,#000 30%);
-}
-.intro { padding: 35px 38px; }
-.intro strong { font-size: clamp(24px,3vw,34px); letter-spacing: -.04em; }
-.date { margin: 6px 0 19px; color: #4b506b; }
-.hero .btn { padding: 9px 15px; box-shadow: 0 4px 12px #42337b0d; }
-[data-theme=dark] .hero { background: linear-gradient(110deg,#282341,#203e5e); }
-[data-theme=dark] .date { color: #d1cfea; }
-[data-theme=dark] .campus { filter: brightness(.62) saturate(.8); }
-.alerts:empty { display: none; }
-.meta { font-size: 12px; color: var(--muted); }
-.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.nav { overflow-x: auto; }
-.nav button {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 21px 11px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  white-space: nowrap;
-}
-.nav button:hover { color: var(--text); }
-.nav button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-.btn {
-  appearance: none;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.btn:hover { background: var(--surface-alt); }
-.btn:disabled, .btn.disabled { opacity: 0.55; cursor: not-allowed; }
-.btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
-[data-theme="dark"] .btn-primary {
-  background: #6953bc;
-  border-color: #6953bc;
-  color: #ffffff;
-}
-.btn-primary:hover { filter: brightness(0.94); background: var(--accent); }
-[data-theme="dark"] .btn-primary:hover { background: #5741aa; }
-.btn:focus-visible, .nav button:focus-visible, .tt-block:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.mt-8 { margin-top: 8px; }
-.mt-10 { margin-top: 10px; }
-.mt-16 { margin-top: 16px; }
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 20px;
-}
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 20px;
-  box-shadow: 0 5px 20px #34305e05;
-  min-width: 0;
-}
-.kpis .card {
-  position: relative; text-align: left; overflow: hidden; display: flex; flex-direction: column;
-  background: linear-gradient(120deg, color-mix(in srgb,var(--tone) 9%,var(--surface)),color-mix(in srgb,var(--tone) 18%,var(--surface)));
-}
-.kpis .card:nth-child(1) { --tone: #9373ed; }
-.kpis .card:nth-child(2) { --tone: #5caefb; }
-.kpis .card:nth-child(3) { --tone: #ffbf35; }
-.kpis .card:nth-child(4) { --tone: #44cd9f; }
-.kpis svg { position: absolute; right: 6%; top: 14%; width: 31%; max-width: 84px; color: var(--tone); filter: drop-shadow(1px 6px 3px #273a681f); }
-.kpi-label { font-weight: 550; }
-.kpi-val { font-size: 27px; font-weight: 700; margin: 5px 0; max-width: 74%; }
-.kpi-val small { font-size: 13px; margin-left: 5px; }
-.kpi-sub { font-size: 12px; margin-top: auto; max-width: 100%; overflow-wrap: anywhere; }
-.grid-2 { display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.grid-2 > * { min-width: 0; }
-.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.section-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.list { display: flex; flex-direction: column; }
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
-.row:first-child { border-top: 0; padding-top: 0; }
-.row:last-child { padding-bottom: 0; }
-.row-title { font-size: 13px; font-weight: 600; color: var(--text); }
-.row-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.tag {
-  display: inline-block;
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--surface-alt);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.tag-ok { background: var(--ok-soft); color: var(--ok); }
-.tag-warn { background: var(--warn-soft); color: var(--warn); }
-.tag-danger { background: var(--danger-soft); color: var(--danger); }
-.tag-accent { background: var(--accent-soft); color: var(--accent-text); }
-.alerts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-.alert {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  font-size: 13px;
-}
-.alert strong { flex-shrink: 0; }
-.alert-warn { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
-.alert-danger { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
-.alert-info { border-color: var(--border); background: var(--surface-alt); color: var(--text); }
-.empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
-.view { display: none; }
-.view.active { display: block; }
-/* 7x12 Timetable */
-.tt-wrap { overflow-x: auto; }
-.tt-table {
-  width: 100%;
-  min-width: 720px;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-.tt-table th, .tt-table td {
-  border: 1px solid var(--border);
-  vertical-align: top;
-  padding: 4px;
-  font-size: 12px;
-}
-.tt-table th {
-  background: var(--surface-alt);
-  font-weight: 600;
-  text-align: center;
-  padding: 8px 4px;
-}
-.tt-table th.today-col { background: var(--accent-soft); color: var(--accent-text); }
-.tt-period {
-  width: 68px;
-  text-align: center;
-  background: var(--surface-alt);
-  color: var(--muted);
-  vertical-align: middle !important;
-}
-.tt-cell { height: 48px; }
-.tt-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  height: 100%;
-}
-.tt-block {
-  appearance: none;
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  border-radius: 5px;
-  padding: 6px;
-  flex: 1 0 auto;
-  min-height: 40px;
-  cursor: pointer;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  border: 1px solid transparent;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow: hidden;
-}
-.tt-block:hover { border-color: var(--accent); }
-.tt-block.c1 { background: #e8f0fe; color: #163a70; }
-.tt-block.c2 { background: #e6f4ea; color: #135334; }
-.tt-block.c3 { background: #fef3e2; color: #7c4a03; }
-.tt-block.c4 { background: #f3e8fd; color: #54227a; }
-.tt-block.c5 { background: #e4f5f5; color: #0f4c5c; }
-.tt-block.c6 { background: #fde8ec; color: #7f1d38; }
-[data-theme="dark"] .tt-block.c1 { background: #1c2c4a; color: #a9c7ff; }
-[data-theme="dark"] .tt-block.c2 { background: #163126; color: #8be0b0; }
-[data-theme="dark"] .tt-block.c3 { background: #362814; color: #f6c478; }
-[data-theme="dark"] .tt-block.c4 { background: #2c1e3d; color: #d3b2f9; }
-[data-theme="dark"] .tt-block.c5 { background: #142f36; color: #84dce4; }
-[data-theme="dark"] .tt-block.c6 { background: #381a24; color: #f7a7bc; }
-.tt-name {
-  font-weight: 600;
-  line-height: 1.25;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.tt-meta {
-  font-size: 12px;
-  opacity: 0.85;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tt-conflict-badge {
-  align-self: flex-start;
-  font-size: 12px;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-weight: 600;
-}
-.search-bar { display: flex; gap: 8px; margin-bottom: 12px; }
-.input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: var(--radius-sm);
-  padding: 7px 10px;
-  font-size: 13px;
-}
-.input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.svg-wrap { width: 100%; overflow-x: auto; }
-.svg-wrap svg { width: 100%; min-width: 0; height: auto; display: block; }
-.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.data-table th, .data-table td {
-  border-bottom: 1px solid var(--border);
-  padding: 8px 6px;
-  text-align: left;
-}
-.data-table th { color: var(--muted); font-weight: 500; }
-.toast {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  background: var(--text);
-  color: var(--bg);
-  padding: 9px 14px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  display: none;
-  z-index: 50;
-  max-width: min(360px,90vw); overflow-wrap: anywhere;
-}
-.toast.show { display: block; }
-.drawer {
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  background: var(--surface-alt);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  display: none;
-}
-.drawer.show { display: block; }
-a.link { color: var(--accent); text-decoration: none; }
-a.link:hover { text-decoration: underline; }
-h2 .icon { padding: 6px; width: 31px; height: 31px; background: var(--accent-soft); color: var(--accent-text); border-radius: 10px; }
-h2 .bus, h2 .cap { background: #e2f2ff; color: #285782; }
-h2 .exam { background: #fff4d6; color: #91670b; }
-h2 .notice, h2 .inbox { background: #ddf8ee; color: #13735f; }
-.days { gap: 0; background: var(--surface-alt); border-radius: 10px; padding: 3px; }
-.days .btn { border: 0; background: transparent; }
-.days [aria-pressed=true] { background: var(--surface); color: var(--accent-text); box-shadow: 0 2px 6px #24224512; }
-.foot { justify-content: space-between; border-top: 1px solid var(--border); padding-top: 10px; margin-top: 16px; }
-.jump, #view-today [data-export] { background: none; border: 0; color: var(--accent-text); font-size: 13px; padding: 4px; }
-dialog.card { color: var(--text); width: min(360px,92vw); }
-dialog::backdrop { background: #12112560; }
-dialog [data-format] { display: grid; grid-template-columns: auto 1fr; width: 100%; text-align: left; padding: 12px; margin-top: 8px; font-size: 15px; white-space: normal; }
-dialog small { grid-column: 2; color: var(--muted); }
-#exportStatus:not(:empty) { margin-top: 12px; overflow-wrap: anywhere; }
-.jump:hover { text-decoration: underline; }
-.row > * { min-width: 0; }
-.row .tag { flex: none; white-space: normal; max-width: 38%; }
-.row-title { font-size: 14px; }
-.lessons .row { padding: 15px 0; }
-.period { font-size: 16px; font-weight: bold; flex: none; width: 57px; }
-.period small { font-weight: 400; color: var(--muted); display: block; font-size: 12px; }
-.subject { flex: 1; padding-left: 14px; border-left: 3px solid #a68bee; }
-.row:nth-child(3n+2) .subject { border-color: #83bff2; }
-.row:nth-child(3n) .subject { border-color: #74d4b6; }
-.departure { flex: none; font-weight: 700; font-size: 18px; text-align: right; }
-.departure .tag { margin-left: 6px; vertical-align: middle; font-weight: 500; max-width: none; }
-.tt-wrap { scrollbar-color: var(--accent) var(--surface-alt); }
-.tt-period { position: sticky; left: 0; z-index: 1; }
-.tt-meta { max-width: 100%; }
-@media (prefers-reduced-motion:no-preference) {
-  .view.active { animation: enter .24s ease-out; }
-  @keyframes enter { from { opacity: .25; transform: translateY(5px); } }
-  .btn, .kpis .card { transition: transform .18s, box-shadow .18s; }
-  .kpis .card:hover { transform: translateY(-3px); box-shadow: 0 6px 16px #49398514; }
-  .btn:enabled:active { transform: scale(.96); }
-}
-@media (max-width: 1000px) {
-  .topbar { flex-wrap: wrap; padding-top: 10px; }
-  .nav { order: 3; width: 100%; justify-content: space-between; }
-  .nav button { padding: 12px 6px; }
-  .kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .grid-2 { grid-template-columns: minmax(0,1fr); }
-  .kpis svg { top: 10px; }
-  .campus { height: auto; }
-}
-@media (max-width: 680px) {
-  .app { padding: 12px 10px 36px; }
-  .topbar { padding-inline: 10px; }
-  .nav { gap: 0; }
-  .nav button { flex-direction: column; gap: 4px; font-size: 11px; padding: 8px 1px; }
-  .intro { padding: 18px 16px 96px; }
-  .date { margin: 4px 0 10px; font-size: 12px; }
-  .campus { width: 100%; max-width: 385px; }
-  .hero .btn { padding: 7px 10px; }
-  .hero, .kpis { margin-bottom: 10px; }
-  .card { padding: 14px; }
-  .kpis { gap: 8px; }
-  .kpis .card { padding: 12px; }
-  .kpis svg { width: 27%; top: 7px; right: 3%; }
-  .kpi-val { font-size: 21px; max-width: 100%; margin-top: 11px; }
-  .row { gap: 6px; }
-  .period { width: 45px; font-size: 14px; }
-  .subject { padding-left: 8px; }
-  .departure .tag { display: block; margin: 2px 0; }
-  .alert { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .input { font-size: 16px; }
-  .tt-table { min-width: 660px; }
-}
-</style>
+<style nonce="${nonce}">${dashboardStyles}</style>
 </head>
 <body>
+<a class="skip" href="#main">跳至主要内容</a>
 <header class="topbar">
-  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-    <h1>成电校园<small>UESTC CAMPUS</small></h1>
-  </div>
-  <nav class="nav" id="mainNav" role="tablist" aria-label="功能视图">
-    <button type="button" role="tab" aria-selected="true" class="active" data-view="today">${icon('today')}今日总览</button>
-    <button type="button" role="tab" aria-selected="false" data-view="schedule">${icon('schedule')}课表与考试</button>
-    <button type="button" role="tab" aria-selected="false" data-view="power">${icon('power')}电费与一卡通</button>
-    <button type="button" role="tab" aria-selected="false" data-view="search">${icon('search')}图书与教师</button>
-    <button type="button" role="tab" aria-selected="false" data-view="inbox">${icon('inbox')}消息与校车</button>
-  </nav>
-  <div class="tools">
-    <button class="btn" id="btnTheme" aria-label="深色模式" aria-pressed="false" title="深色模式">${icon('moon')}</button>
-    <button class="btn" data-go="inbox" aria-label="校园消息" title="校园消息">${icon('bell')}</button>
-    ${icon('cap')}
-  </div>
-</header>
-<div class="app">
-  <div class="hero">
-    ${campus}
-    <div class="intro">
-      <strong id="greeting">你好，成电人</strong>
-      <div class="date">${icon('schedule')}<span class="num" id="hdrMeta">正在加载校园数据…</span></div>
-      <div class="top-actions">
-        <button class="btn btn-primary" id="btnSync">${icon('sync')}同步课表</button>
-        <button class="btn" id="btnRefresh">${icon('refresh')}刷新数据</button>
+  <div class="wrap headbar">
+    <button type="button" class="brand" data-go="today" aria-label="成电校园，返回今日总览">
+      <svg viewBox="0 0 44 44" width="40" height="40" aria-hidden="true">
+        <path fill="#8e7af4" d="M2 8Q2 3 7 3H13Q21 3 21 12V21H12Q2 21 2 12Z" />
+        <path fill="#76bbfa" d="M23 20V12Q23 3 32 3H37Q42 3 42 8V12Q42 20 33 20Z" />
+        <path fill="#5cd3b1" d="M2 27Q2 23 7 23H21V41L8 37Q2 35 2 29Z" />
+        <path fill="#ffcb69" d="M23 23H37Q42 23 42 27V29Q42 35 36 37L23 41Z" />
+        <path d="M21 41C23 33 29 25 42 23Q26 20 23 3C22 15 14 21 2 22Q17 24 21 41Z" fill="white" />
+      </svg>
+      <span>
+        成电校园
+        <small>UESTC CAMPUS</small>
+      </span>
+    </button>
+    <nav id="mainNav" class="nav" role="tablist" aria-label="校园服务">
+      <button role="tab" aria-selected="true" class="active" data-view="today">
+        ${icon('home')}
+        <span>今日总览</span>
+        <b>总览</b>
+      </button>
+      <button role="tab" data-view="schedule">
+        ${icon('calendar')}
+        <span>课表与考试</span>
+        <b>课表</b>
+      </button>
+      <button role="tab" data-view="power">
+        ${icon('bolt')}
+        <span>电费与一卡通</span>
+        <b>生活</b>
+      </button>
+      <button role="tab" data-view="search">
+        ${icon('book')}
+        <span>图书与教师</span>
+        <b>检索</b>
+      </button>
+      <button role="tab" data-view="inbox">
+        ${icon('mail')}
+        <span>消息与校车</span>
+        <b>消息</b>
+      </button>
+    </nav>
+    <div class="tools">
+      <button class="icon-btn" id="btnTheme" aria-label="切换深色模式" title="切换深色模式">${icon('moon')}</button>
+      <button
+        class="icon-btn"
+        id="btnAlerts"
+        aria-label="校园提醒"
+        title="校园提醒"
+        aria-expanded="false"
+        aria-controls="alertsPanel"
+      >
+        ${icon('bell')}
+        <span id="alertDot" hidden></span>
+      </button>
+      <div class="divide"></div>
+      <button
+        id="userBtn"
+        class="avatar"
+        title="查看账号与数据状态"
+        aria-label="账号与数据状态"
+        aria-expanded="false"
+        aria-controls="userPanel"
+      >
+        ${icon('cap')}
+      </button>
+      <div hidden id="alertsPanel" class="popover">
+        <strong>校园提醒</strong>
+        <div id="alertsBox"></div>
+      </div>
+      <div hidden id="userPanel" class="popover">
+        <strong>账号与数据</strong>
+        <div id="profile"></div>
       </div>
     </div>
   </div>
-  <template id="badges">${badges.join('')}</template>
-
-  <div class="alerts" id="alertsBox"></div>
-
+</header>
+<main id="main" tabindex="-1" class="wrap" data-page="today">
+  <div class="hero">
+    ${campus}
+    <div class="hero-copy">
+      <h1 id="heroTitle">成电校园</h1>
+      <div id="hdrMeta" class="meta">${icon('calendar')}正在读取校园数据…</div>
+      <div class="actions">
+        <button class="btn btn-primary" id="btnSync" title="通过 WebVPN 同步本学期课表与考表">${icon('cloud')}同步课表</button>
+        <button class="btn glass" id="btnRefresh">${icon('refresh')}刷新数据</button>
+        <span id="status" role="status"></span>
+      </div>
+    </div>
+  </div>
+  <div id="problem" role="alert" hidden></div>
+  <div id="hot"></div>
+  <div id="loading" role="status">
+    <div class="loader"></div>
+    正在读取校园数据…
+  </div>
   <section class="view active" id="view-today">
     <div class="kpis" id="kpiStrip"></div>
     <div class="grid-2">
       <div class="stack">
-        <div class="card">
+        <article class="card">
           <div class="section-head">
-            <h2>${icon('schedule')}课程安排</h2>
-            <div class="days">
-              <button class="btn" aria-pressed="true" data-day="today">今天</button>
-              <button class="btn" aria-pressed="false" data-day="tomorrow">明天</button>
+            <h2>
+              <i class="tint purple">${icon('calendar')}</i>
+              课程安排
+            </h2>
+            <div class="switch" id="dayChoice">
+              <button aria-pressed="true" data-day="today">今天</button>
+              <button aria-pressed="false" data-day="tomorrow">明天</button>
             </div>
           </div>
-          <div class="list lessons" id="todayClassesList"></div>
-          <div class="list lessons" id="tomorrowClassesList" hidden></div>
-          <div class="foot"><span class="meta" id="todayClassMeta"></span><button class="jump" data-go="schedule">查看周课表 ›</button></div>
-        </div>
-        <div class="card">
-          <div class="section-head">
-            <h2>${icon('exam')}近期考试</h2>
-            <button class="btn" data-export="exams">${icon('download')}导出考表</button>
+          <div id="todayClassesList"></div>
+          <div id="tomorrowClassesList" hidden></div>
+          <div class="footline">
+            <span class="meta" id="classMeta"></span>
+            <button class="link" data-go="schedule">查看周课表 ${icon('right')}</button>
           </div>
-          <div class="list" id="todayExamsList"></div>
-        </div>
+        </article>
+        <article class="card" id="examCard">
+          <div class="section-head">
+            <h2>
+              <i class="tint yellow">${icon('exam')}</i>
+              近期考试
+            </h2>
+            <button class="link" data-export="exams">${icon('download')}导出考表</button>
+          </div>
+          <div id="todayExamsList"></div>
+        </article>
       </div>
       <div class="stack">
-        <div class="card">
+        <article class="card">
           <div class="section-head">
-            <h2>${icon('bus')}下一班校车</h2>
-            <span class="meta num" id="busNowMeta"></span>
+            <h2>
+              <i class="tint blue">${icon('bus')}</i>
+              下一班校车
+            </h2>
+            <span class="meta" id="busNowMeta"></span>
           </div>
-          <div class="list" id="todayBusList"></div>
-          <div class="foot"><span class="meta" id="busType"></span><button class="jump" data-go="inbox" data-focus="fullBusList">查看班次 ›</button></div>
-        </div>
-        <div class="card">
+          <div id="todayBusList"></div>
+          <div class="footline">
+            <span class="meta" id="busDay"></span>
+            <button class="link" data-go="inbox" data-target="routes">查看班次 ${icon('right')}</button>
+          </div>
+        </article>
+        <article class="card">
           <div class="section-head">
-            <h2>${icon('notice')}校园通知</h2>
-            <button class="jump" data-go="inbox" data-focus="inboxNoticesList">查看全部 ›</button>
+            <h2>
+              <i class="tint green">${icon('speaker')}</i>
+              校园通知
+            </h2>
+            <button class="link" data-go="inbox" data-target="allNotices">查看全部 ${icon('right')}</button>
           </div>
-          <div class="list" id="todayNoticesList"></div>
-        </div>
+          <div id="todayNoticesList"></div>
+        </article>
       </div>
     </div>
   </section>
-
   <section class="view" id="view-schedule">
-    <div class="card">
-      <div class="section-head">
-        <h2 id="ttHeading">${icon('schedule')}学期周课表</h2>
-        <div class="top-actions">
-          <button class="btn" id="btnPrevWeek">上一周</button>
-          <span class="tag tag-accent num" id="weekIndicator">第 1 周</span>
-          <button class="btn" id="btnNextWeek">下一周</button>
-          <button class="btn" id="btnThisWeek">本周</button>
-          <button class="btn btn-primary" data-export="schedule">${icon('download')}导出课表</button>
+    <article class="card">
+      <div class="section-head weekbar">
+        <h2>
+          <i class="tint purple">${icon('calendar')}</i>
+          周课表
+        </h2>
+        <div class="weeks">
+          <button id="btnPrevWeek" aria-label="上一周">${icon('left')}</button>
+          <span id="weekIndicator" aria-live="polite"></span>
+          <button id="btnNextWeek" aria-label="下一周">${icon('right')}</button>
+          <button id="btnThisWeek">本周</button>
         </div>
+        <button class="link" data-export="schedule">${icon('download')}导出课表</button>
       </div>
       <div class="drawer" id="courseDrawer"></div>
-      <div class="tt-wrap" id="ttContainer"></div>
-    </div>
-    <div class="card mt-16">
+      <div class="tt-wrap" id="ttContainer" role="region" aria-label="每周课程，左右滚动查看各天" tabindex="0"></div>
+    </article>
+    <article class="card" id="termExams">
       <div class="section-head">
-        <h2>${icon('exam')}全部期末考试安排</h2>
-        <button class="btn" data-export="exams">${icon('download')}导出考表</button>
+        <h2>
+          <i class="tint yellow">${icon('exam')}</i>
+          本学期考试
+        </h2>
+        <button class="link" data-export="exams">${icon('download')}导出考表</button>
       </div>
-      <div class="list" id="allExamsList"></div>
-    </div>
+      <div id="allExamsList"></div>
+    </article>
   </section>
-
   <section class="view" id="view-power">
     <div class="grid-2">
-      <div class="card">
-        <div class="section-head">
-          <h2>${icon('power')}宿舍电量变化趋势（30 日）</h2>
-          <button class="btn" id="btnQueryPower">立即查电费</button>
-        </div>
-        <div class="svg-wrap" id="powerChartBox"></div>
-        <div class="meta num mt-10" id="powerTrendSummary"></div>
+      <div class="stack">
+        <article class="card">
+          <div class="section-head">
+            <h2>
+              <i class="tint green">${icon('bolt')}</i>
+              宿舍电量
+            </h2>
+            <button class="link" id="btnQueryPower">${icon('refresh')}查询电费</button>
+          </div>
+          <div id="energyReadout"></div>
+          <div class="chart-label">
+            <strong>近 30 天剩余电量</strong>
+            <span class="meta">单位 · 度</span>
+          </div>
+          <div class="svg-wrap" id="powerChartBox"></div>
+          <div class="meta" id="powerTrendSummary"></div>
+        </article>
       </div>
       <div class="stack">
-        <div class="card">
-          <div class="section-head"><h2>${icon('cap')}一卡通实时状态</h2></div>
-          <div class="list" id="ecardDetailList"></div>
-        </div>
-        <div class="card">
-          <div class="section-head"><h2>${icon('power')}最近电量采集记录</h2></div>
+        <article class="card" id="wallet">
+          <div class="section-head">
+            <h2>
+              <i class="tint blue">${icon('card')}</i>
+              校园一卡通
+            </h2>
+          </div>
+          <div id="ecardDetailList"></div>
+        </article>
+        <article class="card">
+          <div class="section-head">
+            <h2>
+              <i class="tint purple">${icon('history')}</i>
+              电量记录
+            </h2>
+          </div>
           <div id="powerHistoryTable"></div>
-        </div>
+        </article>
       </div>
     </div>
   </section>
-
   <section class="view" id="view-search">
-    <div class="grid-2">
-      <div class="card">
+    <div class="grid-2 equal">
+      <article class="card finder">
         <div class="section-head">
-          <h2>${icon('search')}图书馆 OPAC 馆藏检索</h2>
+          <h2>
+            <i class="tint purple">${icon('book')}</i>
+            图书馆藏
+          </h2>
           <span class="meta" id="libLoanBadge"></span>
         </div>
         <form class="search-bar" id="libSearchForm">
-          <input class="input" id="libQuery" aria-label="书名、作者或关键词" placeholder="输入书名、作者或关键词，例如：信号与系统">
-          <button class="btn btn-primary" type="submit">检索</button>
+          <label for="libQuery">书名、作者或关键词</label>
+          <div>
+            ${icon('search')}
+            <input type="search" id="libQuery" placeholder="例如，信号与系统" required />
+            <button class="btn btn-primary" type="submit">检索</button>
+          </div>
         </form>
         <div class="drawer" id="libDetailDrawer"></div>
-        <div class="list" id="libResults"></div>
-      </div>
-      <div class="card">
-        <div class="section-head"><h2>${icon('cap')}成电教师主页检索</h2></div>
+        <div id="libResults" aria-live="polite"></div>
+      </article>
+      <article class="card finder">
+        <div class="section-head">
+          <h2>
+            <i class="tint green">${icon('cap')}</i>
+            教师主页
+          </h2>
+        </div>
         <form class="search-bar" id="teacherSearchForm">
-          <input class="input" id="teacherQuery" aria-label="教师姓名" placeholder="输入教师姓名，例如：张">
-          <button class="btn btn-primary" type="submit">查找</button>
+          <label for="teacherQuery">教师姓名</label>
+          <div>
+            ${icon('search')}
+            <input type="search" id="teacherQuery" placeholder="请输入姓名或姓氏" required />
+            <button class="btn btn-primary" type="submit">查找</button>
+          </div>
         </form>
-        <div class="list" id="teacherResults"></div>
-      </div>
+        <div id="teacherResults" aria-live="polite"></div>
+      </article>
     </div>
   </section>
-
   <section class="view" id="view-inbox">
     <div class="grid-2">
       <div class="stack">
-        <div class="card">
+        <article class="card">
           <div class="section-head">
-            <h2>${icon('inbox')}企业微信与移动校园群发</h2>
-            <span class="meta" id="inboxSummaryMeta"></span>
+            <h2>
+              <i class="tint purple">${icon('mail')}</i>
+              校园收件箱
+            </h2>
+            <div class="switch" id="msgFilter">
+              <button aria-pressed="true" data-filter="all">全部</button>
+              <button aria-pressed="false" data-filter="unread">未读</button>
+            </div>
           </div>
-          <div class="list" id="inboxMessagesList"></div>
-        </div>
-        <div class="card">
-          <div class="section-head"><h2>${icon('notice')}校内通知公告</h2></div>
-          <div class="list" id="inboxNoticesList"></div>
-        </div>
+          <div class="meta" id="inboxSummaryMeta"></div>
+          <div id="inboxMessagesList"></div>
+        </article>
+        <article class="card" id="allNotices">
+          <div class="section-head">
+            <h2>
+              <i class="tint green">${icon('speaker')}</i>
+              校内通知
+            </h2>
+          </div>
+          <div id="inboxNoticesList"></div>
+        </article>
       </div>
-      <div class="card">
-        <div class="section-head"><h2>${icon('bus')}清水河与沙河班车时刻</h2></div>
-        <div class="list" id="fullBusList"></div>
-      </div>
+      <article class="card" id="routes">
+        <div class="section-head">
+          <h2>
+            <i class="tint blue">${icon('bus')}</i>
+            校际班车
+          </h2>
+          <span id="routeClock" class="meta"></span>
+        </div>
+        <div id="fullBusList"></div>
+      </article>
     </div>
   </section>
-</div>
+</main>
 <dialog id="exportDialog" aria-labelledby="exportTitle" class="card">
   <div class="section-head"><h2 id="exportTitle">导出日程</h2><button class="btn" id="cancelExport">取消</button></div>
-  <button class="btn" data-format="ics">${icon('schedule')}日历（.ics）<small>Apple 日历、Google 日历、Outlook</small></button>
+  <button class="btn" data-format="ics">${icon('calendar')}日历（.ics）<small>Apple 日历、Google 日历、Outlook</small></button>
   <button class="btn" data-format="xlsx">${icon('exam')}Excel（.xlsx）<small>按日期、日程和地点筛选</small></button>
   <div role="status" id="exportStatus"></div>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
+${dashboardTemplates}
 <script nonce="${nonce}">
 ${bootstrapCode}
 (function() {
@@ -678,6 +395,8 @@ ${bootstrapCode}
     selectedWeek: 1,
     currentWeek: null,
     maxWeek: 20,
+    classDay: 'today',
+    filter: 'all',
     isStatic: Boolean(window.__UESTC_STATIC__),
   };
 
@@ -755,211 +474,367 @@ ${bootstrapCode}
     return 'c' + ((Math.abs(h) % 6) + 1);
   }
 
+
+  const $ = (id) => document.getElementById(id);
+  const named = (tag, cls, value) => el(tag, { className: cls, text: value });
+  const text = (cls, value) => named('span', cls, value);
+  const icon = (key) => $('icon-' + key).content.firstElementChild.cloneNode(true);
+  const chip = (value, tone = '') => text('tag ' + (tone ? 'tag-' + tone : ''), value);
+  const money = (x) => (Number.isFinite(x) ? '¥ ' + x.toFixed(2) : '暂未获取');
+  const figures = (value, unit = '') =>
+    el('div', { className: 'large-num' }, [String(value), unit ? named('small', '', unit) : null]);
+  const hasSched = () => Boolean(state.brief?.cacheStatus?.hasSchedule || state.courses.length);
+  const hasExams = () =>
+    Boolean(state.brief?.cacheStatus?.hasExams || state.exams.length || state.brief?.upcomingExams?.length);
+  const alertColor = (a) => (['danger', 'warn'].includes(a.level) ? a.level : 'info');
+
+  function empty(box, key, title, description = '', tone = 'purple') {
+    box.replaceChildren(
+      el('div', { className: 'empty' }, [
+        el('span', { className: 'empty-icon ' + tone }, [icon(key)]),
+        named('strong', '', title),
+        description ? text('meta', description) : null,
+      ])
+    );
+  }
+
+  function infoRow(label, value) {
+    return el('div', { className: 'row' }, [text('meta', label), text('', value)]);
+  }
+
+  function updateHero() {
+    const b = state.brief || {};
+    const page = $('main').dataset.page;
+    const hour = Number((b.beijingTime || '12').slice(0, 2));
+    const greeting =
+      hour < 6 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+    const current = document.querySelector('[data-view="' + page + '"] span').textContent;
+    $('heroTitle').textContent = page === 'today' ? (state.isStatic ? '校园日程快照' : greeting + '，成电人') : current;
+    document.title = current + ' · 成电校园 | UESTC Campus Console';
+    if (!b.beijingDate) return;
+    const [year, month, day] = b.beijingDate.split('-').map(Number);
+    $('hdrMeta').replaceChildren(
+      icon('calendar'),
+      text('', year + '年' + month + '月' + day + '日'),
+      text('', b.weekdayLabel || '')
+    );
+    if (state.currentWeek) $('hdrMeta').append(text('week', '第 ' + state.currentWeek + ' 周'));
+    if (state.isStatic) $('hdrMeta').append(text('week', '离线'));
+  }
+
   function renderHeaderAndAlerts() {
     const b = state.brief;
-    if (!b) return;
-    const hour = Number(b.beijingTime.split(':')[0]);
-    const greeting = hour < 6 ? '凌晨好' : hour < 11 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
-    document.getElementById('greeting').textContent = greeting + '，成电人';
-    const parts = [b.beijingDate.replace('-', '年').replace('-', '月') + '日  ' + b.weekdayLabel];
-    if (b.term && b.term.currentWeek) {
-      parts.push('第 ' + b.term.currentWeek + ' 周');
-    }
-    document.getElementById('ttHeading').title = b.term ? b.term.academicYear + ' ' + b.term.semester : '';
-    document.querySelector('.tools').title = b.principal ? '账号 ' + b.principal : '';
-    if (state.isStatic) parts.push('离线快照');
-    document.getElementById('hdrMeta').textContent = parts.join(' · ');
-
-    const box = document.getElementById('alertsBox');
+    updateHero();
+    const p = $('profile');
+    p.replaceChildren(infoRow('校园账号', b.principal || '未获取账号'), infoRow('数据时间', b.beijingTime || '—'));
+    if (b.term) p.append(infoRow('当前学期', [b.term.academicYear, b.term.semester].filter(Boolean).join(' ')));
+    p.append(
+      infoRow('教务课表', hasSched() ? '已读取' : '未加载'),
+      infoRow('考试安排', hasExams() ? '已读取' : '未加载')
+    );
+    if (b.loans) p.append(infoRow('在借图书', b.loans.currentLoanCount + ' 册'));
+    const box = $('alertsBox'),
+      hot = $('hot');
     clear(box);
-    for (const a of (b.alerts || [])) {
-      const cls = a.level === 'danger' ? 'alert alert-danger' : a.level === 'warn' ? 'alert alert-warn' : 'alert alert-info';
-      box.appendChild(el('div', { className: cls }, [
-        el('strong', { text: a.title }),
-        el('span', { text: a.detail }),
-      ]));
+    clear(hot);
+    const items = b.alerts || [];
+    $('alertDot').hidden = !items.length;
+    $('btnAlerts').setAttribute('aria-label', '校园提醒，' + items.length + ' 条');
+    for (const a of items) {
+      const isCache = a.category === 'cache' && a.level === 'info';
+      const alert = el('div', { className: 'alert alert-' + alertColor(a) }, [
+        icon('alert'),
+        el('div', {}, [
+          named('strong', '', isCache ? '课表未加载' : a.title),
+          text('', isCache ? (state.isStatic ? '快照中没有课表。' : '点击「同步课表」获取课程和考试安排。') : a.detail),
+        ]),
+      ]);
+      box.append(alert);
+      if (a.level === 'danger' || a.level === 'warn') hot.append(alert.cloneNode(true));
     }
+    if (!items.length) box.append(named('p', 'meta', '目前没有新提醒。'));
+    $('libLoanBadge').textContent = b.loans ? '在借 ' + b.loans.currentLoanCount + ' 册' : '';
   }
 
   function renderKpis() {
-    const b = state.brief;
-    const strip = document.getElementById('kpiStrip');
-    clear(strip);
-    if (!b) return;
-
-    const pwrVal = b.power ? (b.power.remainingEnergyKwh.toFixed(1) + ' 度') : '暂无';
-    const pwrSub = b.power
-      ? ('¥' + b.power.remainingMoneyCny.toFixed(2) + (b.power.estimatedDaysRemaining !== null ? (' · 约可用 ' + b.power.estimatedDaysRemaining + ' 天') : (' · 宿舍 ' + b.power.roomName)))
-      : '登录后自动采集';
-
-    const cardVal = b.ecard && b.ecard.balanceCny !== undefined ? (b.ecard.balanceCny.toFixed(2) + ' 元') : '暂无';
-    const cardSub = b.ecard ? ('卡状态：' + (b.ecard.statusText || '未知')) : '需统一身份认证';
-
-    const nextExam = (b.upcomingExams || [])[0];
-    const examVal = !b.cacheStatus.hasExams ? '—' : nextExam && nextExam.daysLeft !== null ? (nextExam.daysLeft === 0 ? '今天' : nextExam.daysLeft + ' 天后') : (b.upcomingExams.length + ' 场');
-    const examSub = nextExam ? (nextExam.courseName + ' · ' + nextExam.date) : b.cacheStatus.hasExams ? '暂无未考科目' : '考表未同步';
-
-    const inboxVal = b.inbox ? (b.inbox.unreadMessages + ' 条') : '暂无';
-    const inboxSub = b.inbox
-      ? ('邮件未读 ' + b.inbox.unreadEmails + ' · 待办 ' + b.inbox.todoCount + (b.loans ? ' · 在借 ' + b.loans.currentLoanCount : ''))
-      : '需融合门户会话';
-
-    const cards = [
-      ['宿舍剩余电量', pwrVal, pwrSub, 'power'],
-      ['一卡通余额', cardVal, cardSub, 'power'],
-      ['最近考试', examVal, examSub, 'schedule'],
-      ['未读消息', inboxVal, inboxSub, 'inbox'],
-    ];
-    const art = document.getElementById('badges').content.children;
-    cards.forEach(([label, val, sub, target], i) => {
-      const [number, unit] = val.split(' ');
-      strip.appendChild(el('button', { className: 'card', 'data-go': target,
-        'data-focus': i === 2 ? 'allExamsList' : null }, [
-        art[i].cloneNode(true),
-        el('span', { className: 'kpi-label', text: label }),
-        el('span', { className: 'kpi-val num' }, [number, el('small', { text: unit || '' })]),
-        el('span', { className: 'kpi-sub num', text: sub }),
-      ]));
-    });
+    const b = state.brief,
+      p = b.power,
+      c = b.ecard,
+      x = (b.upcomingExams || [])[0],
+      i = b.inbox;
+    const target = $('kpiStrip');
+    clear(target);
+    function add(art, tone, label, value, unit, sub, page, anchor) {
+      const small = typeof value === 'string' && /[^0-9.]/.test(value);
+      const tile = el(
+        'button',
+        { className: 'tile ' + tone, 'data-go': page, 'data-target': anchor, title: label + ' · ' + sub },
+        [
+          text('kpi-label', label),
+          el('span', { className: 'kpi-val' + (small ? ' small' : '') }, [
+            String(value),
+            unit ? named('small', '', unit) : null,
+          ]),
+          text('kpi-sub', sub),
+          $('art-' + art).content.firstElementChild.cloneNode(true),
+        ]
+      );
+      target.append(tile);
+    }
+    const powerNote = p
+      ? [
+          p.live === false ? '上次记录' : '',
+          money(p.remainingMoneyCny),
+          p.estimatedDaysRemaining != null ? '约可用 ' + p.estimatedDaysRemaining + ' 天' : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '查看电量记录';
+    add(
+      'power',
+      'purple',
+      '宿舍剩余电量',
+      p?.remainingEnergyKwh?.toFixed(1) ?? '暂无数据',
+      p ? '度' : '',
+      powerNote,
+      'power'
+    );
+    add(
+      'card',
+      'blue',
+      '一卡通余额',
+      c?.balanceCny?.toFixed(2) ?? '暂无数据',
+      c?.balanceCny != null ? '元' : '',
+      c ? '卡状态 · ' + (c.statusText || '未获取') : '查看卡片详情',
+      'power',
+      'wallet'
+    );
+    const day = x?.daysLeft;
+    add(
+      'exam',
+      'yellow',
+      '最近考试',
+      day === 0 ? '今天' : (day ?? (x ? '待定' : hasExams() ? '暂无考试' : '未加载')),
+      day > 0 ? '天后' : '',
+      x ? [x.courseName, x.date].filter(Boolean).join(' · ') : hasExams() ? '没有待考科目' : '查看课表与考试',
+      'schedule',
+      'termExams'
+    );
+    add(
+      'mail',
+      'green',
+      '未读消息',
+      i?.unreadMessages ?? '暂无数据',
+      i ? '条' : '',
+      i ? '邮件 ' + i.unreadEmails + ' 封 · 待办 ' + i.todoCount + ' 项' : '查看校园收件箱',
+      'inbox'
+    );
   }
 
-  function renderClassList(container, items, emptyText) {
-    clear(container);
-    if (!items || items.length === 0) {
-      container.appendChild(el('div', { className: 'empty', text: emptyText }));
+  function renderClassList(box, items, day) {
+    clear(box);
+    if (!items?.length) {
+      if (!hasSched())
+        empty(
+          box,
+          'calendar',
+          '课表尚未加载',
+          state.isStatic ? '快照中没有课程记录。' : '点击「同步课表」获取本学期课程和考试安排。'
+        );
+      else if (!(day === '今天' ? state.currentWeek : state.brief.tomorrowWeek))
+        empty(box, 'calendar', '暂无教学周信息', '可切换到周课表查看课程。');
+      else empty(box, 'calendar', day + '没有排课', '', 'green');
       return;
     }
     for (const c of items) {
-      const badge = c.status === 'ongoing'
-        ? el('span', { className: 'tag tag-accent', text: '上课中' })
-        : c.status === 'finished'
-          ? el('span', { className: 'tag', text: '已结束' })
-          : el('span', { className: 'tag tag-ok num', text: '第 ' + c.startSection + '–' + c.endSection + ' 节' });
-      container.appendChild(el('div', { className: 'row' }, [
-        el('div', { className: 'period num' }, [c.startTime, el('small', { text: c.endTime })]),
-        el('div', { className: 'subject' }, [
-          el('div', { className: 'row-title', text: c.courseName }),
-          el('div', { className: 'row-sub num', text: (c.room || '待定') + ' · ' + (c.teacher || '未知教师') }),
-        ]),
-        badge,
-      ]));
+      const badge =
+        c.status === 'ongoing'
+          ? chip('上课中', 'ok')
+          : c.status === 'finished'
+            ? chip('已结束')
+            : chip('第 ' + c.startSection + '–' + c.endSection + ' 节', 'accent');
+      const meta = el('div', { className: 'meta-line' }, [
+        icon('pin'),
+        text('', c.room || '待定'),
+        c.teacher ? icon('person') : null,
+        c.teacher ? text('', c.teacher) : null,
+      ]);
+      if (['ongoing', 'finished'].includes(c.status))
+        meta.append(text('', '第 ' + c.startSection + '–' + c.endSection + ' 节'));
+      box.append(
+        el('div', { className: 'klass' }, [
+          el('div', { className: 'time-block' }, [text('', c.startTime), named('small', '', c.endTime)]),
+          el('div', { className: 'course-info' }, [named('div', 'course-name', c.courseName), meta]),
+          badge,
+        ])
+      );
     }
   }
 
-  function renderExamsList(container, exams) {
-    clear(container);
-    if (!exams || exams.length === 0) {
-      container.appendChild(el('div', { className: 'empty', text: state.brief.cacheStatus.hasExams ? '暂无考试安排。' : missingCache('考表') }));
+  function updateClassDay() {
+    const next = state.classDay === 'tomorrow';
+    $('todayClassesList').hidden = next;
+    $('tomorrowClassesList').hidden = !next;
+    const list = state.brief?.[next ? 'tomorrowClasses' : 'todayClasses'] || [];
+    $('classMeta').textContent =
+      hasSched() && ((next ? state.brief?.tomorrowWeek : state.currentWeek) || list.length)
+        ? (next ? '明天' : '今天') + ' · ' + list.length + ' 次课'
+        : '本学期课程';
+  }
+
+  function renderExamsList(box, exams) {
+    clear(box);
+    if (!exams?.length) {
+      empty(
+        box,
+        'exam',
+        hasExams() ? '暂无考试安排' : '考表尚未加载',
+        hasExams() || state.isStatic ? '' : '同步课表后可查看考试时间和地点。',
+        'yellow'
+      );
       return;
     }
     for (const ex of exams) {
-      const hasDays = typeof ex.daysLeft === 'number';
-      const tagCls = hasDays && ex.daysLeft <= 7 ? 'tag tag-warn num' : 'tag num';
-      const tagText = hasDays
-        ? (ex.daysLeft === 0 ? '今天' : (ex.daysLeft > 0 ? (ex.daysLeft + ' 天后') : '已结束'))
-        : (ex.status || ex.date || '待定');
-      container.appendChild(el('div', { className: 'row' }, [
-        el('div', null, [
-          el('div', { className: 'row-title', text: ex.courseName }),
-          el('div', { className: 'row-sub num', text: ex.date + ' ' + ex.timeRange + ' · ' + ex.address + (ex.seat ? ('（座位 ' + ex.seat + '）') : '') }),
-        ]),
-        el('span', { className: tagCls, text: tagText }),
-      ]));
+      const d = ex.daysLeft,
+        dt = String(ex.date || '').match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})/);
+      const flag = d == null ? ex.status || '' : d === 0 ? '今天' : d > 0 ? d + ' 天后' : '已结束';
+      const extra = [dt ? null : ex.date, ex.timeRange, ex.address, ex.seat ? '座位 ' + ex.seat : ''].filter(Boolean);
+      box.append(
+        el('div', { className: 'exam' }, [
+          dt
+            ? el('div', { className: 'time-block', title: ex.date }, [
+                named('small', '', dt[1]),
+                text('', Number(dt[2]) + '/' + Number(dt[3])),
+              ])
+            : null,
+          el('div', {}, [named('div', 'row-title', ex.courseName), named('div', 'row-sub', extra.join(' · '))]),
+          flag ? chip(flag, d != null && d <= 7 && d >= 0 ? 'warn' : '') : null,
+        ])
+      );
     }
   }
 
-  function renderBusList(container, departures) {
-    clear(container);
-    if (!departures || departures.length === 0) {
-      container.appendChild(el('div', { className: 'empty', text: '暂无班车时刻信息' }));
-      return;
-    }
+  function renderBusList(box, departures, full = false) {
+    clear(box);
+    if (!departures?.length) return empty(box, 'bus', '暂无班车时刻', '', 'blue');
     for (const d of departures) {
-      const tag = d.nextTime
-        ? el('div', { className: 'departure num' }, [
-            d.nextTime, el('span', { className: 'tag tag-ok', text: d.minutesUntil + ' 分钟后' }),
+      const ends = { 'qsh-sh': ['清水河', '沙河'], 'sh-qsh': ['沙河', '清水河'] }[d.direction];
+      const route = el(
+        'span',
+        { className: 'route-name', title: d.routeName },
+        ends ? [ends[0], icon('arrow'), ends[1]] : [String(d.routeName || '校车')]
+      );
+      const time = d.nextTime
+        ? el('span', { className: 'route-time' }, [
+            String(d.nextTime),
+            Number.isFinite(d.minutesUntil)
+              ? chip(d.minutesUntil > 0 ? d.minutesUntil + ' 分钟后' : '即将发车', 'ok')
+              : null,
           ])
-        : el('span', { className: 'tag', text: '今日班次已结束' });
-      const nextSub = d.upcoming.length
-        ? ('后续班次：' + d.upcoming.join(' / '))
-        : (d.nextDayFirst
-          ? ('明日首班（' + (d.nextDayType === 'weekday' ? '工作日' : '周末') + '）：' + d.nextDayFirst)
-          : '明日首班请参考企业微信校车预约');
-      container.appendChild(el('div', { className: 'row' }, [
-        el('div', null, [
-          el('div', { className: 'row-title', text: d.routeName }),
-          el('div', { className: 'row-sub', text: d.boardingPoint }),
-          container.id === 'todayBusList' && d.nextTime ? null : el('div', { className: 'row-sub num', text: nextSub }),
-        ]),
-        tag,
-      ]));
+        : chip('今日已停发');
+      const entry = el('div', { className: 'route' }, [
+        el('div', { className: 'route-line' }, [route, time]),
+        el('div', { className: 'meta-line' }, [icon('pin'), String(d.boardingPoint || '站点待定')]),
+      ]);
+      if (full && d.upcoming?.length)
+        entry.append(
+          el(
+            'div',
+            { className: 'later' },
+            d.upcoming.map((t) => text('', t))
+          )
+        );
+      if (!d.nextTime)
+        entry.append(
+          named(
+            'div',
+            'row-sub',
+            d.nextDayFirst
+              ? '明日首班 ' + d.nextDayFirst + ' · ' + (d.nextDayType === 'weekday' ? '工作日' : '周末')
+              : '明日班次请查看企业微信校车预约'
+          )
+        );
+      box.append(entry);
     }
   }
 
-  function missingCache(name) {
-    return state.isStatic ? '离线快照未包含' + name + '。' : name + '尚未加载，请点击「同步课表」。';
-  }
-
-  function selectDay(day) {
-    const b = state.brief;
-    for (const button of document.querySelectorAll('[data-day]')) {
-      const active = day === button.dataset.day;
-      button.setAttribute('aria-pressed', String(active));
-      document.getElementById(button.dataset.day + 'ClassesList').hidden = !active;
+  function renderNotices(box, notices, brief) {
+    clear(box);
+    if (!notices.length) return empty(box, 'speaker', '暂无校内通知', '', 'green');
+    for (const n of notices) {
+      const title = named('div', 'row-title', n.title);
+      if (n.isTop) title.prepend(chip('置顶', 'accent'));
+      const date = String(n.publishTime || '');
+      const dt = brief ? date.match(/^\\d{4}[-/.](\\d{1,2}[-/.]\\d{1,2})/)?.[1] : null;
+      box.append(
+        el('div', { className: 'row notice' }, [
+          title,
+          el('span', { className: 'meta', text: dt || date, title: date }),
+        ])
+      );
     }
-    const count = document.getElementById('todayClassMeta');
-    const week = day === 'today' ? b?.term?.currentWeek : b?.tomorrowWeek;
-    count.textContent = b?.cacheStatus.hasSchedule && week
-      ? (day === 'today' ? '今天' : '明天') + ' · ' + b[day + 'Classes'].length + ' 次课' : '';
   }
 
   function renderTodayView() {
-    const b = state.brief;
-    if (!b) return;
-    for (const day of ['today', 'tomorrow']) {
-      const empty = !b.cacheStatus.hasSchedule ? missingCache('课表')
-        : !(day === 'today' ? b.term?.currentWeek : b.tomorrowWeek) ? '当前日期不在已知教学周内。'
-        : (day === 'today' ? '今天' : '明天') + '没有排课。';
-      renderClassList(document.getElementById(day + 'ClassesList'), b[day + 'Classes'], empty);
-    }
-    selectDay(document.querySelector('[data-day][aria-pressed="true"]').dataset.day);
-    renderExamsList(document.getElementById('todayExamsList'), b.upcomingExams);
-    const fullExams = state.exams && state.exams.length > 0 ? state.exams : b.upcomingExams;
-    renderExamsList(document.getElementById('allExamsList'), fullExams);
+    const b = state.brief,
+      n = b.nextBus || {},
+      notices = b.notices || [];
+    renderClassList($('todayClassesList'), b.todayClasses, '今天');
+    renderClassList($('tomorrowClassesList'), b.tomorrowClasses, '明天');
+    updateClassDay();
+    renderExamsList($('todayExamsList'), b.upcomingExams);
+    renderExamsList($('allExamsList'), state.exams?.length ? state.exams : b.upcomingExams);
+    const now = n.nowBeijing || b.beijingTime;
+    $('routeClock').textContent = $('busNowMeta').textContent = now ? '截至 ' + now : '';
+    $('busDay').textContent = n.dayType === 'weekday' ? '工作日班次' : n.dayType ? '周末班次' : '';
+    renderBusList($('todayBusList'), n.departures);
+    renderBusList($('fullBusList'), n.departures, true);
+    renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
+    renderNotices($('inboxNoticesList'), notices, false);
+  }
 
-    document.getElementById('busNowMeta').textContent = '截至 ' + b.nextBus.nowBeijing;
-    document.getElementById('busType').textContent = b.nextBus.dayType === 'weekday' ? '工作日班次' : '周末班次';
-    renderBusList(document.getElementById('todayBusList'), b.nextBus.departures);
-    renderBusList(document.getElementById('fullBusList'), b.nextBus.departures);
-
-    const notices = b.notices || [];
-    const todayNotices = document.getElementById('todayNoticesList');
-    clear(todayNotices);
-    if (notices.length === 0) {
-      todayNotices.appendChild(el('div', { className: 'empty', text: '暂无校内通知数据。' }));
-    } else {
-      for (const n of notices.slice(0, 5)) {
-        todayNotices.appendChild(el('div', { className: 'row' }, [
-          el('div', null, [
-            el('div', { className: 'row-title', text: n.title }),
-            el('div', { className: 'row-sub num', text: n.publishTime }),
+  function renderInboxView() {
+    const inbox = state.brief?.inbox,
+      box = $('inboxMessagesList');
+    const unread = state.filter === 'unread';
+    const messages = (inbox?.messages || []).filter((m) => !unread || !m.hasRead);
+    $('inboxSummaryMeta').textContent = inbox
+      ? '未读邮件 ' + inbox.unreadEmails + ' · 待办 ' + inbox.todoCount + ' · 群发 ' + inbox.messageTotal
+      : '';
+    clear(box);
+    if (!messages.length)
+      return empty(
+        box,
+        'mail',
+        inbox ? (unread ? '没有未读群发消息' : '暂无群发消息') : '暂未获取校园消息',
+        '',
+        'green'
+      );
+    for (const m of messages)
+      box.append(
+        el('div', { className: 'row' }, [
+          el('div', {}, [
+            named('div', 'row-title', m.title),
+            named('div', 'row-sub', [m.sourceName || '校园通知', m.time].filter(Boolean).join(' · ')),
           ]),
-          n.isTop ? el('span', { className: 'tag tag-accent', text: '置顶' }) : null,
-        ]));
-      }
-    }
-    document.getElementById('libLoanBadge').textContent = b.loans ? ('当前在借 ' + b.loans.currentLoanCount + ' 册') : '';
+          m.hasRead ? chip('已读') : chip('未读', 'accent'),
+        ])
+      );
   }
 
   function renderTimetable() {
     const week = state.selectedWeek;
+    $('btnPrevWeek').disabled = week <= 1;
+    $('btnNextWeek').disabled = week >= state.maxWeek;
+    $('btnThisWeek').disabled = !state.currentWeek || week === state.currentWeek;
     const isCurWeek = state.currentWeek !== null && week === state.currentWeek;
     document.getElementById('weekIndicator').textContent = '第 ' + week + ' 周' + (isCurWeek ? '（本周）' : '');
     const wrap = document.getElementById('ttContainer');
     clear(wrap);
-    if (!state.brief) return;
     if (!state.courses || state.courses.length === 0) {
-      wrap.appendChild(el('div', { className: 'empty', text: state.brief.cacheStatus.hasSchedule ? '课表中没有课程。' : missingCache('课表') }));
+      const loaded = hasSched();
+      empty(wrap, 'calendar', loaded ? '本学期暂无课程' : '课表尚未加载',
+        state.isStatic || loaded ? '' : '点击「同步课表」获取课程和考试安排。');
       return;
     }
 
@@ -998,7 +873,7 @@ ${bootstrapCode}
     }
 
     const todayDow = state.brief ? state.brief.dayOfWeek : -1;
-    const table = el('table', { className: 'tt-table' });
+    const table = el('table', { className: 'tt-table', 'aria-label': '第 ' + week + ' 周课表' });
     const thead = el('thead');
     const htr = el('tr');
     htr.appendChild(el('th', { className: 'tt-period', text: '节次' }));
@@ -1021,6 +896,7 @@ ${bootstrapCode}
         const entry = grid[d][sec];
         if (entry) {
           const td = el('td', { className: 'tt-cell', rowspan: entry.span });
+          td.style.gridRow = 'span ' + entry.span;
           const stack = el('div', { className: 'tt-stack' });
           const hasConflict = entry.items.length > 1;
           for (const item of entry.items) {
@@ -1029,6 +905,7 @@ ${bootstrapCode}
             const block = el('button', {
               type: 'button',
               title: fullTip,
+              'aria-label': DAYS[d - 1] + ' · ' + fullTip,
               className: 'tt-block ' + hashColorClass(c.courseName),
               onclick: () => showCourseDetail(c, d, item.start, item.end),
             }, [
@@ -1037,6 +914,8 @@ ${bootstrapCode}
               el('div', { className: 'tt-meta', text: c.room || '教室待定' }),
               el('div', { className: 'tt-meta', text: c.teacher || '' }),
             ]);
+            // Grid lines in the merged cell are relative to its first period.
+            block.style.gridRow = (item.start - sec + 1) + ' / span ' + (item.end - item.start + 1);
             stack.appendChild(block);
           }
           td.appendChild(stack);
@@ -1060,10 +939,26 @@ ${bootstrapCode}
       el('button', { className: 'btn', text: '关闭', onclick: () => drawer.classList.remove('show') }),
     ]));
     drawer.appendChild(el('div', { className: 'meta num', text: '时间：' + DAYS[day - 1] + ' 第' + s + '-' + e + '节 · 教室：' + (c.room || '待定') + ' · 教师：' + (c.teacher || '未知') + ' · 周次：' + (c.weeksText || c.weeks.join(',')) }));
-    drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    drawer.scrollIntoView({ behavior: 'auto', block: 'nearest' });
   }
 
   function renderPowerView() {
+    const power = state.brief?.power;
+    const bar = $('energyReadout');
+    clear(bar);
+    if (power) {
+      const metric = (k, v, u) => el('div', {}, [text('meta', k), figures(v, u)]);
+      bar.append(
+        metric(
+          power.live === false ? '剩余电量 · 上次记录' : '剩余电量',
+          power.remainingEnergyKwh?.toFixed(1) ?? '—',
+          '度'
+        ),
+        metric('电费余额', money(power.remainingMoneyCny))
+      );
+      if (power.estimatedDaysRemaining != null) bar.append(metric('预计可用', power.estimatedDaysRemaining, '天'));
+    }
+
     const chartBox = document.getElementById('powerChartBox');
     const summaryEl = document.getElementById('powerTrendSummary');
     clear(chartBox);
@@ -1071,10 +966,10 @@ ${bootstrapCode}
     const trend = state.powerTrend;
     const pts = trend && trend.dailyPoints ? trend.dailyPoints : [];
     if (pts.length === 0) {
-      chartBox.appendChild(el('div', { className: 'empty', text: '尚无历史电费记录。' }));
+      empty(chartBox, 'history', '暂无历史记录', state.isStatic ? '' : '查询电费后可在这里查看剩余电量。', 'green');
       summaryEl.textContent = '';
     } else {
-      const W = Math.min(640, Math.max(300, window.innerWidth - 64)), H = 228, padL = 56, padR = 28, padT = 22, padB = 34;
+      const W = Math.min(640, Math.max(300, window.innerWidth - 64)), H = 240, padL = 56, padR = 28, padT = 22, padB = 34;
       const vals = pts.map((p) => p.remainingEnergyKwh);
       const rawMin = Math.min(...vals);
       const rawMax = Math.max(...vals);
@@ -1088,6 +983,8 @@ ${bootstrapCode}
       const svg = document.createElementNS(svgNS, 'svg');
       svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
 
+      svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', '近 30 天剩余电量，最高 ' + rawMax + ' 度，最低 ' + rawMin + ' 度');
       // Horizontal grid lines (3 ticks)
       for (let i = 0; i <= 2; i++) {
         const y = padT + (plotH * i) / 2;
@@ -1118,6 +1015,15 @@ ${bootstrapCode}
       });
 
       if (coords.length > 1) {
+        const area = document.createElementNS(svgNS, 'polygon');
+        area.setAttribute('fill', 'var(--accent-soft)');
+        area.setAttribute(
+          'points',
+          padL + ',' + (H - padB) + ' ' + coords.map((c) => c.x + ',' + c.y).join(' ') + ' ' + (W - padR) + ',' + (H - padB)
+        );
+        area.setAttribute('opacity', '.62');
+        svg.appendChild(area);
+
         const poly = document.createElementNS(svgNS, 'polyline');
         poly.setAttribute('fill', 'none');
         poly.setAttribute('stroke', 'var(--accent)');
@@ -1127,7 +1033,7 @@ ${bootstrapCode}
       }
 
       // 挑选 X 轴日期标签索引，确保相邻标签中心间距 >= 54px，杜绝尾部碰撞
-      const minLabelGap = 54;
+      const minLabelGap = 62;
       const pickedIdx = [];
       for (let idx = 0; idx < coords.length; idx++) {
         if (pickedIdx.length === 0) {
@@ -1152,7 +1058,7 @@ ${bootstrapCode}
         const dot = document.createElementNS(svgNS, 'circle');
         dot.setAttribute('cx', c.x.toFixed(1));
         dot.setAttribute('cy', c.y.toFixed(1));
-        dot.setAttribute('r', '4');
+        dot.setAttribute('r', coords.length > 12 ? '3' : '4');
         dot.setAttribute('fill', c.p.recharged ? 'var(--ok)' : 'var(--accent)');
         const title = document.createElementNS(svgNS, 'title');
         title.textContent = c.p.date + '：' + c.p.remainingEnergyKwh + ' 度 / ¥' + c.p.remainingMoneyCny + (c.p.recharged ? '（充值）' : '');
@@ -1175,8 +1081,8 @@ ${bootstrapCode}
       summaryEl.textContent =
         '宿舍 ' + trend.roomName +
         ' · 采集 ' + trend.sampleCount + ' 次' +
-        ' · 日均消耗 ' + (trend.avgDailyEnergyKwh !== null ? (trend.avgDailyEnergyKwh + ' 度') : '待多日数据') +
-        ' · 预计可用 ' + (trend.estimatedDaysRemaining !== null ? (trend.estimatedDaysRemaining + ' 天') : '待估算');
+        ' · 日均消耗 ' + (trend.avgDailyEnergyKwh != null ? (trend.avgDailyEnergyKwh + ' 度') : '待多日数据') +
+        ' · 预计可用 ' + (trend.estimatedDaysRemaining != null ? (trend.estimatedDaysRemaining + ' 天') : '待估算');
     }
 
     // Ecard detail
@@ -1189,7 +1095,7 @@ ${bootstrapCode}
       const pairs = [
         ['当前余额', ec.balanceCny !== undefined ? ('¥ ' + ec.balanceCny.toFixed(2)) : '-'],
         ['卡状态', ec.statusText || '-'],
-        ['卡号', ec.cardNo || '-'],
+        ['卡号', ec.cardNo || '—'],
         ['有效期', ec.validUntil || '-'],
       ];
       for (const [k, v] of pairs) {
@@ -1224,52 +1130,6 @@ ${bootstrapCode}
     }
   }
 
-  function renderInboxView() {
-    const b = state.brief;
-    if (!b) return;
-    const msgBox = document.getElementById('inboxMessagesList');
-    clear(msgBox);
-    const inbox = b.inbox;
-    document.getElementById('inboxSummaryMeta').textContent = inbox
-      ? ('未读邮件 ' + inbox.unreadEmails + ' · 大厅待办 ' + inbox.todoCount + ' · 群发 ' + inbox.messageTotal)
-      : '';
-    if (!inbox || inbox.messages.length === 0) {
-      msgBox.appendChild(el('div', { className: 'empty', text: '暂无群发消息。' }));
-    } else {
-      for (const m of inbox.messages) {
-        msgBox.appendChild(el('div', { className: 'row' }, [
-          el('div', null, [
-            el('div', { className: 'row-title', text: m.title }),
-            el('div', { className: 'row-sub num', text: (m.sourceName || '校园通知') + ' · ' + m.time }),
-          ]),
-          el('span', { className: m.hasRead ? 'tag' : 'tag tag-accent', text: m.hasRead ? '已读' : '未读' }),
-        ]));
-      }
-    }
-
-    const nBox = document.getElementById('inboxNoticesList');
-    clear(nBox);
-    for (const n of (b.notices || [])) {
-      nBox.appendChild(el('div', { className: 'row' }, [
-        el('div', null, [
-          el('div', { className: 'row-title', text: n.title }),
-          el('div', { className: 'row-sub num', text: n.publishTime }),
-        ]),
-      ]));
-    }
-    if (!b.notices || b.notices.length === 0) {
-      nBox.appendChild(el('div', { className: 'empty', text: '暂无校内公告。' }));
-    }
-  }
-
-  function renderAll() {
-    renderHeaderAndAlerts();
-    renderKpis();
-    renderTodayView();
-    renderTimetable();
-    renderPowerView();
-    renderInboxView();
-  }
 
   function computeMaxWeek() {
     let m = 20;
@@ -1347,77 +1207,6 @@ ${bootstrapCode}
     }
   }));
 
-  function lockActions(locked) {
-    for (const id of ['btnRefresh', 'btnSync', 'btnQueryPower']) {
-      document.getElementById(id).disabled = state.isStatic || locked;
-    }
-  }
-
-  async function loadDashboard() {
-    if (state.isStatic) {
-      const s = window.__UESTC_STATIC__;
-      state.brief = s.brief;
-      state.courses = (s.cache && s.cache.schedule && s.cache.schedule.courses) || [];
-      state.exams = (s.cache && s.cache.exams && s.cache.exams.exams) || [];
-      state.powerTrend = s.powerTrend;
-      state.powerHistory = s.powerHistory || [];
-      state.currentWeek = (s.brief.term && s.brief.term.currentWeek) || null;
-      state.maxWeek = computeMaxWeek();
-      state.selectedWeek = state.currentWeek || 1;
-      document.getElementById('btnThisWeek').disabled = state.currentWeek === null;
-      applyStaticModeLocks();
-      renderAll();
-      return true;
-    }
-    try {
-      const data = await apiGet('/api/dashboard');
-      state.brief = data.brief;
-      state.courses = data.courses || [];
-      state.exams = data.exams || [];
-      state.powerTrend = data.powerTrend || null;
-      state.powerHistory = data.powerHistory || [];
-      state.currentWeek = (data.brief.term && data.brief.term.currentWeek) || null;
-      state.maxWeek = computeMaxWeek();
-      state.selectedWeek = state.currentWeek || 1;
-      const btnThisWeek = document.getElementById('btnThisWeek');
-      if (btnThisWeek) btnThisWeek.disabled = state.currentWeek === null;
-      renderAll();
-      return true;
-    } catch (err) {
-      if (!state.brief) document.getElementById('hdrMeta').textContent = '加载失败，请刷新重试';
-      showToast('加载失败：' + err.message);
-      return false;
-    }
-  }
-
-  document.querySelector('.days').addEventListener('click', (ev) => {
-    const day = ev.target.closest('[data-day]')?.dataset.day;
-    if (day) selectDay(day);
-  });
-
-  document.addEventListener('click', (ev) => {
-    const jump = ev.target.closest('[data-go]');
-    if (!jump) return;
-    const tab = document.querySelector('[data-view="' + jump.dataset.go + '"]');
-    tab.click();
-    tab.focus({ preventScroll: true });
-    const section = document.getElementById(jump.dataset.focus)?.closest('.card');
-    (section || document.querySelector('.view.active')).scrollIntoView({ block: 'start' });
-  });
-
-  // Navigation
-  document.getElementById('mainNav').addEventListener('click', (ev) => {
-    const btn = ev.target.closest('button[data-view]');
-    if (!btn) return;
-    const target = btn.getAttribute('data-view');
-    document.querySelectorAll('#mainNav button').forEach((b) => {
-      const active = b === btn;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + target));
-  });
-
   // Week switcher
   function switchWeek(nextWeek) {
     state.selectedWeek = nextWeek;
@@ -1442,62 +1231,22 @@ ${bootstrapCode}
     }
   });
 
-  // Theme toggle
-  const btnTheme = document.getElementById('btnTheme');
-  btnTheme.addEventListener('click', () => {
-    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-    document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
-    btnTheme.setAttribute('aria-pressed', String(!dark));
-  });
 
-  // Refresh & Sync
-  document.getElementById('btnRefresh').addEventListener('click', async () => {
-    lockActions(true);
-    showToast('正在刷新实时数据...');
-    try {
-      const ok = await loadDashboard();
-      if (ok) showToast('数据已更新');
-    } finally {
-      lockActions(false);
-    }
-  });
-  document.getElementById('btnSync').addEventListener('click', async () => {
-    lockActions(true);
-    showToast('正在经 WebVPN 同步学期、课表与考表...');
-    try {
-      const res = await apiPost('/api/eams/sync', {});
-      if (!(await loadDashboard())) return;
-      if (res.warnings && res.warnings.length > 0) {
-        showToast('同步部分完成（课表 ' + res.coursesSynced + '，考表 ' + res.examsSynced + '）：' + res.warnings[0]);
-      } else {
-        showToast('同步完成：课表 ' + res.coursesSynced + ' 条，考表 ' + res.examsSynced + ' 场');
-      }
-    } catch (err) {
-      showToast('同步失败：' + err.message);
-    } finally {
-      lockActions(false);
-    }
-  });
-  document.getElementById('btnQueryPower').addEventListener('click', async () => {
-    lockActions(true);
-    showToast('正在查询最新电费...');
-    try {
-      const p = await apiPost('/api/power/query', {});
-      if (!(await loadDashboard())) return;
-      showToast('已更新：' + p.remainingEnergyKwh + ' 度 / ¥' + p.remainingMoneyCny);
-    } catch (err) {
-      showToast('查询失败：' + err.message);
-    } finally {
-      lockActions(false);
-    }
-  });
-
+  let detailId=0;
   // Library OPAC search
   document.getElementById('libSearchForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (state.isStatic) return showToast('离线快照不支持实时检索');
     const q = document.getElementById('libQuery').value.trim();
-    if (!q) return;
+    if (!q) {
+      showToast('请输入检索内容');
+      return;
+    }
+    const submit = ev.currentTarget.querySelector('button');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    detailId++;
+    $('libDetailDrawer').classList.remove('show');
     const box = document.getElementById('libResults');
     clear(box);
     box.appendChild(el('div', { className: 'empty', text: '正在检索成电图书馆 OPAC...' }));
@@ -1509,54 +1258,74 @@ ${bootstrapCode}
         return;
       }
       for (const book of res.results) {
-        box.appendChild(el('div', { className: 'row' }, [
-          el('div', null, [
-            el('div', { className: 'row-title', text: book.title }),
-            el('div', { className: 'row-sub num', text: [book.author, book.publisher, book.publishYear, book.callClassNo].filter(Boolean).join(' · ') }),
-          ]),
-          el('button', {
-            className: 'btn',
-            text: '馆藏(' + book.physicalCount + ')',
-            onclick: () => loadBookDetail(book.recordId),
-          }),
-        ]));
+        box.appendChild(
+          el('div', { className: 'row' }, [
+            el('div', null, [
+              el('div', { className: 'row-title', text: book.title }),
+              el('div', {
+                className: 'row-sub num',
+                text: [book.author, book.publisher, book.publishYear, book.callClassNo].filter(Boolean).join(' · '),
+              }),
+            ]),
+            el('button', {
+              className: 'btn',
+              text: '馆藏(' + book.physicalCount + ')',
+              onclick: () => loadBookDetail(book.recordId),
+            }),
+          ])
+        );
       }
     } catch (err) {
       clear(box);
       box.appendChild(el('div', { className: 'empty', text: '检索失败：' + err.message }));
+    } finally {
+      submit.disabled = false;
     }
   });
 
   async function loadBookDetail(recordId) {
+    const id = ++detailId;
     const drawer = document.getElementById('libDetailDrawer');
     clear(drawer);
     drawer.classList.add('show');
     drawer.appendChild(el('div', { className: 'meta', text: '正在查询清水河/沙河馆藏架位与在架状态...' }));
-    drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    drawer.scrollIntoView({ behavior: 'auto', block: 'nearest' });
     try {
       const d = await apiGet('/api/lib/detail?id=' + encodeURIComponent(recordId));
+      if (id !== detailId) return;
       clear(drawer);
-      drawer.appendChild(el('div', { className: 'section-head' }, [
-        el('strong', { text: d.title }),
-        el('button', { className: 'btn', text: '关闭', onclick: () => drawer.classList.remove('show') }),
-      ]));
-      drawer.appendChild(el('div', { className: 'meta num', text: '总馆藏 ' + d.totalHoldings + ' 册 · 当前在架 ' + d.availableHoldings + ' 册' }));
+      drawer.appendChild(
+        el('div', { className: 'section-head' }, [
+          el('strong', { text: d.title }),
+          el('button', { className: 'btn', text: '关闭', onclick: () => drawer.classList.remove('show') }),
+        ])
+      );
+      drawer.appendChild(
+        el('div', {
+          className: 'meta num',
+          text: '总馆藏 ' + d.totalHoldings + ' 册 · 当前在架 ' + d.availableHoldings + ' 册',
+        })
+      );
       const list = el('div', { className: 'list mt-8' });
       for (const h of d.holdings) {
-        list.appendChild(el('div', { className: 'row' }, [
-          el('div', null, [
-            el('div', { className: 'row-title num', text: h.callNo + ' · ' + h.location }),
-            el('div', { className: 'row-sub num', text: h.campus + ' · 条码 ' + h.barcode }),
-          ]),
-          el('span', { className: h.available ? 'tag tag-ok' : 'tag', text: h.status }),
-        ]));
+        list.appendChild(
+          el('div', { className: 'row' }, [
+            el('div', null, [
+              el('div', { className: 'row-title num', text: h.callNo + ' · ' + h.location }),
+              el('div', { className: 'row-sub num', text: h.campus + ' · 条码 ' + h.barcode }),
+            ]),
+            el('span', { className: h.available ? 'tag tag-ok' : 'tag', text: h.status }),
+          ])
+        );
       }
       if (d.holdings.length === 0) {
         list.appendChild(el('div', { className: 'empty', text: '暂无纸本单册记录。' }));
       }
       drawer.appendChild(list);
     } catch (err) {
+      if (id !== detailId) return;
       clear(drawer);
+      drawer.append(el('button', { className: 'btn', text: '关闭', onclick: () => drawer.classList.remove('show') }));
       drawer.appendChild(el('div', { className: 'empty', text: '获取详情失败：' + err.message }));
     }
   }
@@ -1566,7 +1335,13 @@ ${bootstrapCode}
     ev.preventDefault();
     if (state.isStatic) return showToast('离线快照不支持实时检索');
     const q = document.getElementById('teacherQuery').value.trim();
-    if (!q) return;
+    if (!q) {
+      showToast('请输入检索内容');
+      return;
+    }
+    const submit = ev.currentTarget.querySelector('button');
+    if (submit.disabled) return;
+    submit.disabled = true;
     const box = document.getElementById('teacherResults');
     clear(box);
     box.appendChild(el('div', { className: 'empty', text: '正在检索成电教师主页...' }));
@@ -1579,24 +1354,260 @@ ${bootstrapCode}
       }
       for (const t of res.teachers) {
         const right = isSafeCampusUrl(t.homepageUrl)
-          ? el('a', { className: 'btn', href: t.homepageUrl, target: '_blank', rel: 'noopener noreferrer', text: '访问主页' })
+          ? el('a', {
+              className: 'btn',
+              href: t.homepageUrl,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              text: '访问主页',
+            })
           : el('span', { className: 'meta', text: '无链接' });
-        box.appendChild(el('div', { className: 'row' }, [
-          el('div', null, [
-            el('div', { className: 'row-title', text: t.name }),
-            el('div', { className: 'row-sub num', text: '工号 ' + t.account }),
-          ]),
-          right,
-        ]));
+        box.appendChild(
+          el('div', { className: 'row' }, [
+            el('div', null, [
+              el('div', { className: 'row-title', text: t.name }),
+              el('div', { className: 'row-sub num', text: '工号 ' + t.account }),
+            ]),
+            right,
+          ])
+        );
       }
     } catch (err) {
       clear(box);
       box.appendChild(el('div', { className: 'empty', text: '检索失败：' + err.message }));
+    } finally {
+      submit.disabled = false;
     }
   });
 
-  lockActions(true);
-  loadDashboard().finally(() => lockActions(false));
+  const navButtons = Array.from($('mainNav').querySelectorAll('button'));
+
+  function navigate(key, anchor, scroll = true) {
+    const tab = navButtons.find((b) => b.dataset.view === key);
+    if (!tab) return;
+    $('main').dataset.page = key;
+    navButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn === tab);
+      btn.tabIndex = btn === tab ? 0 : -1;
+      btn.setAttribute('aria-selected', btn === tab ? 'true' : 'false');
+    });
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + key));
+    updateHero();
+    if (scroll) {
+      if (anchor && $(anchor)) {
+        const dest = $(anchor);
+        dest.tabIndex = -1;
+        dest.focus({ preventScroll: true });
+        dest.scrollIntoView({ block: 'nearest' });
+      } else window.scrollTo(0, 0);
+    }
+  }
+  navButtons.forEach((btn) => {
+    btn.id = 'nav-' + btn.dataset.view;
+    const panel = $('view-' + btn.dataset.view);
+    btn.setAttribute('aria-controls', panel.id);
+    panel.setAttribute('aria-labelledby', btn.id);
+    panel.setAttribute('role', 'tabpanel');
+  });
+  $('mainNav').addEventListener('keydown', (e) => {
+    const i = navButtons.indexOf(e.target),
+      n = navButtons.length;
+    const idx = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (idx == null) return;
+    e.preventDefault();
+    const tab = navButtons[idx];
+    navigate(tab.dataset.view);
+    tab.focus({ preventScroll: true });
+  });
+  const menus = [
+    ['btnAlerts', 'alertsPanel'],
+    ['userBtn', 'userPanel'],
+  ];
+
+  function closeMenus(focus = false) {
+    for (const [btn, panel] of menus) {
+      if (focus && !$(panel).hidden) $(btn).focus();
+      $(panel).hidden = true;
+      $(btn).setAttribute('aria-expanded', 'false');
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const chosen = e.target.closest('[data-go],[data-view]');
+    if (chosen) {
+      const k = chosen.dataset.go || chosen.dataset.view;
+      navigate(k, chosen.dataset.target);
+      if (chosen.dataset.go && !chosen.dataset.target) $('main').focus({ preventScroll: true });
+    }
+    if (e.target.closest('.popover')) return;
+    const pair = menus.find(([btn]) => $(btn).contains(e.target));
+    const opening = pair && $(pair[1]).hidden;
+    closeMenus();
+    if (opening) {
+      $(pair[1]).hidden = false;
+      $(pair[0]).setAttribute('aria-expanded', 'true');
+    }
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!e.target.closest('.tools')) closeMenus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMenus(true);
+  });
+
+  function bindSwitch(id, handler) {
+    $(id).addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      for (const button of $(id).querySelectorAll('button')) button.setAttribute('aria-pressed', String(b === button));
+      handler(b.dataset);
+    });
+  }
+  bindSwitch('dayChoice', ({ day }) => {
+    state.classDay = day;
+    updateClassDay();
+  });
+  bindSwitch('msgFilter', ({ filter }) => {
+    state.filter = filter;
+    renderInboxView();
+  });
+
+  function setTheme(next) {
+    const dark = next === 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $('btnTheme').replaceChildren(icon(dark ? 'sun' : 'moon'));
+    $('btnTheme').title = dark ? '切换浅色模式' : '切换深色模式';
+    $('btnTheme').setAttribute('aria-label', $('btnTheme').title);
+  }
+  setTheme(document.documentElement.dataset.theme);
+  $('btnTheme').addEventListener('click', () => {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    setTheme(theme);
+    try {
+      localStorage.setItem('uestc-ui-theme', theme);
+    } catch {
+      // Browsers may restrict storage on offline snapshots.
+    }
+  });
+
+  function renderAll() {
+    renderHeaderAndAlerts();
+    renderKpis();
+    renderTodayView();
+    renderTimetable();
+    renderPowerView();
+    renderInboxView();
+    if (!state.isStatic) {
+      for (const button of document.querySelectorAll('[data-export]')) {
+        const ready = button.dataset.export === 'schedule' ? hasSched() : hasExams();
+        button.disabled = !ready;
+        button.title = ready ? '导出日历或 Excel 文件' : '请先同步课表与考表';
+      }
+    }
+  }
+
+  async function loadDashboard() {
+    const data = window.__UESTC_STATIC__ || (await apiGet('/api/dashboard'));
+    if (!data?.brief) throw Error('未获取到校园数据');
+    const initial = !state.brief,
+      follow = state.selectedWeek === state.currentWeek;
+    state.brief = data.brief;
+    state.courses = data.courses || data.cache?.schedule?.courses || [];
+    state.exams = data.exams || data.cache?.exams?.exams || [];
+    state.powerTrend = data.powerTrend;
+    state.powerHistory = data.powerHistory || [];
+    state.currentWeek = data.brief.term?.currentWeek || null;
+    state.maxWeek = computeMaxWeek();
+    state.selectedWeek = initial || follow ? state.currentWeek || 1 : Math.min(state.maxWeek, state.selectedWeek);
+    $('courseDrawer').classList.remove('show');
+    renderAll();
+    $('main').classList.remove('loading', 'failed');
+    $('problem').hidden = true;
+  }
+  let busy = false;
+
+  async function refresh(type) {
+    if (busy || (state.isStatic && type !== 'init')) return;
+    busy = true;
+    const key = { sync: 'btnSync', power: 'btnQueryPower', refresh: 'btnRefresh', init: 'btnRefresh' }[type];
+    const ids = ['btnRefresh', 'btnSync', 'btnQueryPower'];
+    ids.forEach((id) => {
+      $(id).disabled = true;
+    });
+    $(key).setAttribute('aria-busy', 'true');
+    $('problem').hidden = true;
+    const status = { sync: '正在同步教务数据…', power: '正在查询电量…', refresh: '正在更新…' };
+    $('status').textContent = status[type] || '';
+    if (!state.brief) {
+      $('main').classList.add('loading');
+      $('loading').hidden = false;
+    }
+    let note = '';
+    try {
+      if (type === 'sync') {
+        const r = await apiPost('/api/eams/sync', {});
+        note =
+          '课程 ' +
+          r.coursesSynced +
+          ' 条，考试 ' +
+          r.examsSynced +
+          ' 场' +
+          (r.warnings?.length ? '。' + r.warnings[0] : '');
+      }
+      if (type === 'power') {
+        const p = await apiPost('/api/power/query', {});
+        note = '剩余 ' + p.remainingEnergyKwh + ' 度，余额 ' + p.remainingMoneyCny + ' 元';
+      }
+      await loadDashboard();
+      if (type !== 'init') showToast(note || '校园数据已更新');
+    } catch (e) {
+      if (!state.brief) {
+        $('main').classList.add('failed');
+        $('hdrMeta').textContent = '数据暂时不可用';
+      }
+      $('problem').hidden = false;
+      $('problem').textContent =
+        (note
+          ? note + '。更新页面失败'
+          : type === 'sync'
+            ? '教务同步失败'
+            : type === 'power'
+              ? '电量查询失败'
+              : '读取失败') +
+        '。' +
+        e.message;
+      if (state.brief) showToast('更新未完成，仍显示上次数据。');
+    } finally {
+      busy = false;
+      $('loading').hidden = true;
+      $('main').classList.remove('loading');
+      $(key).removeAttribute('aria-busy');
+      $('status').textContent = '';
+      ids.forEach((id) => {
+        $(id).disabled = state.isStatic;
+      });
+    }
+  }
+  $('btnRefresh').addEventListener('click', () => refresh('refresh'));
+  $('btnSync').addEventListener('click', () => refresh('sync'));
+  $('btnQueryPower').addEventListener('click', () => refresh('power'));
+  empty(
+    $('libResults'),
+    'book',
+    state.isStatic ? '离线快照无法检索' : '查找图书与馆藏位置',
+    state.isStatic ? '' : '可查看索书号、架位与在架状态。',
+    'purple'
+  );
+  empty(
+    $('teacherResults'),
+    'cap',
+    state.isStatic ? '离线快照无法检索' : '查找成电教师',
+    state.isStatic ? '' : '在新标签页中访问教师主页。',
+    'green'
+  );
+  if (state.isStatic) applyStaticModeLocks();
+  navigate('today', null, false);
+  refresh('init');
+
 })();
 </script>
 </body>
