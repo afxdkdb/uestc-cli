@@ -7,10 +7,10 @@ export interface NoticePart {
 }
 
 // Never fetch embedded resources or pass the portal's markup to the dashboard.
-function campusLink(raw: unknown): string | undefined {
+function campusLink(raw: unknown, base = 'https://online.uestc.edu.cn/'): string | undefined {
   if (typeof raw !== 'string' || !raw.trim()) return;
   try {
-    const url = new URL(raw, 'https://online.uestc.edu.cn/');
+    const url = new URL(raw, base);
     if (url.protocol !== 'https:' || url.username || url.password) return;
     if (url.hostname === 'uestc.edu.cn' || url.hostname.endsWith('.uestc.edu.cn')) return url.href;
   } catch {
@@ -18,7 +18,7 @@ function campusLink(raw: unknown): string | undefined {
   }
 }
 
-export function noticeParts(content: string, files?: unknown): NoticePart[] {
+export function noticeParts(content: string, files?: unknown, base?: string): NoticePart[] {
   const parts: NoticePart[] = [];
   function append(text: string, href?: string) {
     if (!text) return;
@@ -33,12 +33,12 @@ export function noticeParts(content: string, files?: unknown): NoticePart[] {
   let link: string | undefined;
   for (const token of html.split(/(<\/?[a-z][^<>]*>)/i)) {
     if (/^<a\b/i.test(token)) {
-      link = campusLink(parseAttributes(token).href);
+      link = campusLink(parseAttributes(token).href, base);
     } else if (/^<\/a\b/i.test(token)) {
       link = undefined;
     } else if (/^<img\b/i.test(token)) {
       const attrs = parseAttributes(token);
-      const src = campusLink(attrs.src);
+      const src = campusLink(attrs.src, base);
       if (src || attrs.alt) append(attrs.alt || '查看图片', src);
     } else if (/^<(?:br\b|\/(?:p|div|li|tr|h[1-6])\b)/i.test(token)) {
       append('\n');
@@ -59,7 +59,7 @@ export function noticeParts(content: string, files?: unknown): NoticePart[] {
   }
   if (Array.isArray(files)) {
     for (const file of files) {
-      const url = campusLink(file?.url);
+      const url = campusLink(file?.url, base);
       if (!url) continue;
       append('\n');
       append(sanitizeExternalText(String(file.name || '查看附件'), 180), url);

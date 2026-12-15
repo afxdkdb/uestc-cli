@@ -2,6 +2,7 @@ import type { UestcAuth } from '../auth/idas.js';
 import type { AcademicCacheStore } from '../core/config.js';
 import { addDaysUtc, formatUtcYmd, parseIsoDate, UESTC_PERIOD_TIMES } from '../core/ics.js';
 import type { CourseItem, ExamItem } from './eams.js';
+import { getJwcNotices, type JwcNotice } from './jwc.js';
 import type {
   CampusLifeService,
   NextBusDeparture,
@@ -88,7 +89,8 @@ export interface TodayBriefReport {
   };
   inbox?: PortalInboxReport;
   loans?: { currentLoanCount: number };
-  notices: PortalNoticeItem[];
+  notices: (PortalNoticeItem | JwcNotice)[];
+  jwcUnavailable?: string[];
   nextBus: {
     nowBeijing: string;
     dayType: 'weekday' | 'weekend';
@@ -205,6 +207,7 @@ export class TodayService {
     offline?: boolean;
     nowDate?: Date;
     includeInboxDetails?: boolean;
+    includeJwcNotices?: boolean;
   } = {}): Promise<TodayBriefReport> {
     const now = options.nowDate ?? new Date();
     const bj = new Date(now.getTime() + 8 * 3600 * 1000);
@@ -256,6 +259,7 @@ export class TodayService {
     let inbox: PortalInboxReport | undefined;
     let loans: { currentLoanCount: number } | undefined;
     let notices: PortalNoticeItem[] = [];
+    const publicNotices = options.includeJwcNotices && !options.offline ? getJwcNotices(this.auth.http) : null;
 
     const hasSession = this.auth.cookies.hasCookie('CASTGC');
     if (!options.offline && hasSession) {
@@ -397,6 +401,12 @@ export class TodayService {
       }
     }
 
+    const jwc = await publicNotices;
+    if (jwc) {
+      notices = [...notices, ...jwc.notices].sort((a, b) =>
+        Number(b.isTop) - Number(a.isTop) || b.publishTime.localeCompare(a.publishTime)
+      );
+    }
     const finalPrincipal = this.auth.getPrincipal() ?? (!hasSession ? (cache.principal ?? null) : null);
 
     return {
@@ -425,6 +435,7 @@ export class TodayService {
       ...(inbox ? { inbox } : {}),
       ...(loans ? { loans } : {}),
       notices,
+      ...(jwc?.unavailable.length ? { jwcUnavailable: jwc.unavailable } : {}),
       nextBus,
       alerts,
       degraded,

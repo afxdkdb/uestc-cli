@@ -18,6 +18,7 @@ import {
   buildScheduleIcsEvents,
   EamsService,
 } from '../modules/eams.js';
+import { getJwcNoticeDetail } from '../modules/jwc.js';
 import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from '../modules/life.js';
 import type { PowerService } from '../modules/power.js';
 import type { TodayService } from '../modules/today.js';
@@ -230,7 +231,7 @@ export async function exportStaticDashboardHtml(
   offline = false
 ): Promise<{ file: string; generatedAt: number }> {
   writeDiag(offline ? '正在基于本地缓存生成离线静态 HTML 快照...' : '正在采集实时校园数据并生成静态 HTML 快照...');
-  const rawBrief = await deps.today.buildBrief({ offline });
+  const rawBrief = await deps.today.buildBrief({ offline, includeJwcNotices: true });
   const rawCache = loadOwnAcademicCache(deps);
   let powerTrend = null;
   let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
@@ -433,7 +434,7 @@ export async function startUiServer(
       // Keep names and message bodies exclusive to authenticated, live dashboards.
       const account = deps.auth.getPrincipal();
       const [brief, displayName] = await Promise.all([
-        deps.today.buildBrief({ offline: false, includeInboxDetails: true }),
+        deps.today.buildBrief({ offline: false, includeInboxDetails: true, includeJwcNotices: true }),
         deps.life.getPortalDisplayName().catch(() => undefined),
       ]);
       if (account !== deps.auth.getPrincipal()) {
@@ -467,7 +468,10 @@ export async function startUiServer(
     }
 
     if (req.method === 'GET' && url.pathname === '/api/notice/detail') {
-      const data = await deps.life.getPortalNoticeDetail(url.searchParams.get('id') ?? '');
+      const id = url.searchParams.get('id') ?? '';
+      const data = id.startsWith('jwc:')
+        ? await getJwcNoticeDetail(deps.auth.http, id)
+        : await deps.life.getPortalNoticeDetail(id);
       sendJson(res, 200, { ok: true, data }, extraSecrets());
       return;
     }

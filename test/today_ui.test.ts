@@ -94,6 +94,75 @@ describe('modules/today + new life APIs + local UI server security', () => {
     }
   });
 
+  it('combines public academic notices without a portal session and isolates failed sections', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-jwc-'));
+    try {
+      let requests = 0, failTeacher = false;
+      const origin = 'https://www.jwc.uestc.edu.cn';
+      const row = (url: string, title: string, day: string) =>
+        `<a href="${url}"><h3><p>${title}</p><img src="new.png"></h3><span>${day}</span></a>`;
+      const fetchImpl: FetchLike = async (input, init) => {
+        requests++;
+        assert.equal(new Headers(init?.headers).has('cookie'), false);
+        assert.equal(init?.redirect, 'manual');
+        const url = String(input);
+        if (url === origin + '/tzgg/xsswgg.htm') {
+          const item = row('../info/1126/101.htm', '课程 &amp; 考试', '2026-10-10');
+          return new Response(item + item + row('https://example.org/info/1126/102.htm', '外部', '2026-12-15'),
+            { headers: { 'Set-Cookie': 'page=public; Path=/' } });
+        }
+        if (url === origin + '/tzgg/jsswgg.htm') {
+          return failTeacher ? new Response('unavailable', { status: 503 })
+            : new Response(row('/info/1128/104.htm', '教学安排', '2026-12-15'));
+        }
+        assert.equal(url, origin + '/info/1126/101.htm');
+        return new Response('<div>菜单</div><div id="vsb_content"><div><p>考试安排</p><script>ignore()</script></div>' +
+          '<a href="/system/file?id=2&amp;part=3">附件</a><a href="javascript:alert()">文字</a></div><p>页脚</p>');
+      };
+      const store = new ConfigStore(tmp);
+      const auth = new UestcAuth({ store, httpConfig: { fetchImpl } });
+      auth.cookies.setManual({
+        name: 'private', value: 'local', domain: 'www.jwc.uestc.edu.cn',
+        hostOnly: true, path: '/', secure: true, httpOnly: true,
+      });
+      const sub = new SubsystemManager(auth);
+      const life = new CampusLifeService(auth, sub);
+      const power = new PowerService(auth, sub, store);
+      const today = new TodayService(auth, power, life);
+      await today.buildBrief({ offline: true, includeJwcNotices: true });
+      assert.equal(requests, 0);
+      const ui = await startUiServer({ auth, life, power, today, eams: new EamsService(auth, sub) }, { port: 0 });
+      try {
+        const launch = await rawHttpGet(ui.port, ui.launchUrl.slice(ui.baseUrl.length));
+        const Cookie = launch.headers['set-cookie']![0]!.split(';')[0]!;
+        const get = (route: string) => rawHttpGet(ui.port, route, { Cookie });
+        const brief = JSON.parse((await get('/api/dashboard')).body).data.brief;
+        assert.deepEqual(brief.notices.map((n: { source: string }) => n.source), ['教师事务公告', '学生事务公告']);
+        assert.equal(brief.notices[1].title, '课程 & 考试');
+        assert.equal(brief.notices[1].originalUrl, origin + '/info/1126/101.htm');
+        const route = '/api/notice/detail?id=jwc%3A1126%3A101';
+        assert.equal((await rawHttpGet(ui.port, route)).status, 401);
+        assert.equal((await get(route + '%2Fextra')).status, 400);
+        assert.equal(requests, 2);
+        const detail = JSON.parse((await get(route)).body).data;
+        assert.equal(detail.id, 'jwc:1126:101');
+        assert.deepEqual(detail.parts, [
+          { text: '考试安排\n\n' }, { text: '附件', href: origin + '/system/file?id=2&part=3' }, { text: '文字' },
+        ]);
+        assert.equal(auth.cookies.hasCookie('page'), false);
+        failTeacher = true;
+        const partial = await today.buildBrief({ includeJwcNotices: true });
+        assert.deepEqual(partial.jwcUnavailable, ['教师事务公告']);
+        assert.equal(partial.notices.length, 1);
+        assert.equal(partial.notices[0]?.id, detail.id);
+      } finally {
+        await ui.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('reads only a matching portal name for the greeting without changing the signed-in account', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-greeting-'));
     try {

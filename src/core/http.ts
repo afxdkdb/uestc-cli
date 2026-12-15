@@ -258,9 +258,9 @@ export class SafeHttpClient {
     this.allowLoopbackForTest = cfg.allowLoopbackForTest ?? false;
   }
 
-  clone(overrides: { useWebVpn?: boolean; timeoutMs?: number } = {}): SafeHttpClient {
+  clone(overrides: { useWebVpn?: boolean; timeoutMs?: number; cookies?: CookieJar } = {}): SafeHttpClient {
     return new SafeHttpClient({
-      cookies: this.cookies,
+      cookies: overrides.cookies ?? this.cookies,
       timeoutMs: overrides.timeoutMs ?? this.timeoutMs,
       useWebVpn: overrides.useWebVpn ?? this.useWebVpn,
       userAgent: this.userAgent,
