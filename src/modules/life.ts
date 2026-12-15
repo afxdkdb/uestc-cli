@@ -109,7 +109,7 @@ function isPortalAuthError(json: Record<string, unknown>): boolean {
   );
 }
 
-const SHUTTLE_DEPARTURES: Record<'qsh-sh' | 'sh-qsh', { weekday: string[]; weekend: string[] }> = {
+export const SHUTTLE_DEPARTURES: Record<'qsh-sh' | 'sh-qsh', { weekday: string[]; weekend: string[] }> = {
   'qsh-sh': {
     weekday: ['07:10', '07:20', '07:30', '07:45', '08:00', '08:30', '10:20', '12:15', '13:30', '16:40', '17:40', '18:30', '20:30', '21:30'],
     weekend: ['08:00', '09:30', '12:30', '16:30', '18:30', '21:00'],

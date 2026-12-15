@@ -80,54 +80,120 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
 // Set UESTC_TEST_BROWSER to a Chromium executable to exercise layout without a browser dependency.
 const browser = process.env.UESTC_TEST_BROWSER;
 it('fills each course interval including partial and complete overlaps', { skip: !browser }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
-  try {
-    const html = renderDashboardHtml({ nonce, staticSnapshot: snapshot });
-    const probe = `<script nonce="${nonce}">
-      const byId = id => document.getElementById(id);
-      const rect = node => node.getBoundingClientRect();
-      const aligned = (a, b) => Math.abs(a - b) < 1;
-      function check() {
-        const rows = Array.from(document.querySelectorAll('tbody .tt-period'), rect);
-        const columns = Array.from(document.querySelectorAll('thead th'), rect);
-        const cells = Array.from(document.querySelectorAll('.tt-block'));
-        const expected = window.__UESTC_STATIC__.cache.schedule.courses;
-        if (cells.length !== expected.length) throw Error('missing courses');
-        for (const course of expected) {
-          const { dayOfWeek, startSection, endSection } = course.slots[0];
-          const button = cells.find(cell => cell.querySelector('.tt-name').textContent === course.courseName);
-          const box = rect(button);
-          const column = columns[dayOfWeek];
-          if (!aligned(box.top, rows[startSection - 1].top) || !aligned(box.bottom, rows[endSection - 1].bottom))
-            throw Error('incorrect period for ' + course.courseName);
-          if (box.left < column.left - 1 || box.right > column.right + 1 || box.width === 0)
-            throw Error('incorrect day for ' + course.courseName);
-          for (const other of cells) {
-            if (other === button) continue;
-            const b = rect(other);
-            if (Math.min(b.right, box.right) > Math.max(b.left, box.left) &&
-                Math.min(b.bottom, box.bottom) > Math.max(b.top, box.top))
-              throw Error('obscured course ' + course.courseName);
-          }
+  const html = renderDashboardHtml({ nonce, staticSnapshot: snapshot });
+  const probe = `<script nonce="${nonce}">
+    const byId = id => document.getElementById(id);
+    const rect = node => node.getBoundingClientRect();
+    const aligned = (a, b) => Math.abs(a - b) < 1;
+    function check() {
+      const rows = Array.from(document.querySelectorAll('tbody .tt-period'), rect);
+      const columns = Array.from(document.querySelectorAll('thead th'), rect);
+      const cells = Array.from(document.querySelectorAll('.tt-block'));
+      const expected = window.__UESTC_STATIC__.cache.schedule.courses;
+      if (cells.length !== expected.length) throw Error('missing courses');
+      for (const course of expected) {
+        const { dayOfWeek, startSection, endSection } = course.slots[0];
+        const button = cells.find(cell => cell.querySelector('.tt-name').textContent === course.courseName);
+        const box = rect(button);
+        const column = columns[dayOfWeek];
+        if (!aligned(box.top, rows[startSection - 1].top) || !aligned(box.bottom, rows[endSection - 1].bottom))
+          throw Error('incorrect period for ' + course.courseName);
+        if (box.left < column.left - 1 || box.right > column.right + 1 || box.width === 0)
+          throw Error('incorrect day for ' + course.courseName);
+        for (const other of cells) {
+          if (other === button) continue;
+          const b = rect(other);
+          if (Math.min(b.right, box.right) > Math.max(b.left, box.left) &&
+              Math.min(b.bottom, box.bottom) > Math.max(b.top, box.top))
+            throw Error('obscured course ' + course.courseName);
         }
       }
-      try {
-        byId('nav-schedule').click();
-        check();
-        byId('btnNextWeek').click();
-        check();
-        byId('btnThisWeek').click();
-        check();
-        const exports = document.querySelectorAll('[data-export]');
-        if (!byId('btnSync').disabled || exports.length !== 3 || [...exports].some(button => !button.disabled))
-          throw Error('offline controls');
-        document.body.textContent = 'layout passed';
-      } catch (err) {
-        document.body.textContent = err.message;
+    }
+    try {
+      byId('nav-schedule').click();
+      check();
+      byId('btnNextWeek').click();
+      check();
+      byId('btnThisWeek').click();
+      check();
+      const exports = document.querySelectorAll('[data-export]');
+      if (!byId('btnSync').disabled || exports.length !== 3 || [...exports].some(button => !button.disabled))
+        throw Error('offline controls');
+      if (byId('busNowMeta').textContent !== '截至 08:00') throw Error('snapshot time changed');
+      document.body.textContent = 'layout passed';
+    } catch (err) {
+      document.body.textContent = err.message;
+    }
+  </script>`;
+  checkInBrowser(html.replace('</body>', probe + '</body>'), 'layout passed');
+});
+
+it('updates both shuttle panels at minute boundaries without refetching the dashboard', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    let now = Date.parse('2026-09-11T13:28:45+08:00'), requests = 0;
+    const timers = new Map();
+    Date.now = () => now;
+    window.setTimeout = (fn, ms) => { timers.set(fn, ms); return fn; };
+    window.clearTimeout = id => timers.delete(id);
+    const brief = ${JSON.stringify(snapshot.brief)};
+    brief.nextBus.departures = [{ direction: 'qsh-sh' }, { direction: 'sh-qsh' }];
+    window.fetch = async () => {
+      requests++;
+      return { ok: true, json: async () => ({ ok: true, data: { brief } }) };
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', () => {
+      const byId = id => document.getElementById(id);
+      function check(time, outbound, inbound) {
+        for (const id of ['busNowMeta', 'routeClock']) {
+          if (!byId(id).textContent.includes(time)) throw Error(id + ' clock mismatch at ' + time);
+        }
+        for (const id of ['todayBusList', 'fullBusList']) {
+          const routes = byId(id).querySelectorAll('.route');
+          if (!routes[0].textContent.includes(outbound) || !routes[1].textContent.includes(inbound))
+            throw Error(id + ' departures mismatch at ' + time);
+        }
+        if (requests !== 1 || timers.size !== 1) throw Error('unexpected requests or timers');
       }
-    </script>`;
+      function tick(delay) {
+        const [[fn, ms]] = timers;
+        if (ms !== delay) throw Error('timer not aligned to the minute');
+        timers.delete(fn);
+        now += ms;
+        fn();
+      }
+      try {
+        check('13:28', '2 分钟后', '2 分钟后');
+        tick(15000);
+        check('13:29', '1 分钟后', '1 分钟后');
+        tick(60000);
+        check('13:30', '16:40', '15:30');
+        if (byId('fullBusList').querySelector('.later').textContent.includes('13:30')) throw Error('stale departure');
+        let hidden = true;
+        Object.defineProperty(document, 'hidden', { get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (timers.size) throw Error('hidden tab kept its timer');
+        now = Date.parse('2026-09-11T23:59:30+08:00');
+        hidden = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        check('23:59', '明日首班 08:00', '明日首班 08:00');
+        tick(30000);
+        check('00:00', '08:00', '08:00');
+        if (!byId('busDay').textContent.includes('周末')) throw Error('wrong day type');
+        document.body.textContent = 'shuttle passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'shuttle passed');
+});
+
+function checkInBrowser(html: string, expected: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
+  try {
     const file = path.join(dir, 'dashboard.html');
-    fs.writeFileSync(file, html.replace('</body>', probe + '</body>'));
+    fs.writeFileSync(file, html);
     const dom = execFileSync(
       browser!,
       [
@@ -143,8 +209,8 @@ it('fills each course interval including partial and complete overlaps', { skip:
       ],
       { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 }
     );
-    assert.equal(dom.match(/<body>([^<]+)<\/body>/)?.[1]?.trim(), 'layout passed');
+    assert.equal(dom.match(/<body>([^<]+)<\/body>/)?.[1]?.trim(), expected);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
-});
+}

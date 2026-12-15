@@ -1,5 +1,6 @@
 import type { AcademicCacheStore, PowerSnapshot } from '../core/config.js';
 import type { PowerTrendReport } from '../modules/power.js';
+import { SHUTTLE_DEPARTURES } from '../modules/life.js';
 import type { TodayBriefReport } from '../modules/today.js';
 import { campus, dashboardTemplates, icon } from './art.js';
 import { dashboardStyles } from './dashboard-styles.js';
@@ -758,6 +759,57 @@ ${bootstrapCode}
     }
   }
 
+  const shuttleTimes = ${staticSnapshot ? 'null' : safeJsonForScript(SHUTTLE_DEPARTURES)};
+  // Recompute from the clock so a sleeping tab never has to replay missed ticks.
+  const busDayType = (day) => day % 7 === 0 || day % 7 === 6 ? 'weekend' : 'weekday';
+  let busTimer;
+  function updateBusPanel() {
+    clearTimeout(busTimer);
+    if (!state.brief) return;
+    const bus = state.brief.nextBus || {};
+    let { nowBeijing = state.brief.beijingTime, dayType, departures = [] } = bus;
+    if (!state.isStatic) {
+      const now = Date.now();
+      const bj = new Date(now + 8 * 3600000);
+      const minute = bj.getUTCHours() * 60 + bj.getUTCMinutes();
+      nowBeijing = bj.toISOString().slice(11, 16);
+      dayType = busDayType(bj.getUTCDay());
+      const nextDayType = busDayType(bj.getUTCDay() + 1);
+      departures = departures.map((route) => {
+        const times = shuttleTimes[route.direction];
+        if (!times) return route;
+        const upcoming = times[dayType].filter((time) => time > nowBeijing).slice(0, 3);
+        const nextTime = upcoming[0] || null;
+        const [hour, min] = nextTime ? nextTime.split(':').map(Number) : [];
+        return {
+          ...route,
+          upcoming,
+          nextTime,
+          minutesUntil: nextTime ? hour * 60 + min - minute : null,
+          nextDayFirst: times[nextDayType][0],
+          nextDayType,
+        };
+      });
+      if (!document.hidden) busTimer = setTimeout(updateBusPanel, 60000 - now % 60000);
+    }
+    for (const clock of [$('busNowMeta'), $('routeClock')]) {
+      clock.textContent = nowBeijing ? (state.isStatic ? '截至 ' : '北京时间 ') + nowBeijing : '';
+      clock.title = state.isStatic ? '离线快照' : '按内置时刻表每分钟更新，实际班次以校车预约为准';
+    }
+    $('busDay').textContent = dayType === 'weekday' ? '工作日班次' : dayType ? '周末班次' : '';
+    renderBusList($('todayBusList'), departures);
+    renderBusList($('fullBusList'), departures, true);
+  }
+  if (!state.isStatic) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearTimeout(busTimer);
+      else updateBusPanel();
+    });
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) updateBusPanel();
+    });
+  }
+
   function renderNotices(box, notices, brief) {
     clear(box);
     if (!notices.length) return empty(box, 'speaker', '暂无校内通知', '', 'green');
@@ -777,18 +829,13 @@ ${bootstrapCode}
 
   function renderTodayView() {
     const b = state.brief,
-      n = b.nextBus || {},
       notices = b.notices || [];
     renderClassList($('todayClassesList'), b.todayClasses, '今天');
     renderClassList($('tomorrowClassesList'), b.tomorrowClasses, '明天');
     updateClassDay();
     renderExamsList($('todayExamsList'), b.upcomingExams);
     renderExamsList($('allExamsList'), state.exams?.length ? state.exams : b.upcomingExams);
-    const now = n.nowBeijing || b.beijingTime;
-    $('routeClock').textContent = $('busNowMeta').textContent = now ? '截至 ' + now : '';
-    $('busDay').textContent = n.dayType === 'weekday' ? '工作日班次' : n.dayType ? '周末班次' : '';
-    renderBusList($('todayBusList'), n.departures);
-    renderBusList($('fullBusList'), n.departures, true);
+    updateBusPanel();
     renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
     renderNotices($('inboxNoticesList'), notices, false);
   }
