@@ -80,7 +80,9 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
       'https://xgb.uestc.edu.cn/',
       'https://eportal.uestc.edu.cn/new/index.html?browser=no',
       'https://ms.uestc.edu.cn/',
+      'https://cxxl.uestc.edu.cn/System/Home/Default',
     ]);
+    assert.match(sites.at(-1)![0], /aria-label="大创（在新标签页打开）"/);
     let resources = html;
     for (const [anchor, href] of sites) {
       assert.match(anchor, /target="_blank"/);
