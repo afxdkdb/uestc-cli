@@ -476,6 +476,27 @@ h1 {
   #downloadExport { flex: 1; }
 }
 .view > .card + .card { margin-top: var(--gap); }
+.campus-links { margin-top: var(--gap); }
+.campus-sites {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.campus-sites a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  color: var(--ink);
+  background: var(--soft);
+}
+.campus-sites .tint { width: 40px; height: 40px; background: var(--surface); }
+.campus-sites small { display: block; font-size: 13px; margin-top: 2px; color: var(--sub); }
+.campus-sites .i-arrow { margin-left: auto; transform: rotate(-45deg); transition: transform 0.18s; }
+.campus-sites a:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px currentColor; }
+.campus-sites a:is(:hover, :focus-visible) .i-arrow { transform: translate(2px, -2px) rotate(-45deg); }
 .section-head,
 .row,
 .chart-label,
