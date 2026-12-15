@@ -213,6 +213,7 @@ describe('modules/today + new life APIs + local UI server security', () => {
       // 2026-12-14 is Monday of Week 16 (since 2026-08-31 is Week 1 Monday)
       const brief = await today.buildBrief({ nowDate: new Date('2026-12-14T01:00:00Z') });
       assert.equal(brief.term?.currentWeek, 16);
+      assert.equal(brief.tomorrowWeek, 16);
       assert.equal(brief.todayClasses.length, 1);
       assert.equal(brief.upcomingExams.length, 1);
       assert.equal(brief.upcomingExams[0]?.daysLeft, 6);
@@ -301,6 +302,17 @@ describe('modules/today + new life APIs + local UI server security', () => {
         assert.equal(icsRes.status, 200);
         assert.ok(icsRes.body.includes('BEGIN:VCALENDAR\r\n'));
 
+        for (const kind of ['schedule', 'exams']) {
+          const xlsx = await rawHttpGet(ui.port, '/api/xlsx/' + kind, {
+            Host: `127.0.0.1:${ui.port}`,
+            Cookie: cookiePair,
+          });
+          assert.equal(xlsx.status, 200);
+          assert.match(String(xlsx.headers['content-type']), /spreadsheetml.sheet/);
+          assert.ok(String(xlsx.headers['content-disposition']).includes(kind + '.xlsx'));
+          assert.ok(xlsx.body.startsWith('PK'));
+        }
+
         // 7) CSRF protection on POST without X-Uestc-Ui or with cross-origin Origin
         const csrf1 = await rawHttpGet(
           ui.port,
@@ -364,7 +376,7 @@ describe('modules/today + new life APIs + local UI server security', () => {
         const realDir = path.join(tmp, 'real-dir');
         fs.mkdirSync(realDir);
         const symDir = path.join(tmp, 'sym-dir');
-        fs.symlinkSync(realDir, symDir);
+        fs.symlinkSync(realDir, symDir, 'dir');
         await assert.rejects(
           () => exportStaticDashboardHtml({ auth, eams, power, life, today }, path.join(symDir, 'nested', 'out.html'), true),
           (e: unknown) => e instanceof AppError && e.kind === 'security'
@@ -464,6 +476,8 @@ describe('modules/today + new life APIs + local UI server security', () => {
       const icsBuilt = buildExamIcsEvents(parsedExams);
       assert.equal(icsBuilt.events.length, 1);
       assert.equal(icsBuilt.skippedUnparseable, 1);
+      const localized = buildExamIcsEvents([{ ...parsedExams[0]!, timeRange: '09：00–11：00' }]);
+      assert.equal(localized.events[0]?.endTime, '1100');
 
       // Same-day finished exam is excluded from upcomingExams when nowMinutes is past endTime
       const sameDayUpcoming = computeUpcomingExams(

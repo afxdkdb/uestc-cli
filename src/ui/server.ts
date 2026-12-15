@@ -1,3 +1,4 @@
+import { renderCalendarXlsx } from '../core/calendar-xlsx.js';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -176,10 +177,10 @@ async function drainLimitedRequestBody(req: http.IncomingMessage): Promise<void>
   }
 }
 
-function buildScheduleIcsFromCache(deps: UiServerDeps, explicitStartDate?: string): string {
+function scheduleFromCache(deps: UiServerDeps, explicitStartDate?: string) {
   const cache = loadOwnAcademicCache(deps);
   if (!cache.schedule || cache.schedule.courses.length === 0) {
-    throw new AppError('input', '尚无本地课表缓存，请先点击「同步教务课表」');
+    throw new AppError('input', '尚无本地课表缓存，请先点击「同步课表」');
   }
   const semId = cache.schedule.semesterId;
   let startDate: string | undefined;
@@ -208,16 +209,16 @@ function buildScheduleIcsFromCache(deps: UiServerDeps, explicitStartDate?: strin
     );
   }
   const events = buildScheduleIcsEvents(cache.schedule.courses, startDate);
-  return renderIcs(`UESTC 课表 (${semId})`, events);
+  return { name: `UESTC 课表 (${semId})`, events, skipped: 0 };
 }
 
-function buildExamsIcsFromCache(deps: UiServerDeps): string {
+function examsFromCache(deps: UiServerDeps) {
   const cache = loadOwnAcademicCache(deps);
   if (!cache.exams || cache.exams.exams.length === 0) {
-    throw new AppError('input', '尚无本地考表缓存，请先点击「同步教务课表」');
+    throw new AppError('input', '尚无本地考表缓存，请先点击「同步课表」');
   }
   const built = buildExamIcsEvents(cache.exams.exams);
-  return renderIcs(`UESTC 考表 (${cache.exams.semesterId})`, built.events);
+  return { name: `UESTC 考表 (${cache.exams.semesterId})`, events: built.events, skipped: built.skippedUnparseable };
 }
 
 export async function exportStaticDashboardHtml(
@@ -474,26 +475,22 @@ export async function startUiServer(
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/ics/schedule') {
-      const explicitStart = url.searchParams.get('startDate') ?? undefined;
-      const ics = buildScheduleIcsFromCache(deps, explicitStart);
+    const download = /^\/api\/(ics|xlsx)\/(schedule|exams)$/.exec(url.pathname);
+    if (req.method === 'GET' && download) {
+      const [, format, kind] = download;
+      const { name, events, skipped } = kind === 'schedule'
+        ? scheduleFromCache(deps, url.searchParams.get('startDate') ?? undefined)
+        : examsFromCache(deps);
+      if (!events.length) throw new AppError('input', '没有可导出的日程，请检查日期和时间');
+      const excel = format === 'xlsx';
+      const content = excel ? renderCalendarXlsx(events) : renderIcs(name, events);
       applySecurityHeaders(res);
       res.writeHead(200, {
-        'Content-Type': 'text/calendar; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="uestc-schedule.ics"',
+        'Content-Type': excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/calendar; charset=utf-8',
+        'Content-Disposition': `attachment; filename="uestc-${kind}.${format}"`,
+        'X-Skipped-Events': skipped,
       });
-      res.end(ics);
-      return;
-    }
-
-    if (req.method === 'GET' && url.pathname === '/api/ics/exams') {
-      const ics = buildExamsIcsFromCache(deps);
-      applySecurityHeaders(res);
-      res.writeHead(200, {
-        'Content-Type': 'text/calendar; charset=utf-8',
-        'Content-Disposition': 'attachment; filename="uestc-exams.ics"',
-      });
-      res.end(ics);
+      res.end(content);
       return;
     }
 

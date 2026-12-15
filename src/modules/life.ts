@@ -7,7 +7,7 @@ import {
 } from '../auth/subsystem.js';
 import { AppError } from '../core/errors.js';
 import { extractHtmlTables, stripHtmlTags } from '../core/html.js';
-import { addDaysUtc, formatUtcYmd, parseIsoDate, renderIcs, writeIcsFile, type IcsEvent } from '../core/ics.js';
+import { addDaysUtc, formatUtcYmd, parseIsoDate, writeCalendarFile, type IcsEvent } from '../core/ics.js';
 import { redactUrl, sanitizeExternalText } from '../core/redact.js';
 import { toWebVpnUrl } from '../core/webvpn.js';
 import { ONLINE_SITE_BASE } from './power.js';
@@ -862,12 +862,13 @@ export class CampusLifeService {
     });
   }
 
-  getCalendar(options: { year?: string; icsPath?: string; nowDate?: Date } = {}): {
+  getCalendar(options: { year?: string; icsPath?: string; xlsxPath?: string; nowDate?: Date } = {}): {
     today: string;
     currentTerm: CampusCalendarTerm | null;
     currentWeek: number | null;
     terms: CampusCalendarTerm[];
     ics?: { file: string; events: number };
+    xlsx?: { file: string; events: number };
   } {
     const now = options.nowDate ?? new Date();
     const bjNow = new Date(now.getTime() + 8 * 3600 * 1000);
@@ -891,8 +892,8 @@ export class CampusLifeService {
       }
     }
 
-    let icsMeta: { file: string; events: number } | undefined;
-    if (options.icsPath) {
+    let exportMeta: { file: string; events: number } | undefined;
+    if (options.icsPath || options.xlsxPath) {
       const events: IcsEvent[] = [];
       for (const term of terms) {
         const start = parseIsoDate(term.startDate);
@@ -908,8 +909,8 @@ export class CampusLifeService {
           });
         }
       }
-      const saved = writeIcsFile(options.icsPath, renderIcs('UESTC 校历', events));
-      icsMeta = { file: saved, events: events.length };
+      const saved = writeCalendarFile(options, 'UESTC 校历', events);
+      exportMeta = { file: saved, events: events.length };
     }
 
     return {
@@ -917,7 +918,7 @@ export class CampusLifeService {
       currentTerm,
       currentWeek,
       terms,
-      ...(icsMeta ? { ics: icsMeta } : {}),
+      ...(exportMeta ? (options.xlsxPath ? { xlsx: exportMeta } : { ics: exportMeta }) : {}),
     };
   }
 

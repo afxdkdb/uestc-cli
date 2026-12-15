@@ -112,10 +112,10 @@ uestc ui --export-html campus.html            # 导出独立离线静态 HTML �
 ```bash
 uestc eams sync --webvpn                      # 一键同步学期、课表与期末考表到本地加密缓存（后续可离线秒查）
 uestc eams semesters --webvpn
-uestc eams schedule --webvpn [--offline | --refresh] [--ics schedule.ics]
+uestc eams schedule --webvpn [--offline | --refresh] [--ics schedule.ics | --xlsx schedule.xlsx]
 uestc eams grades --webvpn [--semester <id> | --all | --usual]
 uestc eams gpa --webvpn
-uestc eams exams --webvpn [--type 1|2|3|4|all] [--offline | --refresh] [--ics exams.ics]
+uestc eams exams --webvpn [--type 1|2|3|4|all] [--offline | --refresh] [--ics exams.ics | --xlsx exams.xlsx]
 uestc eams profile --webvpn
 uestc eams classroom --webvpn [--date YYYY-MM-DD] [--campus <id>] [--building <id>] [--sections 1-2]
 ```
@@ -123,7 +123,7 @@ uestc eams classroom --webvpn [--date YYYY-MM-DD] [--campus <id>] [--building <i
 ### 研究生培养系统（`uestc grad`）
 ```bash
 uestc grad profile
-uestc grad schedule [--term <学期>] [--ics grad.ics --start-date 2026-08-31]
+uestc grad schedule [--term <学期>] [--ics grad.ics | --xlsx grad.xlsx] [--start-date 2026-08-31]
 uestc grad grades
 uestc grad exams
 ```
@@ -155,7 +155,7 @@ uestc lib search "信号与系统" --limit 10      # 图书馆 OPAC 馆藏检索
 uestc lib detail <recordId>                   # 精确索书号与清水河/沙河在架状态（免认证）
 uestc lib loans                               # 本人当前在借图书册数
 uestc teacher search "张" --limit 10          # 成电教师主页检索（faculty.uestc.edu.cn）
-uestc calendar [--year 2026-2027] [--ics uestc-cal.ics]  # 免认证校历与当前教学周
+uestc calendar [--year 2026-2027] [--ics uestc-cal.ics | --xlsx uestc-cal.xlsx]  # 免认证校历与当前教学周
 uestc bus next [--route qsh-sh|sh-qsh|all]    # 清水河↔沙河下一班校车实时倒计时（免认证）
 uestc bus [--route qsh-sh|sh-qsh|campus|all]  # 免认证班车完整参考时刻
 uestc sso check webvpn                        # 子系统 SSO 连通性探测

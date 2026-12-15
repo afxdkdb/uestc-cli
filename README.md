@@ -90,6 +90,19 @@ uestc ui --export-html ./campus-today.html --offline
 | 校园网认证 | `uestc net types` / `uestc net status --type qsh-edu` | 校内深澜 SRUN 登录、查状态与注销 |
 | WebVPN 链接转换 | `uestc webvpn url https://eams.uestc.edu.cn/eams/login.action` | 本地离线计算校外 WebVPN 访问链接 |
 
+### 导出课表、考表和校历
+
+在控制台点击「导出课表」或「导出考表」，选择 **日历（.ics）** 或 **Excel（.xlsx）**。前者可导入 Apple 日历、Google 日历和 Outlook，后者可按日期、课程和地点筛选。时间均按北京时间显示，离线 HTML 快照不提供下载。
+
+命令行每次选一种格式，省略扩展名时会自动补全。研究生课表还需提供第 1 周周一的日期。
+
+```bash
+uestc calendar --xlsx 校历
+uestc eams schedule --offline --ics 课表
+uestc eams exams --offline --xlsx 考表
+uestc grad schedule --xlsx 研究生课表 --start-date 2026-08-31
+```
+
 ## 支持的 AI Agent
 
 | 工具 | Skill 加载路径 | 说明 |

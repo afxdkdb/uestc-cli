@@ -2,7 +2,7 @@ import type { UestcAuth } from '../auth/idas.js';
 import { looksUnauthenticated, type SubsystemManager } from '../auth/subsystem.js';
 import { AppError } from '../core/errors.js';
 import { extractHtmlTables } from '../core/html.js';
-import { renderIcs, writeIcsFile } from '../core/ics.js';
+import { writeCalendarFile } from '../core/ics.js';
 import { redactUrl, sanitizeExternalText } from '../core/redact.js';
 import {
   buildScheduleIcsEvents,
@@ -157,7 +157,7 @@ export function parseGradSchedule(body: string, sourceUrl: string): CourseItem[]
       /^[1-7]$/.exec(rawDay.trim())?.[0] ??
       '';
     const dayOfWeek = dayMap[dayKey] ?? 1;
-    const secMatch = /(\d{1,2})\s*[-~至]\s*(\d{1,2})/.exec(rawSec);
+    const secMatch = /(\d{1,2})\s*[-~至–—～]\s*(\d{1,2})/.exec(rawSec);
     const singleSecMatch = secMatch ? null : /(\d{1,2})/.exec(rawSec);
     const startSection = secMatch
       ? Number.parseInt(secMatch[1]!, 10)
@@ -232,12 +232,14 @@ export class GradService {
   async getSchedule(options: {
     term?: string;
     icsPath?: string;
+    xlsxPath?: string;
     startDate?: string;
   } = {}): Promise<{
     term?: string;
     count: number;
     courses: CourseItem[];
     ics?: { file: string; events: number };
+    xlsx?: { file: string; events: number };
   }> {
     const courses = await this.subsystems.withReadRetry('yjsjy', async () => {
       const url = options.term
@@ -248,21 +250,21 @@ export class GradService {
       return parseGradSchedule(resp.body, url);
     });
 
-    let icsMeta: { file: string; events: number } | undefined;
-    if (options.icsPath) {
+    let exportMeta: { file: string; events: number } | undefined;
+    if (options.icsPath || options.xlsxPath) {
       if (!options.startDate) {
-        throw new AppError('input', '导出研究生课表 ICS 需要 --start-date YYYY-MM-DD（第 1 周周一）');
+        throw new AppError('input', '导出研究生课表需要 --start-date YYYY-MM-DD（第 1 周周一）');
       }
       const events = buildScheduleIcsEvents(courses, options.startDate);
-      const saved = writeIcsFile(options.icsPath, renderIcs('UESTC 研究生课表', events));
-      icsMeta = { file: saved, events: events.length };
+      const saved = writeCalendarFile(options, 'UESTC 研究生课表', events);
+      exportMeta = { file: saved, events: events.length };
     }
 
     return {
       ...(options.term ? { term: options.term } : {}),
       count: courses.length,
       courses,
-      ...(icsMeta ? { ics: icsMeta } : {}),
+      ...(exportMeta ? (options.xlsxPath ? { xlsx: exportMeta } : { ics: exportMeta }) : {}),
     };
   }
 

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { getCalendarOutput } from '../src/cli/args.js';
 import { AppError } from '../src/core/errors.js';
 import { encodeQrMatrix, renderQrToTerminal } from '../src/core/qr.js';
 
@@ -223,18 +224,35 @@ describe('core/qr + CLI E2E + postinstall', () => {
     }
   });
 
+  it('uses .ics for extensionless calendar exports and preserves explicit filenames', () => {
+    assert.deepEqual(getCalendarOutput({}), {});
+    assert.deepEqual(getCalendarOutput({ xlsx: '校历' }), { xlsxPath: '校历.xlsx' });
+    assert.throws(() => getCalendarOutput({ ics: 'a', xlsx: 'b' }), AppError);
+    assert.throws(() => getCalendarOutput({ ics: 'a.xlsx' }), AppError);
+    assert.throws(() => getCalendarOutput({ xlsx: 'a.ics' }), AppError);
+    assert.equal(getCalendarOutput({ ics: '学期.1/校历' }).icsPath, '学期.1/校历.ics');
+    assert.equal(getCalendarOutput({ ics: 'exams.ICS' }).icsPath, 'exams.ICS');
+    assert.equal(getCalendarOutput({ ics: 'my.backup' }).icsPath, 'my.backup');
+    for (const ics of ['', true, 'dir/', '..']) assert.throws(() => getCalendarOutput({ ics }), AppError);
+  });
+
   it('postinstall installs SKILL.md into fake HOME, skips symlinks, and respects UESTC_CLI_NO_SKILL=1', () => {
     const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-postinstall-'));
+    // Simulate a local installation without inheriting the runner's home or CI opt-out.
+    const localEnv = {
+      ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, DSH_HOME: '',
+      CI: '', GITHUB_ACTIONS: '', UESTC_CLI_NO_SKILL: '',
+    };
     try {
       // 1) Opt-out respected
       execFileSync(process.execPath, [POSTINSTALL_JS], {
-        env: { ...process.env, HOME: fakeHome, UESTC_CLI_NO_SKILL: '1' },
+        env: { ...localEnv, UESTC_CLI_NO_SKILL: '1' },
       });
       assert.equal(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'uestc-cli', 'SKILL.md')), false);
 
       // 2) Normal install creates both targets
       execFileSync(process.execPath, [POSTINSTALL_JS], {
-        env: { ...process.env, HOME: fakeHome, UESTC_CLI_NO_SKILL: '' },
+        env: localEnv,
       });
       assert.equal(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'uestc-cli', 'SKILL.md')), true);
       assert.equal(fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'uestc-cli', 'SKILL.md')), true);
@@ -250,10 +268,10 @@ describe('core/qr + CLI E2E + postinstall', () => {
       fs.mkdirSync(outsideDir);
       const agentsSkillsDir = path.join(fakeHome, '.agents', 'skills');
       fs.rmSync(agentsSkillsDir, { recursive: true, force: true });
-      fs.symlinkSync(outsideDir, agentsSkillsDir);
+      fs.symlinkSync(outsideDir, agentsSkillsDir, 'dir');
 
       execFileSync(process.execPath, [POSTINSTALL_JS], {
-        env: { ...process.env, HOME: fakeHome, UESTC_CLI_NO_SKILL: '' },
+        env: localEnv,
       });
       assert.equal(fs.readFileSync(outside, 'utf8'), 'ORIGINAL');
       assert.equal(fs.existsSync(path.join(outsideDir, 'uestc-cli', 'SKILL.md')), false);

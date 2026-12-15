@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { AppError } from '../core/errors.js';
 
 export interface ParsedCliArgs {
@@ -17,6 +18,7 @@ const VALUE_FLAGS = new Set([
   'wait',
   'semester',
   'ics',
+  'xlsx',
   'start-date',
   'end-date',
   'campus',
@@ -188,4 +190,21 @@ export function getIntFlag(
     throw new AppError('input', `选项 --${name} 超出范围 [${min}, ${max}]，收到：${n}`);
   }
   return n;
+}
+
+export function getCalendarOutput(flags: ParsedCliArgs['flags']): { icsPath?: string; xlsxPath?: string } {
+  const excel = Object.hasOwn(flags, 'xlsx');
+  if (Object.hasOwn(flags, 'ics') && excel) throw new AppError('input', '--ics 与 --xlsx 请选择一种');
+  const format = excel ? 'xlsx' : 'ics';
+  if (!Object.hasOwn(flags, format)) return {};
+  const file = getStringFlag(flags, format);
+  if (!file?.trim() || /[\\/]$/.test(file) || ['.', '..'].includes(path.basename(file))) {
+    throw new AppError('input', `--${format} 必须指定非空输出路径（含文件名）`);
+  }
+  const ext = path.extname(file).toLowerCase();
+  if ((excel && ext && ext !== '.xlsx') || (!excel && ['.xlsx', '.xls'].includes(ext))) {
+    throw new AppError('input', `--${format} 请使用 .${format} 扩展名`);
+  }
+  const output = ext ? file : file + '.' + format;
+  return excel ? { xlsxPath: output } : { icsPath: output };
 }

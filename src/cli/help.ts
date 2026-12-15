@@ -26,7 +26,7 @@ export function renderMainHelp(): string {
   ecard     校园一卡通（info 免VPN直连 / bills / loss）
   lib       图书馆 OPAC 检索、馆藏详情与在借统计（search / detail / loans）
   teacher   成电教师主页检索（search <姓名>）
-  calendar  校历与当前教学周（免认证，支持 --ics 导出）
+  calendar  校历与当前教学周（免认证，支持 --ics / --xlsx 导出）
   bus       清水河↔沙河班车与下一班倒计时（next / 时刻参考，免认证）
   sso       子系统 SSO 列表与探测（list / check <name>）
   webvpn    白名单校内 URL 转 WebVPN 代理链接（url <校内URL>）
@@ -80,10 +80,10 @@ export function renderGroupHelp(group: string): string {
 子命令：
   uestc eams sync                                    （一键同步学期、课表与期末考表到本地加密缓存）
   uestc eams semesters                               （发现全部学期与 semesterId）
-  uestc eams schedule [--semester <id>] [--offline | --refresh] [--ics <file>] [--start-date YYYY-MM-DD]
+  uestc eams schedule [--semester <id>] [--offline | --refresh] [--ics <file> | --xlsx <file>] [--start-date YYYY-MM-DD]
   uestc eams grades [--semester <id> | --all | --usual]
   uestc eams gpa
-  uestc eams exams [--semester <id>] [--type 1|2|3|4|all] [--offline | --refresh] [--ics <file>]
+  uestc eams exams [--semester <id>] [--type 1|2|3|4|all] [--offline | --refresh] [--ics <file> | --xlsx <file>]
   uestc eams profile
   uestc eams classroom [--date YYYY-MM-DD] [--campus <id>] [--building <id>] [--sections 1-2]
 `;
@@ -92,7 +92,7 @@ export function renderGroupHelp(group: string): string {
 
 子命令：
   uestc grad profile
-  uestc grad schedule [--term <学期>] [--ics <file> --start-date YYYY-MM-DD]
+  uestc grad schedule [--term <学期>] [--ics <file> | --xlsx <file>] [--start-date YYYY-MM-DD]
   uestc grad grades
   uestc grad exams
 `;
@@ -147,7 +147,7 @@ export function renderGroupHelp(group: string): string {
       return `uestc calendar — 电子科大校历与当前教学周（免认证）
 
 用法：
-  uestc calendar [--year 2026-2027] [--ics uestc-cal.ics]
+  uestc calendar [--year 2026-2027] [--ics uestc-cal.ics | --xlsx 校历.xlsx]
 `;
     case 'bus':
       return `uestc bus — 清水河↔沙河班车实时倒计时与参考时刻（免认证）

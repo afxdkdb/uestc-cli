@@ -60,6 +60,7 @@ export interface TodayBriefReport {
   } | null;
   todayClasses: TodayClassEntry[];
   tomorrowClasses: TodayClassEntry[];
+  tomorrowWeek?: number | null;
   upcomingExams: UpcomingExamEntry[];
   cacheStatus: {
     hasSchedule: boolean;
@@ -162,7 +163,7 @@ export function computeUpcomingExams(
         const exUtc = parseIsoDate(iso).getTime();
         daysLeft = Math.round((exUtc - todayUtc) / (24 * 3600 * 1000));
         if (daysLeft === 0 && nowMinutes !== undefined) {
-          const tm = /(\d{1,2}):(\d{2})\s*[-~至]\s*(\d{1,2}):(\d{2})/.exec(ex.timeRange);
+          const tm = /(\d{1,2}):(\d{2})\s*[-~至–—～]\s*(\d{1,2}):(\d{2})/.exec(ex.timeRange.replace(/：/g, ':'));
           if (tm) {
             const endMins = Number.parseInt(tm[3]!, 10) * 60 + Number.parseInt(tm[4]!, 10);
             if (nowMinutes > endMins) {
@@ -404,6 +405,7 @@ export class TodayService {
       term,
       todayClasses,
       tomorrowClasses,
+      tomorrowWeek: tomorrowCal.currentWeek,
       upcomingExams,
       cacheStatus: {
         hasSchedule: Boolean(cache.schedule),

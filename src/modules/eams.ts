@@ -17,9 +17,8 @@ import {
   addDaysUtc,
   formatUtcYmd,
   parseIsoDate,
-  renderIcs,
   UESTC_PERIOD_TIMES,
-  writeIcsFile,
+  writeCalendarFile,
   type IcsEvent,
 } from '../core/ics.js';
 import { sanitizeExternalText } from '../core/redact.js';
@@ -679,7 +678,7 @@ export function buildExamIcsEvents(exams: readonly ExamItem[]): {
   let skipped = 0;
   for (const ex of exams) {
     const dm = /(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(ex.date);
-    const tm = /(\d{1,2}):(\d{2})\s*[-~至]\s*(\d{1,2}):(\d{2})/.exec(ex.timeRange);
+    const tm = /(\d{1,2}):(\d{2})\s*[-~至–—～]\s*(\d{1,2}):(\d{2})/.exec(ex.timeRange.replace(/：/g, ':'));
     if (!dm || !tm) {
       skipped++;
       continue;
@@ -794,6 +793,7 @@ export class EamsService {
   async getSchedule(options: {
     semesterId?: string;
     icsPath?: string;
+    xlsxPath?: string;
     startDate?: string;
     offline?: boolean;
     refresh?: boolean;
@@ -804,6 +804,7 @@ export class EamsService {
     syncedAt?: number;
     courses: CourseItem[];
     ics?: { file: string; events: number };
+    xlsx?: { file: string; events: number };
   }> {
     if (options.offline && options.refresh) {
       throw new AppError('input', '--offline 与 --refresh 不能同时使用');
@@ -906,8 +907,8 @@ export class EamsService {
       }
     }
 
-    let icsMeta: { file: string; events: number } | undefined;
-    if (options.icsPath) {
+    let exportMeta: { file: string; events: number } | undefined;
+    if (options.icsPath || options.xlsxPath) {
       let resolvedStartDate = options.startDate;
       if (!resolvedStartDate) {
         const cachedSem = this.auth.getCachedSemesters()?.items.find((s) => s.id === semesterId);
@@ -924,11 +925,11 @@ export class EamsService {
         }
       }
       if (!resolvedStartDate) {
-        throw new AppError('input', '导出课表 ICS 需要通过 --start-date YYYY-MM-DD 指定第 1 周周一日期');
+        throw new AppError('input', '导出课表需要通过 --start-date YYYY-MM-DD 指定第 1 周周一日期');
       }
       const events = buildScheduleIcsEvents(courses, resolvedStartDate);
-      const saved = writeIcsFile(options.icsPath, renderIcs(`UESTC 课表 (${semesterId})`, events));
-      icsMeta = { file: saved, events: events.length };
+      const saved = writeCalendarFile(options, `UESTC 课表 (${semesterId})`, events);
+      exportMeta = { file: saved, events: events.length };
     }
 
     return {
@@ -937,7 +938,7 @@ export class EamsService {
       fromCache,
       ...(syncedAt !== undefined ? { syncedAt } : {}),
       courses,
-      ...(icsMeta ? { ics: icsMeta } : {}),
+      ...(exportMeta ? (options.xlsxPath ? { xlsx: exportMeta } : { ics: exportMeta }) : {}),
     };
   }
 
@@ -1008,6 +1009,7 @@ export class EamsService {
     semesterId?: string;
     examType?: '1' | '2' | '3' | '4' | 'all';
     icsPath?: string;
+    xlsxPath?: string;
     offline?: boolean;
     refresh?: boolean;
   } = {}): Promise<{
@@ -1017,6 +1019,7 @@ export class EamsService {
     syncedAt?: number;
     exams: ExamItem[];
     ics?: { file: string; events: number; skippedUnparseable: number };
+    xlsx?: { file: string; events: number; skippedUnparseable: number };
   }> {
     if (options.offline && options.refresh) {
       throw new AppError('input', '--offline 与 --refresh 不能同时使用');
@@ -1106,11 +1109,11 @@ export class EamsService {
       }
     }
 
-    let icsMeta: { file: string; events: number; skippedUnparseable: number } | undefined;
-    if (options.icsPath) {
+    let exportMeta: { file: string; events: number; skippedUnparseable: number } | undefined;
+    if (options.icsPath || options.xlsxPath) {
       const built = buildExamIcsEvents(exams);
-      const saved = writeIcsFile(options.icsPath, renderIcs(`UESTC 考表 (${semesterId})`, built.events));
-      icsMeta = {
+      const saved = writeCalendarFile(options, `UESTC 考表 (${semesterId})`, built.events);
+      exportMeta = {
         file: saved,
         events: built.events.length,
         skippedUnparseable: built.skippedUnparseable,
@@ -1123,7 +1126,7 @@ export class EamsService {
       fromCache,
       ...(syncedAt !== undefined ? { syncedAt } : {}),
       exams,
-      ...(icsMeta ? { ics: icsMeta } : {}),
+      ...(exportMeta ? (options.xlsxPath ? { xlsx: exportMeta } : { ics: exportMeta }) : {}),
     };
   }
 

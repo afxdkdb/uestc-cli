@@ -4,7 +4,7 @@ import { writeDiag } from '../../core/output.js';
 import type { CampusLifeService } from '../../modules/life.js';
 import type { CampusNetService } from '../../modules/net.js';
 import type { PowerService } from '../../modules/power.js';
-import { getBoolFlag, getIntFlag, getStringFlag } from '../args.js';
+import { getBoolFlag, getIntFlag, getCalendarOutput, getStringFlag } from '../args.js';
 import { resolvePasswordInput } from '../secret.js';
 
 export async function handlePowerCommand(
@@ -194,14 +194,10 @@ export async function handleLifeGroupCommand(
 
   if (group === 'calendar') {
     const year = getStringFlag(flags, 'year');
-    const hasIcsFlag = Object.prototype.hasOwnProperty.call(flags, 'ics');
-    const icsPath = getStringFlag(flags, 'ics');
-    if (hasIcsFlag && (!icsPath || !icsPath.trim())) {
-      throw new AppError('input', '--ics 必须指定非空输出路径');
-    }
+    const output = getCalendarOutput(flags);
     return life.getCalendar({
       ...(year ? { year } : {}),
-      ...(icsPath ? { icsPath } : {}),
+      ...output,
     });
   }
 

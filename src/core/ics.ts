@@ -1,3 +1,4 @@
+import { renderCalendarXlsx } from './calendar-xlsx.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -196,7 +197,15 @@ function assertAncestorsNotSymlink(targetPath: string): void {
   }
 }
 
-export function writeIcsFile(filePath: string, content: string, mode = 0o644): string {
+export function writeCalendarFile(
+  options: { icsPath?: string; xlsxPath?: string }, name: string, events: readonly IcsEvent[]
+): string {
+  if (options.xlsxPath) return writeIcsFile(options.xlsxPath, renderCalendarXlsx(events), 0o600);
+  if (!options.icsPath) throw new AppError('input', '缺少日程导出路径');
+  return writeIcsFile(options.icsPath, renderIcs(name, events), 0o600);
+}
+
+export function writeIcsFile(filePath: string, content: string | Buffer, mode = 0o644): string {
   const resolved = path.resolve(filePath);
   const dir = path.dirname(resolved);
   assertAncestorsNotSymlink(resolved);

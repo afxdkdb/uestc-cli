@@ -1,7 +1,7 @@
 import { AppError } from '../../core/errors.js';
 import type { EamsService } from '../../modules/eams.js';
 import type { GradService } from '../../modules/grad.js';
-import { getBoolFlag, getStringFlag } from '../args.js';
+import { getBoolFlag, getCalendarOutput, getStringFlag } from '../args.js';
 
 export async function handleEamsCommand(
   subArgs: readonly string[],
@@ -28,11 +28,7 @@ export async function handleEamsCommand(
 
   if (action === 'schedule') {
     const semesterId = getStringFlag(flags, 'semester');
-    const hasIcsFlag = Object.prototype.hasOwnProperty.call(flags, 'ics');
-    const icsPath = getStringFlag(flags, 'ics');
-    if (hasIcsFlag && (!icsPath || !icsPath.trim())) {
-      throw new AppError('input', '--ics 必须指定非空输出路径');
-    }
+    const output = getCalendarOutput(flags);
     const startDate = getStringFlag(flags, 'start-date');
     const offline = getBoolFlag(flags, 'offline');
     const refresh = getBoolFlag(flags, 'refresh');
@@ -41,7 +37,7 @@ export async function handleEamsCommand(
     }
     return eams.getSchedule({
       ...(semesterId ? { semesterId } : {}),
-      ...(icsPath ? { icsPath } : {}),
+      ...output,
       ...(startDate ? { startDate } : {}),
       offline,
       refresh,
@@ -67,11 +63,7 @@ export async function handleEamsCommand(
     if (!['1', '2', '3', '4', 'all'].includes(rawType)) {
       throw new AppError('input', `--type 仅支持 1(期末)/2(期中)/3(补考)/4(缓考)/all，收到：${rawType}`);
     }
-    const hasIcsFlag = Object.prototype.hasOwnProperty.call(flags, 'ics');
-    const icsPath = getStringFlag(flags, 'ics');
-    if (hasIcsFlag && (!icsPath || !icsPath.trim())) {
-      throw new AppError('input', '--ics 必须指定非空输出路径');
-    }
+    const output = getCalendarOutput(flags);
     const offline = getBoolFlag(flags, 'offline');
     const refresh = getBoolFlag(flags, 'refresh');
     if (offline && refresh) {
@@ -80,7 +72,7 @@ export async function handleEamsCommand(
     return eams.getExams({
       ...(semesterId ? { semesterId } : {}),
       examType: rawType as '1' | '2' | '3' | '4' | 'all',
-      ...(icsPath ? { icsPath } : {}),
+      ...output,
       offline,
       refresh,
     });
@@ -118,15 +110,11 @@ export async function handleGradCommand(
   if (action === 'profile') return grad.getProfile();
   if (action === 'schedule') {
     const term = getStringFlag(flags, 'term');
-    const hasIcsFlag = Object.prototype.hasOwnProperty.call(flags, 'ics');
-    const icsPath = getStringFlag(flags, 'ics');
-    if (hasIcsFlag && (!icsPath || !icsPath.trim())) {
-      throw new AppError('input', '--ics 必须指定非空输出路径');
-    }
+    const output = getCalendarOutput(flags);
     const startDate = getStringFlag(flags, 'start-date');
     return grad.getSchedule({
       ...(term ? { term } : {}),
-      ...(icsPath ? { icsPath } : {}),
+      ...output,
       ...(startDate ? { startDate } : {}),
     });
   }

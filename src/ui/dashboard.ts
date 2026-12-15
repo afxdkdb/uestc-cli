@@ -1,3 +1,4 @@
+import { badges, campus, icon } from './art.js';
 import type { AcademicCacheStore, PowerSnapshot } from '../core/config.js';
 import type { PowerTrendReport } from '../modules/power.js';
 import type { TodayBriefReport } from '../modules/today.js';
@@ -42,26 +43,27 @@ export function renderDashboardHtml(options: {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${staticCspMeta}
-<title>UESTC Campus Console</title>
+<title>成电校园 · UESTC Campus</title>
+<link rel="icon" href="data:,">
 <style nonce="${nonce}">
 :root {
-  --bg: #f6f7f9;
+  --bg: #f6f6fc;
   --surface: #ffffff;
-  --surface-alt: #f0f2f5;
-  --border: #e2e6ec;
-  --text: #111827;
-  --muted: #5b6472;
-  --accent: #124093;
-  --accent-soft: #eaf0fb;
-  --accent-text: #0f3478;
+  --surface-alt: #f3f3fa;
+  --border: #e8e8f2;
+  --text: #222541;
+  --muted: #62647c;
+  --accent: #6652be;
+  --accent-soft: #efeaff;
+  --accent-text: #5942a6;
   --ok: #0f766e;
   --ok-soft: #e6f6f4;
   --warn: #b45309;
   --warn-soft: #fef3c7;
   --danger: #b91c1c;
   --danger-soft: #fee2e2;
-  --radius: 10px;
-  --radius-sm: 6px;
+  --radius: 18px;
+  --radius-sm: 10px;
 }
 [data-theme="dark"] {
   --bg: #0f1217;
@@ -70,9 +72,9 @@ ${staticCspMeta}
   --border: #2a3240;
   --text: #f1f5f9;
   --muted: #9aa4b2;
-  --accent: #4c82f7;
-  --accent-soft: #1a2742;
-  --accent-text: #93b8ff;
+  --accent: #bbaaff;
+  --accent-soft: #322c50;
+  --accent-text: #c5baff;
   --ok: #2dd4bf;
   --ok-soft: #122b2b;
   --warn: #fbbf24;
@@ -92,28 +94,47 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 .num { font-variant-numeric: tabular-nums; }
-.app { max-width: 1240px; margin: 0 auto; padding: 20px 20px 48px; }
-.topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
+[hidden] { display: none !important; }
+button, input { font: inherit; }
+button { color: inherit; cursor: pointer; }
+.app { max-width: 1180px; margin: auto; padding: 22px 24px 48px; overflow-wrap: anywhere; }
+.icon { width: 17px; height: 17px; flex: none; }
+.topbar, .brand, .tools, .nav, .nav button, .date, h2, .foot, .days {
+  display: flex; align-items: center; gap: 8px;
 }
-.brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.brand h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.topbar {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 0 max(24px, (100% - 1132px)/2); justify-content: space-between;
+}
+.brand h1 { margin: 0; font-size: 18px; line-height: 1.15; }
+.brand small { display: block; font-size: 9px; letter-spacing: 1.45px; margin-top: 3px; }
+.mark { display: grid; grid-template-columns: 15px 15px; gap: 2px; }
+.mark i { height: 15px; border-radius: 4px 5px 12px 5px; background: #9681ee; }
+.mark i:nth-child(2) { background: #78c3fa; transform: rotate(90deg); }
+.mark i:nth-child(3) { background: #70d3af; transform: rotate(-90deg); }
+.mark i:last-child { background: #fac966; transform: rotate(180deg); }
+.tools .btn { border: 0; padding: 10px; }
+.tools .cap { width: 36px; height: 36px; padding: 7px; color: var(--accent); background: var(--accent-soft); border-radius: 50%; }
+.tools [aria-pressed=true] { color: var(--accent); }
+.hero {
+  position: relative; isolation: isolate; border-radius: 21px; overflow: hidden;
+  background: linear-gradient(110deg,#eee8ff,#dceaff 55%,#c9eef9); margin-bottom: 18px;
+}
+.campus {
+  position: absolute; right: 0; bottom: 0; width: 66%; height: auto; max-height: 100%; z-index: -1;
+  mask-image: linear-gradient(90deg,transparent,#000 30%);
+}
+.intro { padding: 35px 38px; }
+.intro strong { font-size: clamp(24px,3vw,34px); letter-spacing: -.04em; }
+.date { margin: 6px 0 19px; color: #4b506b; }
+.hero .btn { padding: 9px 15px; box-shadow: 0 4px 12px #42337b0d; }
+[data-theme=dark] .hero { background: linear-gradient(110deg,#282341,#203e5e); }
+[data-theme=dark] .date { color: #d1cfea; }
+[data-theme=dark] .campus { filter: brightness(.62) saturate(.8); }
+.alerts:empty { display: none; }
 .meta { font-size: 12px; color: var(--muted); }
 .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.nav {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
-  overflow-x: auto;
-}
+.nav { overflow-x: auto; }
 .nav button {
   appearance: none;
   border: 0;
@@ -121,7 +142,7 @@ html, body {
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
-  padding: 10px 14px;
+  padding: 21px 11px;
   cursor: pointer;
   border-bottom: 2px solid transparent;
   white-space: nowrap;
@@ -153,12 +174,12 @@ html, body {
   color: #ffffff;
 }
 [data-theme="dark"] .btn-primary {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: #6953bc;
+  border-color: #6953bc;
   color: #ffffff;
 }
 .btn-primary:hover { filter: brightness(0.94); background: var(--accent); }
-[data-theme="dark"] .btn-primary:hover { background: #1d4ed8; }
+[data-theme="dark"] .btn-primary:hover { background: #5741aa; }
 .btn:focus-visible, .nav button:focus-visible, .tt-block:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -176,13 +197,24 @@ html, body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px;
+  padding: 20px;
+  box-shadow: 0 5px 20px #34305e05;
   min-width: 0;
 }
-.kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-.kpi-val { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
-.kpi-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
-.grid-2 { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.kpis .card {
+  position: relative; text-align: left; overflow: hidden; display: flex; flex-direction: column;
+  background: linear-gradient(120deg, color-mix(in srgb,var(--tone) 9%,var(--surface)),color-mix(in srgb,var(--tone) 18%,var(--surface)));
+}
+.kpis .card:nth-child(1) { --tone: #9373ed; }
+.kpis .card:nth-child(2) { --tone: #5caefb; }
+.kpis .card:nth-child(3) { --tone: #ffbf35; }
+.kpis .card:nth-child(4) { --tone: #44cd9f; }
+.kpis svg { position: absolute; right: 6%; top: 14%; width: 31%; max-width: 84px; color: var(--tone); filter: drop-shadow(1px 6px 3px #273a681f); }
+.kpi-label { font-weight: 550; }
+.kpi-val { font-size: 27px; font-weight: 700; margin: 5px 0; max-width: 74%; }
+.kpi-val small { font-size: 13px; margin-left: 5px; }
+.kpi-sub { font-size: 12px; margin-top: auto; max-width: 100%; overflow-wrap: anywhere; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .grid-2 > * { min-width: 0; }
 .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .section-head {
@@ -197,7 +229,7 @@ html, body {
 .list { display: flex; flex-direction: column; }
 .row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
@@ -343,7 +375,7 @@ html, body {
 }
 .input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .svg-wrap { width: 100%; overflow-x: auto; }
-.svg-wrap svg { width: 100%; min-width: 460px; height: auto; display: block; }
+.svg-wrap svg { width: 100%; min-width: 0; height: auto; display: block; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .data-table th, .data-table td {
   border-bottom: 1px solid var(--border);
@@ -362,7 +394,7 @@ html, body {
   font-size: 12px;
   display: none;
   z-index: 50;
-  max-width: 360px;
+  max-width: min(360px,90vw); overflow-wrap: anywhere;
 }
 .toast.show { display: block; }
 .drawer {
@@ -376,42 +408,107 @@ html, body {
 .drawer.show { display: block; }
 a.link { color: var(--accent); text-decoration: none; }
 a.link:hover { text-decoration: underline; }
-@media (max-width: 900px) {
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid-2 { grid-template-columns: 1fr; }
+h2 .icon { padding: 6px; width: 31px; height: 31px; background: var(--accent-soft); color: var(--accent-text); border-radius: 10px; }
+h2 .bus, h2 .cap { background: #e2f2ff; color: #285782; }
+h2 .exam { background: #fff4d6; color: #91670b; }
+h2 .notice, h2 .inbox { background: #ddf8ee; color: #13735f; }
+.days { gap: 0; background: var(--surface-alt); border-radius: 10px; padding: 3px; }
+.days .btn { border: 0; background: transparent; }
+.days [aria-pressed=true] { background: var(--surface); color: var(--accent-text); box-shadow: 0 2px 6px #24224512; }
+.foot { justify-content: space-between; border-top: 1px solid var(--border); padding-top: 10px; margin-top: 16px; }
+.jump, #view-today [data-export] { background: none; border: 0; color: var(--accent-text); font-size: 13px; padding: 4px; }
+dialog.card { color: var(--text); width: min(360px,92vw); }
+dialog::backdrop { background: #12112560; }
+dialog [data-format] { display: grid; grid-template-columns: auto 1fr; width: 100%; text-align: left; padding: 12px; margin-top: 8px; font-size: 15px; white-space: normal; }
+dialog small { grid-column: 2; color: var(--muted); }
+#exportStatus:not(:empty) { margin-top: 12px; overflow-wrap: anywhere; }
+.jump:hover { text-decoration: underline; }
+.row > * { min-width: 0; }
+.row .tag { flex: none; white-space: normal; max-width: 38%; }
+.row-title { font-size: 14px; }
+.lessons .row { padding: 15px 0; }
+.period { font-size: 16px; font-weight: bold; flex: none; width: 57px; }
+.period small { font-weight: 400; color: var(--muted); display: block; font-size: 12px; }
+.subject { flex: 1; padding-left: 14px; border-left: 3px solid #a68bee; }
+.row:nth-child(3n+2) .subject { border-color: #83bff2; }
+.row:nth-child(3n) .subject { border-color: #74d4b6; }
+.departure { flex: none; font-weight: 700; font-size: 18px; text-align: right; }
+.departure .tag { margin-left: 6px; vertical-align: middle; font-weight: 500; max-width: none; }
+.tt-wrap { scrollbar-color: var(--accent) var(--surface-alt); }
+.tt-period { position: sticky; left: 0; z-index: 1; }
+.tt-meta { max-width: 100%; }
+@media (prefers-reduced-motion:no-preference) {
+  .view.active { animation: enter .24s ease-out; }
+  @keyframes enter { from { opacity: .25; transform: translateY(5px); } }
+  .btn, .kpis .card { transition: transform .18s, box-shadow .18s; }
+  .kpis .card:hover { transform: translateY(-3px); box-shadow: 0 6px 16px #49398514; }
+  .btn:enabled:active { transform: scale(.96); }
 }
-@media (max-width: 640px) {
-  .nav { flex-wrap: wrap; overflow-x: visible; gap: 2px 6px; padding-bottom: 4px; }
-  .nav button { padding: 8px 10px; }
+@media (max-width: 1000px) {
+  .topbar { flex-wrap: wrap; padding-top: 10px; }
+  .nav { order: 3; width: 100%; justify-content: space-between; }
+  .nav button { padding: 12px 6px; }
+  .kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .grid-2 { grid-template-columns: minmax(0,1fr); }
+  .kpis svg { top: 10px; }
+  .campus { height: auto; }
+}
+@media (max-width: 680px) {
+  .app { padding: 12px 10px 36px; }
+  .topbar { padding-inline: 10px; }
+  .nav { gap: 0; }
+  .nav button { flex-direction: column; gap: 4px; font-size: 11px; padding: 8px 1px; }
+  .intro { padding: 18px 16px 96px; }
+  .date { margin: 4px 0 10px; font-size: 12px; }
+  .campus { width: 100%; max-width: 385px; }
+  .hero .btn { padding: 7px 10px; }
+  .hero, .kpis { margin-bottom: 10px; }
+  .card { padding: 14px; }
+  .kpis { gap: 8px; }
+  .kpis .card { padding: 12px; }
+  .kpis svg { width: 27%; top: 7px; right: 3%; }
+  .kpi-val { font-size: 21px; max-width: 100%; margin-top: 11px; }
+  .row { gap: 6px; }
+  .period { width: 45px; font-size: 14px; }
+  .subject { padding-left: 8px; }
+  .departure .tag { display: block; margin: 2px 0; }
   .alert { flex-direction: column; align-items: flex-start; gap: 4px; }
-}
-@media (max-width: 520px) {
-  .app { padding: 14px 12px 36px; }
-  .kpis { grid-template-columns: 1fr; }
+  .input { font-size: 16px; }
+  .tt-table { min-width: 660px; }
 }
 </style>
 </head>
 <body>
-<div class="app">
-  <header class="topbar">
-    <div class="brand">
-      <h1>电子科技大学校园控制台</h1>
-      <span class="meta num" id="hdrMeta">加载中...</span>
-    </div>
-    <div class="top-actions">
-      <button class="btn" id="btnRefresh">刷新数据</button>
-      <button class="btn btn-primary" id="btnSync">同步教务课表</button>
-      <button class="btn" id="btnTheme">深色</button>
-    </div>
-  </header>
-
+<header class="topbar">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    <h1>成电校园<small>UESTC CAMPUS</small></h1>
+  </div>
   <nav class="nav" id="mainNav" role="tablist" aria-label="功能视图">
-    <button type="button" role="tab" aria-selected="true" class="active" data-view="today">今日总览</button>
-    <button type="button" role="tab" aria-selected="false" data-view="schedule">周课表与考表</button>
-    <button type="button" role="tab" aria-selected="false" data-view="power">电费与一卡通</button>
-    <button type="button" role="tab" aria-selected="false" data-view="search">图书馆与教师</button>
-    <button type="button" role="tab" aria-selected="false" data-view="inbox">消息与校车</button>
+    <button type="button" role="tab" aria-selected="true" class="active" data-view="today">${icon('today')}今日总览</button>
+    <button type="button" role="tab" aria-selected="false" data-view="schedule">${icon('schedule')}课表与考试</button>
+    <button type="button" role="tab" aria-selected="false" data-view="power">${icon('power')}电费与一卡通</button>
+    <button type="button" role="tab" aria-selected="false" data-view="search">${icon('search')}图书与教师</button>
+    <button type="button" role="tab" aria-selected="false" data-view="inbox">${icon('inbox')}消息与校车</button>
   </nav>
+  <div class="tools">
+    <button class="btn" id="btnTheme" aria-label="深色模式" aria-pressed="false" title="深色模式">${icon('moon')}</button>
+    <button class="btn" data-go="inbox" aria-label="校园消息" title="校园消息">${icon('bell')}</button>
+    ${icon('cap')}
+  </div>
+</header>
+<div class="app">
+  <div class="hero">
+    ${campus}
+    <div class="intro">
+      <strong id="greeting">你好，成电人</strong>
+      <div class="date">${icon('schedule')}<span class="num" id="hdrMeta">正在加载校园数据…</span></div>
+      <div class="top-actions">
+        <button class="btn btn-primary" id="btnSync">${icon('sync')}同步课表</button>
+        <button class="btn" id="btnRefresh">${icon('refresh')}刷新数据</button>
+      </div>
+    </div>
+  </div>
+  <template id="badges">${badges.join('')}</template>
 
   <div class="alerts" id="alertsBox"></div>
 
@@ -421,22 +518,20 @@ a.link:hover { text-decoration: underline; }
       <div class="stack">
         <div class="card">
           <div class="section-head">
-            <h2 id="todayClassTitle">今日课表</h2>
-            <span class="meta" id="todayClassMeta"></span>
+            <h2>${icon('schedule')}课程安排</h2>
+            <div class="days">
+              <button class="btn" aria-pressed="true" data-day="today">今天</button>
+              <button class="btn" aria-pressed="false" data-day="tomorrow">明天</button>
+            </div>
           </div>
-          <div class="list" id="todayClassesList"></div>
+          <div class="list lessons" id="todayClassesList"></div>
+          <div class="list lessons" id="tomorrowClassesList" hidden></div>
+          <div class="foot"><span class="meta" id="todayClassMeta"></span><button class="jump" data-go="schedule">查看周课表 ›</button></div>
         </div>
         <div class="card">
           <div class="section-head">
-            <h2>明日预告</h2>
-            <span class="meta" id="tomorrowClassMeta"></span>
-          </div>
-          <div class="list" id="tomorrowClassesList"></div>
-        </div>
-        <div class="card">
-          <div class="section-head">
-            <h2>近期考试倒计时</h2>
-            <a class="btn btn-ics" id="btnDownloadExamIcsToday" href="/api/ics/exams" download="uestc-exams.ics">导出考表 .ics</a>
+            <h2>${icon('exam')}近期考试</h2>
+            <button class="btn" data-export="exams">${icon('download')}导出考表</button>
           </div>
           <div class="list" id="todayExamsList"></div>
         </div>
@@ -444,15 +539,16 @@ a.link:hover { text-decoration: underline; }
       <div class="stack">
         <div class="card">
           <div class="section-head">
-            <h2>下一班校车</h2>
+            <h2>${icon('bus')}下一班校车</h2>
             <span class="meta num" id="busNowMeta"></span>
           </div>
           <div class="list" id="todayBusList"></div>
+          <div class="foot"><span class="meta" id="busType"></span><button class="jump" data-go="inbox" data-focus="fullBusList">查看班次 ›</button></div>
         </div>
         <div class="card">
           <div class="section-head">
-            <h2>最新校园通知</h2>
-            <span class="meta" id="todayInboxMeta"></span>
+            <h2>${icon('notice')}校园通知</h2>
+            <button class="jump" data-go="inbox" data-focus="inboxNoticesList">查看全部 ›</button>
           </div>
           <div class="list" id="todayNoticesList"></div>
         </div>
@@ -463,13 +559,13 @@ a.link:hover { text-decoration: underline; }
   <section class="view" id="view-schedule">
     <div class="card">
       <div class="section-head">
-        <h2 id="ttHeading">学期周课表</h2>
+        <h2 id="ttHeading">${icon('schedule')}学期周课表</h2>
         <div class="top-actions">
           <button class="btn" id="btnPrevWeek">上一周</button>
           <span class="tag tag-accent num" id="weekIndicator">第 1 周</span>
           <button class="btn" id="btnNextWeek">下一周</button>
           <button class="btn" id="btnThisWeek">本周</button>
-          <a class="btn btn-primary btn-ics" id="btnDownloadSchedIcs" href="/api/ics/schedule" download="uestc-schedule.ics">导出课表 .ics</a>
+          <button class="btn btn-primary" data-export="schedule">${icon('download')}导出课表</button>
         </div>
       </div>
       <div class="drawer" id="courseDrawer"></div>
@@ -477,8 +573,8 @@ a.link:hover { text-decoration: underline; }
     </div>
     <div class="card mt-16">
       <div class="section-head">
-        <h2>全部期末考试安排</h2>
-        <a class="btn btn-ics" id="btnDownloadExamIcs" href="/api/ics/exams" download="uestc-exams.ics">导出考表 .ics</a>
+        <h2>${icon('exam')}全部期末考试安排</h2>
+        <button class="btn" data-export="exams">${icon('download')}导出考表</button>
       </div>
       <div class="list" id="allExamsList"></div>
     </div>
@@ -488,7 +584,7 @@ a.link:hover { text-decoration: underline; }
     <div class="grid-2">
       <div class="card">
         <div class="section-head">
-          <h2>宿舍电量变化趋势（30 日）</h2>
+          <h2>${icon('power')}宿舍电量变化趋势（30 日）</h2>
           <button class="btn" id="btnQueryPower">立即查电费</button>
         </div>
         <div class="svg-wrap" id="powerChartBox"></div>
@@ -496,11 +592,11 @@ a.link:hover { text-decoration: underline; }
       </div>
       <div class="stack">
         <div class="card">
-          <div class="section-head"><h2>一卡通实时状态</h2></div>
+          <div class="section-head"><h2>${icon('cap')}一卡通实时状态</h2></div>
           <div class="list" id="ecardDetailList"></div>
         </div>
         <div class="card">
-          <div class="section-head"><h2>最近电量采集记录</h2></div>
+          <div class="section-head"><h2>${icon('power')}最近电量采集记录</h2></div>
           <div id="powerHistoryTable"></div>
         </div>
       </div>
@@ -511,20 +607,20 @@ a.link:hover { text-decoration: underline; }
     <div class="grid-2">
       <div class="card">
         <div class="section-head">
-          <h2>图书馆 OPAC 馆藏检索</h2>
+          <h2>${icon('search')}图书馆 OPAC 馆藏检索</h2>
           <span class="meta" id="libLoanBadge"></span>
         </div>
         <form class="search-bar" id="libSearchForm">
-          <input class="input" id="libQuery" placeholder="输入书名、作者或关键词，例如：信号与系统">
+          <input class="input" id="libQuery" aria-label="书名、作者或关键词" placeholder="输入书名、作者或关键词，例如：信号与系统">
           <button class="btn btn-primary" type="submit">检索</button>
         </form>
         <div class="drawer" id="libDetailDrawer"></div>
         <div class="list" id="libResults"></div>
       </div>
       <div class="card">
-        <div class="section-head"><h2>成电教师主页检索</h2></div>
+        <div class="section-head"><h2>${icon('cap')}成电教师主页检索</h2></div>
         <form class="search-bar" id="teacherSearchForm">
-          <input class="input" id="teacherQuery" placeholder="输入教师姓名，例如：张">
+          <input class="input" id="teacherQuery" aria-label="教师姓名" placeholder="输入教师姓名，例如：张">
           <button class="btn btn-primary" type="submit">查找</button>
         </form>
         <div class="list" id="teacherResults"></div>
@@ -537,23 +633,29 @@ a.link:hover { text-decoration: underline; }
       <div class="stack">
         <div class="card">
           <div class="section-head">
-            <h2>企业微信与移动校园群发</h2>
+            <h2>${icon('inbox')}企业微信与移动校园群发</h2>
             <span class="meta" id="inboxSummaryMeta"></span>
           </div>
           <div class="list" id="inboxMessagesList"></div>
         </div>
         <div class="card">
-          <div class="section-head"><h2>校内通知公告</h2></div>
+          <div class="section-head"><h2>${icon('notice')}校内通知公告</h2></div>
           <div class="list" id="inboxNoticesList"></div>
         </div>
       </div>
       <div class="card">
-        <div class="section-head"><h2>清水河与沙河班车时刻</h2></div>
+        <div class="section-head"><h2>${icon('bus')}清水河与沙河班车时刻</h2></div>
         <div class="list" id="fullBusList"></div>
       </div>
     </div>
   </section>
 </div>
+<dialog id="exportDialog" aria-labelledby="exportTitle" class="card">
+  <div class="section-head"><h2 id="exportTitle">导出日程</h2><button class="btn" id="cancelExport">取消</button></div>
+  <button class="btn" data-format="ics">${icon('schedule')}日历（.ics）<small>Apple 日历、Google 日历、Outlook</small></button>
+  <button class="btn" data-format="xlsx">${icon('exam')}Excel（.xlsx）<small>按日期、日程和地点筛选</small></button>
+  <div role="status" id="exportStatus"></div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script nonce="${nonce}">
@@ -656,11 +758,15 @@ ${bootstrapCode}
   function renderHeaderAndAlerts() {
     const b = state.brief;
     if (!b) return;
-    const parts = [b.beijingDate + ' ' + b.weekdayLabel];
+    const hour = Number(b.beijingTime.split(':')[0]);
+    const greeting = hour < 6 ? '凌晨好' : hour < 11 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+    document.getElementById('greeting').textContent = greeting + '，成电人';
+    const parts = [b.beijingDate.replace('-', '年').replace('-', '月') + '日  ' + b.weekdayLabel];
     if (b.term && b.term.currentWeek) {
-      parts.push(b.term.academicYear + ' ' + b.term.semester + ' 第' + b.term.currentWeek + '周');
+      parts.push('第 ' + b.term.currentWeek + ' 周');
     }
-    if (b.principal) parts.push('账号 ' + b.principal);
+    document.getElementById('ttHeading').title = b.term ? b.term.academicYear + ' ' + b.term.semester : '';
+    document.querySelector('.tools').title = b.principal ? '账号 ' + b.principal : '';
     if (state.isStatic) parts.push('离线快照');
     document.getElementById('hdrMeta').textContent = parts.join(' · ');
 
@@ -683,34 +789,38 @@ ${bootstrapCode}
 
     const pwrVal = b.power ? (b.power.remainingEnergyKwh.toFixed(1) + ' 度') : '暂无';
     const pwrSub = b.power
-      ? ('余额 ' + b.power.remainingMoneyCny.toFixed(2) + ' 元' + (b.power.estimatedDaysRemaining !== null ? (' · 预计可用 ' + b.power.estimatedDaysRemaining + ' 天') : (' · 宿舍 ' + b.power.roomName)))
+      ? ('¥' + b.power.remainingMoneyCny.toFixed(2) + (b.power.estimatedDaysRemaining !== null ? (' · 约可用 ' + b.power.estimatedDaysRemaining + ' 天') : (' · 宿舍 ' + b.power.roomName)))
       : '登录后自动采集';
 
-    const cardVal = b.ecard && b.ecard.balanceCny !== undefined ? ('¥ ' + b.ecard.balanceCny.toFixed(2)) : '暂无';
-    const cardSub = b.ecard ? ('卡状态：' + (b.ecard.statusText || '正常')) : '需统一身份认证';
+    const cardVal = b.ecard && b.ecard.balanceCny !== undefined ? (b.ecard.balanceCny.toFixed(2) + ' 元') : '暂无';
+    const cardSub = b.ecard ? ('卡状态：' + (b.ecard.statusText || '未知')) : '需统一身份认证';
 
     const nextExam = (b.upcomingExams || [])[0];
-    const examVal = nextExam && nextExam.daysLeft !== null ? (nextExam.daysLeft + ' 天') : (b.upcomingExams.length + ' 场');
-    const examSub = nextExam ? (nextExam.courseName + ' · ' + nextExam.date) : '暂无未考科目';
+    const examVal = !b.cacheStatus.hasExams ? '—' : nextExam && nextExam.daysLeft !== null ? (nextExam.daysLeft === 0 ? '今天' : nextExam.daysLeft + ' 天后') : (b.upcomingExams.length + ' 场');
+    const examSub = nextExam ? (nextExam.courseName + ' · ' + nextExam.date) : b.cacheStatus.hasExams ? '暂无未考科目' : '考表未同步';
 
-    const inboxVal = b.inbox ? (b.inbox.unreadMessages + ' 未读') : '暂无';
+    const inboxVal = b.inbox ? (b.inbox.unreadMessages + ' 条') : '暂无';
     const inboxSub = b.inbox
-      ? ('邮件未读 ' + b.inbox.unreadEmails + ' · 待办 ' + b.inbox.todoCount + ' · 在借图书 ' + (b.loans ? b.loans.currentLoanCount : 0))
+      ? ('邮件未读 ' + b.inbox.unreadEmails + ' · 待办 ' + b.inbox.todoCount + (b.loans ? ' · 在借 ' + b.loans.currentLoanCount : ''))
       : '需融合门户会话';
 
     const cards = [
-      ['宿舍剩余电费', pwrVal, pwrSub],
-      ['一卡通余额', cardVal, cardSub],
-      ['最近期末考试', examVal, examSub],
-      ['校园消息与待办', inboxVal, inboxSub],
+      ['宿舍剩余电量', pwrVal, pwrSub, 'power'],
+      ['一卡通余额', cardVal, cardSub, 'power'],
+      ['最近考试', examVal, examSub, 'schedule'],
+      ['未读消息', inboxVal, inboxSub, 'inbox'],
     ];
-    for (const [label, val, sub] of cards) {
-      strip.appendChild(el('div', { className: 'card' }, [
-        el('div', { className: 'kpi-label', text: label }),
-        el('div', { className: 'kpi-val num', text: val }),
-        el('div', { className: 'kpi-sub num', text: sub }),
+    const art = document.getElementById('badges').content.children;
+    cards.forEach(([label, val, sub, target], i) => {
+      const [number, unit] = val.split(' ');
+      strip.appendChild(el('button', { className: 'card', 'data-go': target,
+        'data-focus': i === 2 ? 'allExamsList' : null }, [
+        art[i].cloneNode(true),
+        el('span', { className: 'kpi-label', text: label }),
+        el('span', { className: 'kpi-val num' }, [number, el('small', { text: unit || '' })]),
+        el('span', { className: 'kpi-sub num', text: sub }),
       ]));
-    }
+    });
   }
 
   function renderClassList(container, items, emptyText) {
@@ -724,11 +834,12 @@ ${bootstrapCode}
         ? el('span', { className: 'tag tag-accent', text: '上课中' })
         : c.status === 'finished'
           ? el('span', { className: 'tag', text: '已结束' })
-          : el('span', { className: 'tag tag-ok num', text: c.startTime + '-' + c.endTime });
+          : el('span', { className: 'tag tag-ok num', text: '第 ' + c.startSection + '–' + c.endSection + ' 节' });
       container.appendChild(el('div', { className: 'row' }, [
-        el('div', null, [
+        el('div', { className: 'period num' }, [c.startTime, el('small', { text: c.endTime })]),
+        el('div', { className: 'subject' }, [
           el('div', { className: 'row-title', text: c.courseName }),
-          el('div', { className: 'row-sub num', text: '第' + c.startSection + '-' + c.endSection + '节 · ' + (c.room || '待定') + ' · ' + (c.teacher || '未知教师') }),
+          el('div', { className: 'row-sub num', text: (c.room || '待定') + ' · ' + (c.teacher || '未知教师') }),
         ]),
         badge,
       ]));
@@ -738,7 +849,7 @@ ${bootstrapCode}
   function renderExamsList(container, exams) {
     clear(container);
     if (!exams || exams.length === 0) {
-      container.appendChild(el('div', { className: 'empty', text: '暂无已同步的考试安排，可点击顶部「同步教务课表」拉取。' }));
+      container.appendChild(el('div', { className: 'empty', text: state.brief.cacheStatus.hasExams ? '暂无考试安排。' : missingCache('考表') }));
       return;
     }
     for (const ex of exams) {
@@ -765,7 +876,9 @@ ${bootstrapCode}
     }
     for (const d of departures) {
       const tag = d.nextTime
-        ? el('span', { className: 'tag tag-accent num', text: d.nextTime + '（' + d.minutesUntil + '分钟后）' })
+        ? el('div', { className: 'departure num' }, [
+            d.nextTime, el('span', { className: 'tag tag-ok', text: d.minutesUntil + ' 分钟后' }),
+          ])
         : el('span', { className: 'tag', text: '今日班次已结束' });
       const nextSub = d.upcoming.length
         ? ('后续班次：' + d.upcoming.join(' / '))
@@ -776,31 +889,46 @@ ${bootstrapCode}
         el('div', null, [
           el('div', { className: 'row-title', text: d.routeName }),
           el('div', { className: 'row-sub', text: d.boardingPoint }),
-          el('div', { className: 'row-sub num', text: nextSub }),
+          container.id === 'todayBusList' && d.nextTime ? null : el('div', { className: 'row-sub num', text: nextSub }),
         ]),
         tag,
       ]));
     }
   }
 
+  function missingCache(name) {
+    return state.isStatic ? '离线快照未包含' + name + '。' : name + '尚未加载，请点击「同步课表」。';
+  }
+
+  function selectDay(day) {
+    const b = state.brief;
+    for (const button of document.querySelectorAll('[data-day]')) {
+      const active = day === button.dataset.day;
+      button.setAttribute('aria-pressed', String(active));
+      document.getElementById(button.dataset.day + 'ClassesList').hidden = !active;
+    }
+    const count = document.getElementById('todayClassMeta');
+    const week = day === 'today' ? b?.term?.currentWeek : b?.tomorrowWeek;
+    count.textContent = b?.cacheStatus.hasSchedule && week
+      ? (day === 'today' ? '今天' : '明天') + ' · ' + b[day + 'Classes'].length + ' 次课' : '';
+  }
+
   function renderTodayView() {
     const b = state.brief;
     if (!b) return;
-    document.getElementById('todayClassMeta').textContent = b.term && b.term.currentWeek
-      ? ('第 ' + b.term.currentWeek + ' 周 · ' + b.weekdayLabel)
-      : b.weekdayLabel;
-    renderClassList(
-      document.getElementById('todayClassesList'),
-      b.todayClasses,
-      b.cacheStatus.hasSchedule ? '今天没有排课。' : '尚未同步本地课表缓存，请点击右上角「同步教务课表」。'
-    );
-    document.getElementById('tomorrowClassMeta').textContent = '共 ' + b.tomorrowClasses.length + ' 门';
-    renderClassList(document.getElementById('tomorrowClassesList'), b.tomorrowClasses, '明天没有排课。');
+    for (const day of ['today', 'tomorrow']) {
+      const empty = !b.cacheStatus.hasSchedule ? missingCache('课表')
+        : !(day === 'today' ? b.term?.currentWeek : b.tomorrowWeek) ? '当前日期不在已知教学周内。'
+        : (day === 'today' ? '今天' : '明天') + '没有排课。';
+      renderClassList(document.getElementById(day + 'ClassesList'), b[day + 'Classes'], empty);
+    }
+    selectDay(document.querySelector('[data-day][aria-pressed="true"]').dataset.day);
     renderExamsList(document.getElementById('todayExamsList'), b.upcomingExams);
     const fullExams = state.exams && state.exams.length > 0 ? state.exams : b.upcomingExams;
     renderExamsList(document.getElementById('allExamsList'), fullExams);
 
-    document.getElementById('busNowMeta').textContent = '北京时间 ' + b.nextBus.nowBeijing + '（' + (b.nextBus.dayType === 'weekday' ? '工作日' : '周末') + '）';
+    document.getElementById('busNowMeta').textContent = '截至 ' + b.nextBus.nowBeijing;
+    document.getElementById('busType').textContent = b.nextBus.dayType === 'weekday' ? '工作日班次' : '周末班次';
     renderBusList(document.getElementById('todayBusList'), b.nextBus.departures);
     renderBusList(document.getElementById('fullBusList'), b.nextBus.departures);
 
@@ -820,7 +948,6 @@ ${bootstrapCode}
         ]));
       }
     }
-    document.getElementById('todayInboxMeta').textContent = b.inbox ? ('群发消息 ' + b.inbox.messageTotal + ' 条') : '';
     document.getElementById('libLoanBadge').textContent = b.loans ? ('当前在借 ' + b.loans.currentLoanCount + ' 册') : '';
   }
 
@@ -830,8 +957,9 @@ ${bootstrapCode}
     document.getElementById('weekIndicator').textContent = '第 ' + week + ' 周' + (isCurWeek ? '（本周）' : '');
     const wrap = document.getElementById('ttContainer');
     clear(wrap);
+    if (!state.brief) return;
     if (!state.courses || state.courses.length === 0) {
-      wrap.appendChild(el('div', { className: 'empty', text: '暂无已同步课表，点击右上角「同步教务课表」即可加载 7×12 完整周课表。' }));
+      wrap.appendChild(el('div', { className: 'empty', text: state.brief.cacheStatus.hasSchedule ? '课表中没有课程。' : missingCache('课表') }));
       return;
     }
 
@@ -943,10 +1071,10 @@ ${bootstrapCode}
     const trend = state.powerTrend;
     const pts = trend && trend.dailyPoints ? trend.dailyPoints : [];
     if (pts.length === 0) {
-      chartBox.appendChild(el('div', { className: 'empty', text: '尚无历史电费记录，点击「立即查电费」开始采集每日曲线。' }));
+      chartBox.appendChild(el('div', { className: 'empty', text: '尚无历史电费记录。' }));
       summaryEl.textContent = '';
     } else {
-      const W = 640, H = 228, padL = 56, padR = 28, padT = 22, padB = 34;
+      const W = Math.min(640, Math.max(300, window.innerWidth - 64)), H = 228, padL = 56, padR = 28, padT = 22, padB = 34;
       const vals = pts.map((p) => p.remainingEnergyKwh);
       const rawMin = Math.min(...vals);
       const rawMax = Math.max(...vals);
@@ -1168,15 +1296,61 @@ ${bootstrapCode}
       btn.disabled = true;
       btn.title = tip;
     });
-    document.querySelectorAll('a.btn-ics').forEach((link) => {
-      link.classList.add('disabled');
-      link.setAttribute('aria-disabled', 'true');
-      link.setAttribute('title', '离线快照不支持服务端导出，请使用 uestc eams schedule/exams --ics');
-      link.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        showToast('离线快照不支持直接导出，请在终端运行 uestc eams schedule/exams --ics');
-      });
+    document.querySelectorAll('[data-export]').forEach((button) => {
+      button.disabled = true;
+      button.title = tip;
     });
+  }
+
+  const dialog = document.getElementById('exportDialog');
+  const status = document.getElementById('exportStatus');
+  const choices = dialog.querySelectorAll('[data-format]');
+  let pendingDownload;
+  document.querySelectorAll('[data-export]').forEach((button) => {
+    button.addEventListener('click', () => {
+      dialog.dataset.kind = button.dataset.export;
+      document.getElementById('exportTitle').textContent = button.textContent + ' · 选择格式';
+      status.textContent = '';
+      dialog.showModal();
+    });
+  });
+  document.getElementById('cancelExport').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => pendingDownload?.abort());
+  choices.forEach((button) => button.addEventListener('click', async () => {
+    if (state.isStatic || pendingDownload) return;
+    const kind = dialog.dataset.kind;
+    const format = button.dataset.format;
+    pendingDownload = new AbortController();
+    choices.forEach((b) => b.disabled = true);
+    status.textContent = '正在生成文件…';
+    try {
+      const response = await fetch('/api/' + format + '/' + kind, { signal: pendingDownload.signal });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error?.message || 'HTTP ' + response.status);
+      }
+      const mime = format === 'ics' ? 'text/calendar' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      if (response.headers.get('content-type')?.split(';')[0] !== mime) throw new Error('文件格式异常，请重新打开控制台');
+      const blob = await response.blob();
+      if (!dialog.open) return;
+      const link = el('a', { href: URL.createObjectURL(blob), download: 'uestc-' + kind + '.' + format });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      dialog.close();
+      const skipped = Number(response.headers.get('X-Skipped-Events'));
+      if (skipped) showToast('已跳过 ' + skipped + ' 条日期或时间不明的考试');
+    } catch (err) {
+      if (err.name !== 'AbortError') status.textContent = '导出失败：' + err.message;
+    } finally {
+      pendingDownload = null;
+      choices.forEach((b) => b.disabled = false);
+    }
+  }));
+
+  function lockActions(locked) {
+    for (const id of ['btnRefresh', 'btnSync', 'btnQueryPower']) {
+      document.getElementById(id).disabled = state.isStatic || locked;
+    }
   }
 
   async function loadDashboard() {
@@ -1190,6 +1364,7 @@ ${bootstrapCode}
       state.currentWeek = (s.brief.term && s.brief.term.currentWeek) || null;
       state.maxWeek = computeMaxWeek();
       state.selectedWeek = state.currentWeek || 1;
+      document.getElementById('btnThisWeek').disabled = state.currentWeek === null;
       applyStaticModeLocks();
       renderAll();
       return true;
@@ -1209,10 +1384,26 @@ ${bootstrapCode}
       renderAll();
       return true;
     } catch (err) {
+      if (!state.brief) document.getElementById('hdrMeta').textContent = '加载失败，请刷新重试';
       showToast('加载失败：' + err.message);
       return false;
     }
   }
+
+  document.querySelector('.days').addEventListener('click', (ev) => {
+    const day = ev.target.closest('[data-day]')?.dataset.day;
+    if (day) selectDay(day);
+  });
+
+  document.addEventListener('click', (ev) => {
+    const jump = ev.target.closest('[data-go]');
+    if (!jump) return;
+    const tab = document.querySelector('[data-view="' + jump.dataset.go + '"]');
+    tab.click();
+    tab.focus({ preventScroll: true });
+    const section = document.getElementById(jump.dataset.focus)?.closest('.card');
+    (section || document.querySelector('.view.active')).scrollIntoView({ block: 'start' });
+  });
 
   // Navigation
   document.getElementById('mainNav').addEventListener('click', (ev) => {
@@ -1256,28 +1447,26 @@ ${bootstrapCode}
   btnTheme.addEventListener('click', () => {
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
     document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
-    btnTheme.textContent = dark ? '深色' : '浅色';
+    btnTheme.setAttribute('aria-pressed', String(!dark));
   });
 
   // Refresh & Sync
   document.getElementById('btnRefresh').addEventListener('click', async () => {
-    const btn = document.getElementById('btnRefresh');
-    btn.disabled = true;
+    lockActions(true);
     showToast('正在刷新实时数据...');
     try {
       const ok = await loadDashboard();
       if (ok) showToast('数据已更新');
     } finally {
-      if (!state.isStatic) btn.disabled = false;
+      lockActions(false);
     }
   });
   document.getElementById('btnSync').addEventListener('click', async () => {
-    const btn = document.getElementById('btnSync');
-    btn.disabled = true;
+    lockActions(true);
     showToast('正在经 WebVPN 同步学期、课表与考表...');
     try {
       const res = await apiPost('/api/eams/sync', {});
-      await loadDashboard();
+      if (!(await loadDashboard())) return;
       if (res.warnings && res.warnings.length > 0) {
         showToast('同步部分完成（课表 ' + res.coursesSynced + '，考表 ' + res.examsSynced + '）：' + res.warnings[0]);
       } else {
@@ -1286,21 +1475,20 @@ ${bootstrapCode}
     } catch (err) {
       showToast('同步失败：' + err.message);
     } finally {
-      if (!state.isStatic) btn.disabled = false;
+      lockActions(false);
     }
   });
   document.getElementById('btnQueryPower').addEventListener('click', async () => {
-    const btn = document.getElementById('btnQueryPower');
-    btn.disabled = true;
+    lockActions(true);
     showToast('正在查询最新电费...');
     try {
       const p = await apiPost('/api/power/query', {});
-      await loadDashboard();
+      if (!(await loadDashboard())) return;
       showToast('已更新：' + p.remainingEnergyKwh + ' 度 / ¥' + p.remainingMoneyCny);
     } catch (err) {
       showToast('查询失败：' + err.message);
     } finally {
-      if (!state.isStatic) btn.disabled = false;
+      lockActions(false);
     }
   });
 
@@ -1407,7 +1595,8 @@ ${bootstrapCode}
     }
   });
 
-  loadDashboard();
+  lockActions(true);
+  loadDashboard().finally(() => lockActions(false));
 })();
 </script>
 </body>
