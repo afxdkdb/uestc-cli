@@ -32,6 +32,7 @@ export interface LibraryBookItem {
 }
 
 export interface PortalNoticeItem {
+  department?: string;
   id: string;
   title: string;
   publishTime: string;
@@ -43,6 +44,8 @@ function portalNotice(rec: Record<string, unknown>): PortalNoticeItem {
     id: sanitizeExternalText(String(rec.id ?? ''), 48),
     title: sanitizeExternalText(String(rec.title ?? ''), 200),
     publishTime: sanitizeExternalText(String(rec.publish_time ?? rec.create_time ?? ''), 40),
+    ...(rec.department_name || rec.dept_name || rec.source_name || rec.publish_dept
+      ? { department: sanitizeExternalText(String(rec.department_name || rec.dept_name || rec.source_name || rec.publish_dept), 80) } : {}),
     isTop: rec.is_top === 1 || rec.is_top === true,
   };
 }
@@ -323,13 +326,13 @@ export class CampusLifeService {
     });
   }
 
-  async getPortalNotices(limit = 10): Promise<{
+  async getPortalNotices(limit = 10, page = 1): Promise<{
     total: number;
     count: number;
     notices: PortalNoticeItem[];
   }> {
     const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
-    const d = await this.readSchoolNotice(`lists?page=1&limit=${safeLimit}`);
+    const d = await this.readSchoolNotice(`lists?page=${page}&limit=${safeLimit}`);
     const rawList = Array.isArray(d.list) ? d.list.slice(0, safeLimit) : [];
     const notices: PortalNoticeItem[] = [];
     for (const item of rawList) {
@@ -354,7 +357,7 @@ export class CampusLifeService {
     return { ...portalNotice(data), parts };
   }
 
-  async getPortalInbox(limit = 10, includeDetails = false): Promise<PortalInboxReport> {
+  async getPortalInbox(limit = 10, includeDetails = false, page = 1): Promise<PortalInboxReport> {
     const safeLimit = Math.max(1, Math.min(30, Math.floor(limit)));
     return this.subsystems.withReadRetry('online', async () => {
       const headers = {
@@ -363,8 +366,8 @@ export class CampusLifeService {
       };
       const [emailResp, todoResp, msgResp] = await Promise.all([
         this.auth.http.get(`${this.siteBase}/get_num_email`, { channel: 'campus', headers }),
-        this.auth.http.get(`${this.siteBase}/get_my_daiban_list?page=1&limit=${safeLimit}`, { channel: 'campus', headers }),
-        this.auth.http.get(`${this.siteBase}/get_msg_list?page=1&limit=${safeLimit}`, { channel: 'campus', headers }),
+        this.auth.http.get(`${this.siteBase}/get_my_daiban_list?page=${page}&limit=${safeLimit}`, { channel: 'campus', headers }),
+        this.auth.http.get(`${this.siteBase}/get_msg_list?page=${page}&limit=${safeLimit}`, { channel: 'campus', headers }),
       ]);
       if (looksUnauthenticated(emailResp) || looksUnauthenticated(todoResp) || looksUnauthenticated(msgResp)) {
         throw new AppError('unauthenticated', '融合门户会话已过期');
@@ -412,7 +415,7 @@ export class CampusLifeService {
       // The dashboard shows a few recent messages. Older unread items can be on other pages.
       if (messageTotal > messages.length) {
         const unread = await this.auth.http.get(
-          `${this.siteBase}/get_msg_list?page=1&read_status=unread`, { channel: 'campus', headers }
+          `${this.siteBase}/get_msg_list?page=${page}&read_status=unread&limit=${safeLimit}`, { channel: 'campus', headers }
         ).catch(() => null);
         if (unread?.status === 200 && !looksUnauthenticated(unread)) {
           try {

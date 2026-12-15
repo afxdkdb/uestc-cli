@@ -17,6 +17,7 @@
     "assets",
     "dist",
     "scripts/postinstall.mjs",
+    "scripts/campus-desktop.pyw",
     "skills/uestc-cli",
     "README.md",
     "CHANGELOG.md",

@@ -3,6 +3,14 @@ import type { PowerTrendReport } from '../modules/power.js';
 import { SHUTTLE_DEPARTURES } from '../modules/life.js';
 import type { TodayBriefReport } from '../modules/today.js';
 import { campus, campusEmblem, dashboardTemplates, icon } from './art.js';
+import { deskCore } from './deskCore.js';
+import { planner } from './planner.js';
+import { study } from './study.js';
+import { spending } from './spending.js';
+import { preferences } from './preferences.js';
+import { inboxTools } from './inboxTools.js';
+import { syncTools } from './syncTools.js';
+import { deskStyle } from './deskStyle.js';
 import { dashboardStyles } from './dashboard-styles.js';
 
 export interface StaticDashboardSnapshot {
@@ -12,6 +20,17 @@ export interface StaticDashboardSnapshot {
   powerTrend: PowerTrendReport | null;
   powerHistory: PowerSnapshot[];
 }
+
+const deskTabs = [
+  ['plan', '日程', 'calendar'], ['grade', '成绩', 'exam'], ['room', '自习室', 'cap'],
+  ['bill', '消费', 'card'], ['find', '搜索', 'book'], ['settings', '偏好', 'bell'],
+] as const;
+const deskLinks = deskTabs.map(([id,label,symbol]) =>
+  '<button type="button" data-desk="' + id + '">' + icon(symbol) + label + '</button>').join('');
+const deskModal = `<dialog id="campusDesk" aria-label="校园工具">
+  <div class="desk-head">${deskTabs.map(([id,label]) => '<button type="button" data-desk="' + id + '">' + label + '</button>').join('')}
+    <button type="button" id="deskClose" aria-label="关闭校园工具">关闭</button></div>
+  <div id="deskLive" role="status"></div><div id="deskContent"></div></dialog>`;
 
 const campusSites = [
   { title: '学校官网', detail: '学校概况 · 校园新闻', href: 'https://www.uestc.edu.cn/', tone: 'purple', symbol: 'university' },
@@ -85,7 +104,7 @@ ${staticCspMeta}
   }
 </script>
 <title>成电校园 · UESTC Campus</title>
-<style nonce="${nonce}">${dashboardStyles}</style>
+<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle}</style>
 </head>
 <body>
 <a class="skip" href="#main">跳至主要内容</a>
@@ -157,6 +176,7 @@ ${staticCspMeta}
       <div hidden id="userPanel" class="popover">
         <strong>账号与数据</strong>
         <div id="profile"></div>
+        ${staticSnapshot ? '' : '<div class="desk-flex" id="deskTools"><button type="button" data-desk="settings" class="desk-btn">偏好与提醒</button><button class="desk-btn" id="deskPrivate">隐私模式</button></div>'}
         ${staticSnapshot ? '' : '<button class="link" id="profileLogin">微信重新登录</button>'}
       </div>
     </div>
@@ -179,14 +199,16 @@ ${staticCspMeta}
     <button type="button" id="loginButton" class="btn btn-primary">重新登录</button>
   </div>`}
   <div id="problem" role="alert" hidden></div>
-  <div id="dayChanged" role="status" hidden>北京时间已跨日。校车班次已更新，请点击「刷新数据」更新课程和考试安排。</div>
+  <div id="dayChanged" role="status" hidden>北京时间已跨日，课程和考试将自动更新。若未能更新，请点「刷新数据」。</div>
   <div id="hot"></div>
   <div id="loading" role="status">
     <div class="loader"></div>
     正在读取校园数据…
   </div>
   <section class="view active" id="view-today">
+    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="nowStrip"></div>'}
     <div class="kpis" id="kpiStrip"></div>
+    ${staticSnapshot ? '' : '<div class="desk-updates" id="deskUpdates" aria-label="点击单独刷新"></div>'}
     <div class="grid-2">
       <div class="stack">
         <article class="card">
@@ -299,6 +321,13 @@ ${staticCspMeta}
         <button type="button" id="btnNextExamMonth" aria-label="下个月" aria-controls="allExamsList">${icon('right')}</button>
         <button type="button" id="btnThisExamMonth" value="current" aria-controls="allExamsList">本月</button>
       </div>
+      ${staticSnapshot ? '' : `<div class="desk-flex">
+        <label>同步考试类型<select id="deskExamType">
+        <option value="all">全部考试</option><option value="1">期末</option><option value="2">期中</option>
+        <option value="3">补考</option><option value="4">缓考</option></select></label>
+        <button class="desk-btn" id="syncExamsOnly">更新考表</button>
+        <button class="desk-btn" data-desk="grade">成绩与绩点</button>
+        <button class="desk-btn" data-desk="room">查空教室</button></div>`}
       <div id="allExamsList"></div>
     </article>
   </section>
@@ -331,6 +360,7 @@ ${staticCspMeta}
             </h2>
           </div>
           <div id="ecardDetailList"></div>
+          ${staticSnapshot ? '' : '<button class="desk-btn" data-desk="bill">查看消费分析</button>'}
         </article>
         <article class="card">
           <div class="section-head">
@@ -404,6 +434,7 @@ ${staticCspMeta}
           <div class="meta" id="inboxSummaryMeta"></div>
           <div class="meta" id="inboxScope" hidden>打开消息会同步已读。「全部已读」会更新融合门户所有分页的群发消息。</div>
           <div id="inboxMessagesList"></div>
+          ${staticSnapshot ? '' : '<div id="portalTasks"></div><button id="moreInbox" class="desk-btn" hidden>加载更多消息与待办</button>'}
         </article>
         <article class="card" id="allNotices">
           <div class="section-head">
@@ -414,7 +445,9 @@ ${staticCspMeta}
             ${readNoticesButton}
           </div>
           ${noticeFilters}
+          ${staticSnapshot ? '' : '<div class="desk-flex" id="deskNoticeFilters"></div><div id="newsError" class="meta"></div>'}
           <div id="inboxNoticesList"></div>
+          ${staticSnapshot ? '' : '<button class="desk-btn" id="moreNotices" hidden>加载更多校内通知</button>'}
         </article>
       </div>
       <article class="card" id="routes">
@@ -438,6 +471,7 @@ ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading"
   <button id="retryLogin" class="btn btn-primary" hidden>重新获取二维码</button>
   <p class="meta">二维码仅供本人使用，登录后自动刷新。切换账号会清除旧账号的教务缓存和电费历史。</p>
 </dialog>`}
+${staticSnapshot ? '' : deskModal}
 <dialog id="noticeDialog" aria-labelledby="noticeTitle">
   <div class="notice-bar">
     <span id="readerLabel">${icon('speaker')}校园通知</span>
@@ -445,7 +479,7 @@ ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading"
   </div>
   <article id="noticeArticle" tabindex="0">
     <h2 id="noticeTitle"></h2>
-    <p class="meta" id="noticeDate"></p>
+    <p class="meta" id="noticeDate"></p>${staticSnapshot ? '' : '<div class="desk-flex" id="noticeActions"></div>'}
     <div id="noticeBody" role="status"></div>
     <a class="btn" id="messageOriginal" target="_blank" rel="noopener noreferrer" hidden>查看原文 ${icon('arrow')}</a>
     <p class="meta" id="messageStatus" role="status"></p>
@@ -620,11 +654,11 @@ ${bootstrapCode}
   function updateHero() {
     const b = state.brief || {};
     const page = $('main').dataset.page;
-    const hour = Number((b.beijingTime || '12').slice(0, 2));
+    const hour = Number((state.clock || b.beijingTime || '12').slice(0, 2));
     const greeting =
       hour < 6 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
     const current = document.querySelector('[data-view="' + page + '"] span').textContent;
-    const welcome = state.isStatic ? '校园日程快照' : greeting + '，' + (b.displayName || '成电人');
+    const welcome = state.isStatic ? '校园日程快照' : greeting + '，' + (document.documentElement.classList.contains('private') ? '成电人' : b.displayName || '成电人');
     $('heroTitle').textContent = page === 'today' ? welcome : current;
     document.title = current + ' · 成电校园 | UESTC Campus Console';
     if (!b.beijingDate) return;
@@ -678,6 +712,8 @@ ${bootstrapCode}
       c = b.ecard,
       x = (b.upcomingExams || [])[0],
       i = b.inbox;
+    const missing = state.health === 'expired' ? '登录已过期' : state.health === 'signed-out' ? '请先登录'
+      : state.health === 'unknown' ? '连接待确认' : state.health === 'active' ? '未能获取' : '暂无数据';
     const target = $('kpiStrip');
     clear(target);
     function add(art, tone, label, value, unit, sub, page, anchor) {
@@ -695,6 +731,7 @@ ${bootstrapCode}
           $('art-' + art).content.firstElementChild.cloneNode(true),
         ]
       );
+      tile.dataset.originalTitle = tile.title;
       target.append(tile);
     }
     const powerNote = p
@@ -719,7 +756,7 @@ ${bootstrapCode}
       'card',
       'blue',
       '一卡通余额',
-      c?.balanceCny?.toFixed(2) ?? '暂无数据',
+      c?.balanceCny?.toFixed(2) ?? missing,
       c?.balanceCny != null ? '元' : '',
       c ? '卡状态 · ' + (c.statusText || '未获取') : '查看卡片详情',
       'power',
@@ -740,11 +777,12 @@ ${bootstrapCode}
       'mail',
       'green',
       '未读消息',
-      i?.unreadMessages ?? '暂无数据',
+      i?.unreadMessages ?? missing,
       i ? '条' : '',
       i ? '邮件 ' + i.unreadEmails + ' 封 · 待办 ' + i.todoCount + ' 项' : '查看校园收件箱',
       'inbox'
     );
+    desk?.tiles();
   }
 
   function renderClassList(box, items, day) {
@@ -1116,6 +1154,7 @@ ${bootstrapCode}
       clock.title = state.isStatic ? '离线快照' : '按内置时刻表每分钟更新，实际班次以校车预约为准';
     }
     $('busDay').textContent = dayType === 'weekday' ? '工作日班次' : dayType ? '周末班次' : '';
+    desk?.tick(new Date(Date.now() + 28800000).toISOString().slice(0,10), nowBeijing, departures);
     renderBusList($('todayBusList'), departures);
     renderBusList($('fullBusList'), departures, true);
   }
@@ -1160,7 +1199,8 @@ ${bootstrapCode}
 
   let noticeSource = '';
   function currentNotices() {
-    return noticeSource ? state.notices.filter(n => (n.source || '校内通知') === noticeSource) : state.notices;
+    const list = noticeSource ? state.notices.filter(n => (n.source || '校内通知') === noticeSource) : state.notices;
+    return desk ? desk.filterNews(list) : list;
   }
 
   function updateNoticeStatus() {
@@ -1238,6 +1278,7 @@ ${bootstrapCode}
   function showReader(title, meta, inbox) {
     pendingNotice?.abort();
     noticeDialog.classList.toggle('message-reader', inbox);
+    if (desk) $('noticeActions').replaceChildren();
     $('readerLabel').replaceChildren(icon(inbox ? 'mail' : 'speaker'), inbox ? '校园收件箱' : '校园通知');
     $('noticeTitle').textContent = title;
     $('noticeDate').textContent = meta;
@@ -1261,13 +1302,14 @@ ${bootstrapCode}
   }
 
   function noticeMeta(n, date = n.publishTime) {
-    return [n.source && '教务处 · ' + n.source, date].filter(Boolean).join(' · ');
+    return [n.department || (n.source === '学工部' ? n.source : n.source && '教务处 · ' + n.source), date].filter(Boolean).join(' · ');
   }
 
   async function openNotice(n) {
     const body = $('noticeBody'), retry = $('retryNotice');
     body.textContent = '正在读取通知…';
     showReader(n.title, noticeMeta(n), false);
+    desk?.noticeActions(n);
     if (isSafeCampusUrl(n.originalUrl)) {
       $('messageOriginal').href = n.originalUrl;
       $('messageOriginal').hidden = false;
@@ -1282,6 +1324,7 @@ ${bootstrapCode}
       $('noticeTitle').textContent = detail.title || n.title;
       $('noticeDate').textContent = noticeMeta(n, detail.publishTime || n.publishTime);
       renderReaderBody(detail.parts);
+      desk?.bodies.set(n.key, detail.parts.map(p => p.text).join(' '));
       markNoticesRead([n], false);
     } catch (error) {
       if (request.signal.aborted || !noticeDialog.open) return;
@@ -1304,9 +1347,10 @@ ${bootstrapCode}
     }
     for (const n of notices) {
       const title = named('span', 'row-title', n.title);
-      if (n.isTop) title.prepend(chip('置顶', 'accent'));
+      if (desk?.flagged(n, 'saved')) title.prepend(chip('收藏', 'ok'));
+      if (n.isTop || desk?.flagged(n, 'pinned')) title.prepend(chip('置顶', 'accent'));
       if (n.source && !noticeSource) title.prepend(chip(n.source.replace(/公告$/, ''), n.source === '学生事务公告' ? 'ok' : 'accent'));
-      const canOpen = !state.isStatic && /^(?:[1-9][0-9]{0,19}|jwc:[1-9][0-9]{3}:[1-9][0-9]{0,11})$/.test(n.id);
+      const canOpen = !state.isStatic && /^(?:[1-9][0-9]{0,19}|xgb:[0-9a-f]{32}|jwc:[1-9][0-9]{3}:[1-9][0-9]{0,11})$/.test(n.id);
       const date = String(n.publishTime || '');
       const dt = brief ? date.match(/^\\d{4}[-/.](\\d{1,2}[-/.]\\d{1,2})/)?.[1] : null;
       box.append(
@@ -1354,6 +1398,7 @@ ${bootstrapCode}
 
   for (const button of document.querySelectorAll('[data-notice-source]')) {
     button.addEventListener('click', () => {
+      desk?.clearSource();
       noticeSource = button.dataset.noticeSource;
       renderNoticePanels();
     });
@@ -1460,7 +1505,7 @@ ${bootstrapCode}
     wrap.style.setProperty('--tt-top', top + 'px');
   }
   const timetableObserver = new ResizeObserver(fitTimetable);
-  for (const node of document.querySelectorAll('.topbar, .hero, #problem, #dayChanged, .weekbar, #courseDrawer')) {
+  for (const node of document.querySelectorAll('.topbar, .hero, #loginBar, #problem, #dayChanged, .weekbar, #courseDrawer')) {
     timetableObserver.observe(node);
   }
   window.addEventListener('resize', fitTimetable);
@@ -1550,6 +1595,8 @@ ${bootstrapCode}
               type: 'button',
               title: fullTip,
               'aria-label': (hasConflict ? '课程冲突 · ' : '') + DAYS[d - 1] + ' · ' + fullTip,
+              'data-day': d, 'data-start': PERIODS[item.start-1][1].split(':').reduce((a,v)=>a*60+Number(v),0),
+              'data-end': PERIODS[item.end-1][1].split(':').reduce((a,v)=>a*60+Number(v),0)+45,
               className: 'tt-block ' + hashColorClass(c.courseName),
               onclick: () => showCourseDetail(c, d, item.start, item.end),
             }, [
@@ -1572,6 +1619,7 @@ ${bootstrapCode}
     }
     table.appendChild(tbody);
     wrap.appendChild(table);
+    desk?.liveTable();
     fitTimetable();
   }
 
@@ -2234,6 +2282,7 @@ ${bootstrapCode}
     state.maxWeek = computeMaxWeek();
     state.selectedWeek = initial || follow ? state.currentWeek || 1 : Math.min(state.maxWeek, state.selectedWeek);
     $('courseDrawer').classList.remove('show');
+    if (desk) await desk.loaded(data);
     renderAll();
     $('main').classList.remove('loading', 'failed');
     $('problem').hidden = true;
@@ -2290,7 +2339,7 @@ ${bootstrapCode}
     let note = '';
     try {
       if (type === 'sync') {
-        const r = await apiPost('/api/eams/sync', {});
+        const r = await apiPost('/api/eams/sync?type=' + $('deskExamType').value, {});
         note =
           '课程 ' +
           r.coursesSynced +
@@ -2301,7 +2350,7 @@ ${bootstrapCode}
       }
       if (type === 'power') {
         const p = await apiPost('/api/power/query', {});
-        note = '剩余 ' + p.remainingEnergyKwh + ' 度，余额 ' + p.remainingMoneyCny + ' 元';
+        note = document.documentElement.classList.contains('private') ? '电量已更新' : '剩余 ' + p.remainingEnergyKwh + ' 度，余额 ' + p.remainingMoneyCny + ' 元';
       }
       await loadDashboard();
       if (type !== 'init') showToast(note || '校园数据已更新');
@@ -2347,7 +2396,11 @@ ${bootstrapCode}
       if (!state.health || busy || dialog.open || document.hidden || Date.now() - lastCheck < 300000) return;
       lastCheck = Date.now();
       const result = await apiGet('/api/session').catch(() => ({ health: 'unknown' }));
-      if (!dialog.open) sessionBanner(result.health);
+      if (!dialog.open && !busy) {
+        state.health = result.health;
+        sessionBanner(result.health);
+        if (state.brief) renderKpis();
+      }
     };
     setInterval(check, 300000);
     document.addEventListener('visibilitychange', check);
@@ -2420,6 +2473,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
+  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, inboxTools, syncTools].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;
@@ -2429,7 +2483,10 @@ ${bootstrapCode}
       sessionStorage.removeItem('campus-resync');
     } catch {}
   }
-  refresh('init').then(() => { if (afterLogin && state.brief) refresh('sync'); });
+  refresh('init').then(async () => {
+    if (afterLogin && state.brief) await refresh('sync');
+    desk?.watchGrades();
+  });
 
 })();
 </script>

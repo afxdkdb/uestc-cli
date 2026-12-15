@@ -1,3 +1,5 @@
+import { academicService, campusQuery } from './queries.js';
+import { studentNotice } from '../modules/news.js';
 import { dashboardLogin, sessionHealth } from './login.js';
 import { renderCalendarCsv } from '../core/calendar-table.js';
 import { renderCalendarXlsx } from '../core/calendar-xlsx.js';
@@ -257,7 +259,9 @@ export async function exportStaticDashboardHtml(
       : {}),
   };
   const maskedCache: AcademicCacheStore = {
-    ...rawCache,
+    v: 1,
+    ...(rawCache.schedule ? { schedule: rawCache.schedule } : {}),
+    ...(rawCache.exams ? { exams: rawCache.exams } : {}),
     ...(rawCache.principal ? { principal: maskIdentifier(rawCache.principal) } : {}),
   };
   const extraSecrets = collectRuntimeSecrets(deps, []);
@@ -489,9 +493,24 @@ export async function startUiServer(
       return;
     }
 
+    if (req.method === 'GET' && url.pathname.startsWith('/api/campus/')) {
+      const owner = deps.auth.getPrincipal();
+      const data = await campusQuery(deps, url);
+      if (owner && deps.auth.getPrincipal() !== owner) throw new AppError('unauthenticated', '账号已切换，请刷新页面');
+      if (Buffer.isBuffer(data)) {
+        applySecurityHeaders(res);
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': 'attachment; filename="uestc-grades.xlsx"',
+        });
+        res.end(data);
+      } else sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/notice/detail') {
       const id = url.searchParams.get('id') ?? '';
-      const data = id.startsWith('jwc:')
+      const data = id.startsWith('xgb:') ? await studentNotice(deps.auth.http, id) : id.startsWith('jwc:')
         ? await getJwcNoticeDetail(deps.auth.http, id)
         : await deps.life.getPortalNoticeDetail(id);
       sendJson(res, 200, { ok: true, data }, extraSecrets());
@@ -562,6 +581,23 @@ export async function startUiServer(
       return;
     }
 
+    if (req.method === 'POST' && ['/api/academic/schedule', '/api/academic/exams'].includes(url.pathname)) {
+      if (syncInFlight) throw new AppError('service', '正在同步教务数据');
+      syncInFlight = true;
+      try {
+        const service = academicService(deps);
+        const examType = url.searchParams.get('type') || 'all';
+        if (examType !== 'all' && examType !== '1' && examType !== '2' && examType !== '3' && examType !== '4') {
+          throw new AppError('input', '考试类型无效');
+        }
+        const result = url.pathname.endsWith('/exams')
+          ? await service.getExams({ examType, refresh: true })
+          : await service.getSchedule({ refresh: true });
+        sendJson(res, 200, { ok: true, data: { count: result.count } }, extraSecrets());
+      } finally { syncInFlight = false; }
+      return;
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/eams/sync') {
       if (syncInFlight) {
         sendJson(
@@ -590,7 +626,9 @@ export async function startUiServer(
             : deps.auth.http.clone({ useWebVpn: useWebVpnForSync });
         const syncSub = new SubsystemManager(deps.auth, syncHttp);
         const syncEams = new EamsService(deps.auth, syncSub, deps.eamsBase, syncHttp);
-        const data = await syncEams.syncAcademicCache();
+        const type = url.searchParams.get('type') || 'all';
+        if (type !== 'all' && type !== '1' && type !== '2' && type !== '3' && type !== '4') throw new AppError('input', '考试类型无效');
+        const data = await syncEams.syncAcademicCache(undefined, type);
         sendJson(res, 200, { ok: true, data }, extraSecrets());
       } finally {
         syncInFlight = false;
@@ -608,8 +646,12 @@ export async function startUiServer(
   };
 
   const server = http.createServer((req, res) => {
-    requests++;
-    void handleRequest(req, res).finally(() => { requests--; }).catch((err) => {
+    // Public news uses an isolated cookie jar. Its background load should not delay signing in.
+    const usesSession = !(req.method === 'GET' && req.url?.split('?')[0] === '/api/campus/news');
+    if (usesSession) requests++;
+    void handleRequest(req, res).finally(() => {
+      if (usesSession) requests--;
+    }).catch((err) => {
       const status =
         isAppError(err) && err.kind === 'input'
           ? 400

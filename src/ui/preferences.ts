@@ -1,0 +1,315 @@
+export const preferences = String.raw`
+  const times = [
+    ['classLead', '上课前', 15],
+    ['examDay', '考试首次', 1440],
+    ['examSoon', '考试再次', 120],
+    ['taskLead', '日程截止前', 60],
+    ['busLead', '班车发车前', 10],
+  ];
+  function alertOnce(key, title, msg) {
+    if (!prefs.reminders || !owner || !window.Notification || Notification.permission !== 'granted') return;
+    const start = prefs.quietStart || '22:30',
+      end = prefs.quietEnd || '07:30';
+    if (start < end ? nowTime >= start && nowTime < end : start !== end && (nowTime >= start || nowTime < end))
+      return;
+    const sent = read(owner + '-sent', []),
+      uid = nowDay + key;
+    if (sent.includes(uid)) return;
+    try {
+      const n = new Notification('成电校园 · ' + title, {
+        body: layout.private ? '请在控制台查看详情' : msg,
+        tag: key,
+      });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+      store(owner + '-sent', [...sent, uid].slice(-160));
+    } catch {
+      notifyUI('当前浏览器不支持桌面通知');
+    }
+  }
+  function checkNews() {
+    if (!prefs.reminders || !prefs.newNews) return;
+    const ids = state.notices.map((n) => n.key);
+    const words = String(prefs.words || '')
+      .split(/[,，、\s]+/)
+      .filter(Boolean);
+    const news = state.notices.filter(
+      (n) => !prefs.seen?.includes(n.key) && (!words.length || words.some((w) => n.title.includes(w)))
+    );
+    if (prefs.seen && news.length)
+      alertOnce('notice' + news[0].id, '新增 ' + news.length + ' 条通知', news[0].title);
+    if (owner && ids.length) {
+      prefs.seen = Array.from(new Set([...ids, ...(prefs.seen || [])])).slice(0, 400);
+      save();
+    }
+  }
+  function reminders(departures) {
+    if (!prefs.reminders) return;
+    for (const event of index) {
+      if (event.done || !event.from) continue;
+      const delta = Math.ceil((when(event.date, event.from) - Date.now()) / 60000);
+      const keys = event.kind === '考试' ? [1, 2] : event.id ? [3] : [0];
+      for (const k of keys) {
+        const [key, , d] = times[k],
+          lead = prefs[key] ?? d;
+        if (lead > 0 && delta > 0 && delta <= lead && delta > lead - 4)
+          alertOnce(
+            'ev' + k + event.date + event.from + event.name,
+            event.kind + '提醒',
+            event.name + ' · ' + delta + ' 分钟后 ' + (event.place || '')
+          );
+      }
+    }
+    for (const r of departures || [])
+      if (
+        r.minutesUntil > 0 &&
+        r.minutesUntil <= (prefs.busLead ?? 10) &&
+        [r.direction, 'both'].includes(prefs.route)
+      )
+        alertOnce('bus' + r.direction + r.nextTime, '班车发车提醒', r.routeName + ' · ' + r.nextTime);
+    if (state.brief.power?.live && state.brief.power.remainingEnergyKwh < (prefs.lowPower ?? 10))
+      alertOnce('power', '宿舍余电不足', '请及时查看宿舍电量');
+  }
+  function field(title, key, options, def, target = prefs) {
+    const s = select(options, target[key] || def, title);
+    s.onchange = () => {
+      target[key] = s.value;
+      target === layout ? saveAppearance() : save();
+    };
+    return label(title, s);
+  }
+  function check(title, key) {
+    const input = inp('checkbox', '');
+    input.checked = !!prefs[key];
+    input.onchange = async () => {
+      if (key === 'reminders' && input.checked) {
+        try {
+          if (!owner) throw Error('请先登录校园账号');
+          if (!window.Notification || (await Notification.requestPermission()) !== 'granted')
+            throw Error('请在浏览器中允许此网站发送通知。');
+        } catch (e) {
+          input.checked = false;
+          notifyUI(e.message);
+          return;
+        }
+      }
+      prefs[key] = input.checked;
+      if (key === 'newNews' || key === 'reminders') prefs.seen = state.notices.map((n) => n.key);
+      if (key === 'newGrades') delete prefs.gradeIds;
+      save();
+      if (prefs.reminders && prefs.newGrades) watchGrades();
+    };
+    return label(title, input);
+  }
+  const palette = [
+    ['purple', '浅紫'],
+    ['blue', '浅蓝'],
+    ['green', '浅绿'],
+    ['gold', '暖黄'],
+  ];
+  panels.settings = () => {
+    const t = flex();
+    for (const [key, name, d] of [...times, ['lowPower', '低电量（度）', 10]]) {
+      const v = inp('number', prefs[key] ?? d, { min: 0, max: 10080, step: 1 });
+      v.onchange = () => {
+        if (v.validity.valid) {
+          prefs[key] = Number(v.value);
+          save();
+        }
+      };
+      t.append(label(name, v));
+    }
+    const q = flex();
+    for (const [key, name, d] of [
+      ['quietStart', '免打扰开始', '22:30'],
+      ['quietEnd', '结束', '07:30'],
+    ]) {
+      const v = inp('time', prefs[key] || d);
+      v.onchange = () => {
+        prefs[key] = v.value;
+        save();
+      };
+      q.append(label(name, v));
+    }
+    const words = inp('text', prefs.words || '', { placeholder: '奖学金、竞赛、推免', maxlength: 160 });
+    words.onchange = () => {
+      prefs.words = words.value;
+      save();
+    };
+    const settings = box(
+      'desk-box',
+      flex(check('启用桌面提醒', 'reminders'), check('新成绩', 'newGrades'), check('新公告', 'newNews')),
+      help('在线页面保持打开时生效。提前量以分钟计，填 0 可停用该项。关闭或休眠期间可改用系统日历提醒。'),
+      t,
+      q,
+      flex(
+        field(
+          '班车方向',
+          'route',
+          [
+            ['off', '关闭'],
+            ['both', '双向'],
+            ['qsh-sh', '清水河 → 沙河'],
+            ['sh-qsh', '沙河 → 清水河'],
+          ],
+          'off'
+        ),
+        label('公告关键词', words)
+      ),
+      help('关键词用逗号分隔，留空提醒所有新公告。开启后每 30 分钟检查成绩，每 15 分钟检查公告和余电。')
+    );
+    main.append(
+      flex(
+        field('主题色', 'accent', palette, 'purple', layout),
+        field(
+          '背景',
+          'paper',
+          [
+            ['default', '默认'],
+            ['sky', '浅蓝'],
+            ['mint', '浅绿'],
+            ['sun', '浅黄'],
+            ['purple', '浅紫'],
+          ],
+          'default',
+          layout
+        ),
+        field(
+          '字体',
+          'font',
+          [
+            ['small', '紧凑'],
+            ['normal', '标准'],
+            ['large', '放大'],
+          ],
+          'normal',
+          layout
+        ),
+        btn(layout.private ? '退出隐私模式' : '开启隐私模式', () => {
+          layout.private = !layout.private;
+          saveAppearance();
+          redraw();
+        })
+      ),
+      node('h3', '首页摘要卡片'),
+      help('可直接拖动首页卡片，或使用下方按钮排序。'),
+      layoutEditor(),
+      node('h3', '桌面提醒与免打扰'),
+      settings,
+      node('h3', '数据更新'),
+      updateList(),
+      help(
+        '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
+      )
+    );
+  };
+  function layoutEditor() {
+    const entries = box('');
+    layout.order ??= [0, 1, 2, 3];
+    layout.sizes ??= {};
+    layout.hidden ??= [];
+    layout.order.forEach((i, j) => {
+      const toggle = btn(layout.hidden.includes(i) ? '显示' : '隐藏', () => {
+        layout.hidden = layout.hidden.includes(i) ? layout.hidden.filter((x) => x !== i) : layout.hidden.concat(i);
+        saveAppearance();
+        redraw();
+      });
+      const move = btn('上移', () => {
+        [layout.order[j - 1], layout.order[j]] = [i, layout.order[j - 1]];
+        saveAppearance();
+        redraw();
+      });
+      move.disabled = !j;
+      const size = select(
+        [
+          ['normal', '常规'],
+          ['wide', '双倍宽'],
+          ['compact', '紧凑'],
+        ],
+        layout.sizes[i] || 'normal',
+        '尺寸'
+      );
+      size.onchange = () => {
+        layout.sizes[i] = size.value;
+        saveAppearance();
+      };
+      entries.append(line(['宿舍剩余电量', '一卡通余额', '最近考试', '未读消息'][i], '', size, move, toggle));
+    });
+    return entries;
+  }
+  function updateList() {
+    const list = box('');
+    const c = state.brief.cacheStatus || {};
+    for (const [k, name, t] of [
+      ['schedule', '课表', c.scheduleSyncedAt],
+      ['exams', '考试', c.examsSyncedAt],
+      ['card', '一卡通'],
+      ['power', '电量'],
+      ['inbox', '收件箱'],
+      ['news', '通知'],
+      ['grade', '成绩'],
+      ['room', '教室'],
+      ['bill', '消费'],
+    ]) {
+      list.append(
+        line(
+          name,
+          fmt(t || stamps[k]),
+          btn(['grade', 'room', 'bill'].includes(k) ? '前往查询' : '刷新', async (e) => {
+            if (['grade', 'room', 'bill'].includes(k)) return open(k);
+            e.currentTarget.disabled = true;
+            try {
+              await partial(k);
+              if (modal.open && view === 'settings') redraw();
+            } catch (error) {
+              notifyUI(error.message);
+              if (modal.open) open('settings');
+              notifyUI(error.message);
+            }
+          })
+        )
+      );
+    }
+    return list;
+  }
+  async function watchGrades() {
+    if (
+      !prefs.newGrades ||
+      !prefs.reminders ||
+      !owner ||
+      state.health !== 'active' ||
+      busy ||
+      $('loginDialog').open
+    )
+      return;
+    const current = owner;
+    try {
+      const r = await get('grades', { mode: 'all' });
+      if (current === owner) await checkGrades(r.items);
+    } catch {}
+  }
+  // A minimized window suspends the visible timetable's minute timer.
+  setInterval(() => {
+    if (!document.hidden || !prefs.reminders || !state.brief) return;
+    const iso = bj(),
+      date = iso.slice(0, 10);
+    if (date !== state.brief.beijingDate) return;
+    nowTime = iso.slice(11, 16);
+    const kind = busDayType(new Date(iso).getUTCDay());
+    const routes = state.brief.nextBus?.departures || [];
+    reminders(
+      routes.map((r) => {
+        const nextTime = shuttleTimes[r.direction]?.[kind]?.find((t) => t > nowTime);
+        return { ...r, nextTime, minutesUntil: nextTime ? minute(nextTime) - minute(nowTime) : null };
+      })
+    );
+  }, 60000);
+  setInterval(watchGrades, 1800000);
+  setInterval(async () => {
+    if (!prefs.reminders || busy || $('loginDialog').open) return;
+    if (prefs.newNews) await partial('news').catch(() => {});
+    if (state.health === 'active' && prefs.lowPower !== 0) await partial('power').catch(() => {});
+  }, 900000);
+`;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
-import { renderCalendarXlsx } from '../src/core/calendar-xlsx.js';
+import { renderCalendarXlsx, renderGradesXlsx } from '../src/core/calendar-xlsx.js';
 
 function worksheet(file: Buffer): string {
   let pos = 0;
@@ -16,6 +16,14 @@ function worksheet(file: Buffer): string {
   }
   throw new Error('Missing worksheet');
 }
+
+it('uses literal spreadsheet text for grades', () => {
+  const xml = worksheet(renderGradesXlsx([
+    { courseName: '=1+2 & <test>', courseType: 'A', credit: '3', usualScore: '90' },
+  ]));
+  assert.ok(xml.includes('=1+2 &amp; &lt;test&gt;</t>'));
+  assert.doesNotMatch(xml, /<f[ >]/);
+});
 
 it('Excel exports sort by local time and keep campus text separate from formulas', () => {
   const file = renderCalendarXlsx([
