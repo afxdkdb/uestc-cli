@@ -118,6 +118,7 @@ it('fills each course interval including partial and complete overlaps', { skip:
       byId('btnThisWeek').click();
       check();
       const exports = document.querySelectorAll('[data-export]');
+      if (!byId('btnReadInbox').disabled) throw Error('offline inbox write');
       if (!byId('btnSync').disabled || exports.length !== 3 || [...exports].some(button => !button.disabled))
         throw Error('offline controls');
       if (byId('busNowMeta').textContent !== '截至 08:00') throw Error('snapshot time changed');
@@ -192,6 +193,65 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
     });
   </script>`;
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'shuttle passed');
+});
+
+it('marks all inbox broadcasts after portal success, leaving mail, tasks and notices unchanged', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const brief = ${JSON.stringify(snapshot.brief)};
+    brief.notices = [{id: '9', title: '校内公告'}];
+    brief.inbox = {
+      unreadEmails: 3, todoCount: 2, messageTotal: 40, unreadMessages: 12,
+      messages: [{title: '最近消息', hasRead: false}, {title: '已读消息', hasRead: true}],
+      unreadPreview: [{title: '最近消息', hasRead: false}, {title: '较早消息', hasRead: false}]
+    };
+    let writes = 0, finish;
+    window.fetch = async (url, options) => {
+      if (url === '/api/dashboard') return {ok: true, json: async () => ({ok: true, data: {brief}})};
+      if (url !== '/api/inbox/read-all' || options.method !== 'POST' || options.headers['X-Uestc-Ui'] !== '1')
+        throw Error('wrong request');
+      writes++;
+      if (writes === 1) return {ok: false, json: async () => ({ok: false, error: {message: '标记失败'}})};
+      return new Promise(resolve => { finish = () => resolve({
+        ok: true, json: async () => ({ok: true, data: {marked: true}})
+      }); });
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const find = selector => document.querySelector(selector);
+      const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+      const button = find('#btnReadInbox');
+      const box = find('#inboxMessagesList');
+      const count = () => find('#kpiStrip [data-go=inbox] .kpi-val').textContent;
+      try {
+        while (find('#btnRefresh').disabled) await tick();
+        find('#nav-inbox').click();
+        find('[data-filter=unread]').click();
+        if (writes || button.disabled || !box.textContent.includes('较早消息') || count() !== '12条')
+          throw Error('missing older unread messages');
+        button.click();
+        await tick();
+        if (button.disabled || !box.querySelector('.tag-accent') || count() !== '12条' ||
+            !find('#toast').textContent.includes('标记失败')) throw Error('failed call lost unread state');
+        button.click();
+        button.click();
+        if (writes !== 2 || !button.disabled || count() !== '12条') throw Error('duplicate or early update');
+        finish();
+        await tick();
+        if (!button.disabled || count() !== '0条' || !box.textContent.includes('没有未读群发消息'))
+          throw Error('wrong unread filter');
+        find('[data-filter=all]').click();
+        if (box.querySelector('.tag-accent') || box.querySelectorAll('.row').length !== 2 ||
+            !find('#inboxSummaryMeta').textContent.includes('未读邮件 3 · 待办 2 · 群发 40') ||
+            !find('#inboxNoticesList .notice-dot')) throw Error('unrelated state changed');
+        document.body.textContent = 'inbox passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'inbox passed', [
+    '--virtual-time-budget=2000',
+  ]);
 });
 
 it('marks all loaded notices read in both panels without changing inbox messages', { skip: !browser }, () => {

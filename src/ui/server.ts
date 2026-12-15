@@ -327,6 +327,7 @@ export async function startUiServer(
   const bootstrapExpiresAt = Date.now() + BOOTSTRAP_TOKEN_TTL_MS;
   let bootstrapConsumed = false;
   let syncInFlight = false;
+  let markingInbox = false;
   let boundPort = options.port ?? 3721;
 
   const extraSecrets = (): string[] => collectRuntimeSecrets(deps, [bootstrapToken, sessionToken]);
@@ -501,6 +502,21 @@ export async function startUiServer(
         'X-Skipped-Events': skipped,
       });
       res.end(content);
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/inbox/read-all') {
+      if (markingInbox) {
+        sendJson(res, 409, { ok: false, error: { kind: 'service', message: '正在标记群发消息，请稍候' } }, extraSecrets());
+        return;
+      }
+      markingInbox = true;
+      try {
+        await deps.life.markAllPortalMessagesRead();
+        sendJson(res, 200, { ok: true, data: { marked: true } }, extraSecrets());
+      } finally {
+        markingInbox = false;
+      }
       return;
     }
 

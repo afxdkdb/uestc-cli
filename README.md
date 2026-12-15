@@ -90,6 +90,10 @@ uestc ui --export-html ./campus-today.html --offline
 | 校园网认证 | `uestc net types` / `uestc net status --type qsh-edu` | 校内深澜 SRUN 登录、查状态与注销 |
 | WebVPN 链接转换 | `uestc webvpn url https://eams.uestc.edu.cn/eams/login.action` | 本地离线计算校外 WebVPN 访问链接 |
 
+### 校园收件箱
+
+在「消息与校车 → 校园收件箱」点击「全部已读」，会在融合门户将**所有分页中的群发消息**标记为已读。操作成功后，「未读」列表和首页未读消息数同步更新。邮件、待办和下方的校内通知不受影响。离线 HTML 快照不支持此操作。
+
 ### 校园通知
 
 在「今日总览 → 校园通知」或「消息与校车 → 校内通知」点击通知所在行，即可在弹窗中查看正文。正文加载成功后，该条通知的绿色未读圆点会消失。加载失败时可重试，按 Esc 可关闭弹窗。离线 HTML 快照仅保留通知列表。

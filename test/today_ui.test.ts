@@ -103,6 +103,68 @@ describe('modules/today + new life APIs + local UI server security', () => {
     assert.equal(exams[0]?.daysLeft, 6);
   });
 
+  it('reads the portal-wide unread count and marks all broadcasts only on a protected POST', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-inbox-'));
+    try {
+      let writes = 0;
+      let result = 'failure';
+      const mockFetch: FetchLike = async input => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith('/set_msg_read')) {
+          writes++;
+          assert.equal(url.search, '?whole=1');
+          if (result === 'invalid') return new Response('unexpected response');
+          if (result === 'expired') return Response.json({ e: 401 });
+          return Response.json({ e: result === 'success' ? 0 : 500 });
+        }
+        if (url.pathname.endsWith('/get_msg_list')) {
+          const unread = url.searchParams.get('read_status') === 'unread';
+          return Response.json({ e: 0, d: {
+            count: unread ? 12 : 40,
+            data: [{ log_id: unread ? '2' : '1', has_read: !unread, title: unread ? '早期群发' : '近期群发' }],
+          } });
+        }
+        return Response.json({ e: 0, d: {} });
+      };
+      const store = new ConfigStore(tmp);
+      const auth = new UestcAuth({ store, httpConfig: { fetchImpl: mockFetch } });
+      const sub = new SubsystemManager(auth);
+      const life = new CampusLifeService(auth, sub);
+      const power = new PowerService(auth, sub, store);
+      const inbox = await life.getPortalInbox(1);
+      assert.equal(inbox.messages[0]?.hasRead, true);
+      assert.equal(inbox.unreadMessages, 12);
+      assert.equal(inbox.unreadPreview?.[0]?.title, '早期群发');
+      const ui = await startUiServer({
+        auth, life, power, eams: new EamsService(auth, sub), today: new TodayService(auth, power, life),
+      }, { port: 0 });
+      try {
+        const path = '/api/inbox/read-all';
+        const login = await rawHttpGet(ui.port, '/?token=' + ui.token);
+        const Cookie = login.headers['set-cookie']![0]!.split(';')[0]!;
+        const headers = { Cookie, Origin: ui.baseUrl, 'X-Uestc-Ui': '1' };
+        assert.equal((await rawHttpGet(ui.port, path, {}, 'POST')).status, 401);
+        assert.equal((await rawHttpGet(ui.port, path, { Cookie }, 'POST')).status, 403);
+        assert.equal((await rawHttpGet(ui.port, path, headers)).status, 404);
+        assert.equal(writes, 0);
+        const mark = () => rawHttpGet(ui.port, path, headers, 'POST');
+        assert.equal((await mark()).status, 500);
+        result = 'invalid';
+        assert.equal(JSON.parse((await mark()).body).error.kind, 'uncertain');
+        result = 'expired';
+        assert.equal((await mark()).status, 401);
+        assert.equal(writes, 3, 'do not replay writes');
+        result = 'success';
+        assert.deepEqual(JSON.parse((await mark()).body), { ok: true, data: { marked: true } });
+        assert.equal(writes, 4);
+      } finally {
+        await ui.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('TodayService aggregates encrypted academic cache, portal inbox, OPAC detail, teacher search, and low-balance alerts', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-today-test-'));
     try {

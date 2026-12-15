@@ -55,6 +55,19 @@ export interface PortalMessageItem {
   title: string;
 }
 
+function portalMessages(items: unknown, limit: number): PortalMessageItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, limit)
+    .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+    .map((rec) => ({
+      id: sanitizeExternalText(String(rec.log_id ?? rec.id ?? ''), 40),
+      time: sanitizeExternalText(String(rec.time ?? ''), 40),
+      hasRead: rec.has_read === true || rec.has_read === 1 || rec.has_read === '1',
+      sourceName: sanitizeExternalText(String(rec.source_name ?? ''), 64),
+      title: sanitizeExternalText(String(rec.title ?? ''), 240),
+    }));
+}
+
 export interface PortalTodoItem {
   id: string;
   title: string;
@@ -69,6 +82,7 @@ export interface PortalInboxReport {
   messageTotal: number;
   unreadMessages: number;
   messages: PortalMessageItem[];
+  unreadPreview?: PortalMessageItem[];
 }
 
 export interface LibraryHoldingItem {
@@ -371,18 +385,27 @@ export class CampusLifeService {
 
       const mj = parsePortalJson(msgResp.body, '群发消息');
       const md = (mj.d && typeof mj.d === 'object' ? mj.d : {}) as Record<string, unknown>;
-      const rawMsgs = Array.isArray(md.data) ? md.data.slice(0, safeLimit) : [];
-      const messages: PortalMessageItem[] = rawMsgs
-        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
-        .map((rec) => ({
-          id: sanitizeExternalText(String(rec.log_id ?? rec.id ?? ''), 40),
-          time: sanitizeExternalText(String(rec.time ?? ''), 40),
-          hasRead: rec.has_read === true || rec.has_read === 1,
-          sourceName: sanitizeExternalText(String(rec.source_name ?? ''), 64),
-          title: sanitizeExternalText(String(rec.title ?? ''), 240),
-        }));
+      const messages = portalMessages(md.data, safeLimit);
       const messageTotal = typeof md.count === 'number' ? md.count : messages.length;
-      const unreadMessages = messages.filter((m) => !m.hasRead).length;
+      let unreadMessages = messages.filter((m) => !m.hasRead).length;
+      let unreadPreview: PortalMessageItem[] | undefined;
+      // The dashboard shows a few recent messages. Older unread items can be on other pages.
+      if (messageTotal > messages.length) {
+        const unread = await this.auth.http.get(
+          `${this.siteBase}/get_msg_list?page=1&read_status=unread`, { channel: 'campus', headers }
+        ).catch(() => null);
+        if (unread?.status === 200 && !looksUnauthenticated(unread)) {
+          try {
+            const { e, d } = JSON.parse(unread.body);
+            if (e === 0 && Number.isSafeInteger(d?.count) && d.count >= 0 && Array.isArray(d.data)) {
+              unreadPreview = portalMessages(d.data, safeLimit).filter(m => !m.hasRead);
+              unreadMessages = d.count;
+            }
+          } catch {
+            // Keep the recent messages and their count if the optional unread query fails.
+          }
+        }
+      }
 
       return {
         unreadEmails,
@@ -391,8 +414,44 @@ export class CampusLifeService {
         messageTotal,
         unreadMessages,
         messages,
+        ...(unreadPreview ? { unreadPreview } : {}),
       };
     });
+  }
+
+  async markAllPortalMessagesRead(): Promise<void> {
+    // The portal exposes this write as a GET. Do not wrap it in withReadRetry.
+    await this.subsystems.ensureReady('online', false);
+    const uncertain = '未能确认群发消息已读状态，请刷新后核对';
+    let resp;
+    try {
+      resp = await this.auth.http.get(`${this.siteBase}/set_msg_read?whole=1`, {
+        channel: 'campus',
+        followRedirects: false,
+        headers: {
+          Referer: 'https://online.uestc.edu.cn/page/',
+          Accept: 'application/json, text/plain, */*',
+          'Cache-Control': 'no-store',
+        },
+      });
+    } catch (cause) {
+      throw new AppError('uncertain', uncertain, { cause });
+    }
+    if (looksUnauthenticated(resp) || resp.status === 401 || resp.status === 403) {
+      throw new AppError('unauthenticated', '融合门户会话已过期，请重新登录');
+    }
+    if (resp.status !== 200) throw new AppError('uncertain', uncertain);
+    let result: Record<string, unknown>;
+    try {
+      result = JSON.parse(resp.body);
+    } catch {
+      throw new AppError('uncertain', uncertain);
+    }
+    if (!result || typeof result.e !== 'number') throw new AppError('uncertain', uncertain);
+    if (result.e !== 0) {
+      if (isPortalAuthError(result)) throw new AppError('unauthenticated', '融合门户会话已过期，请重新登录');
+      throw new AppError('service', '融合门户未能将群发消息标为已读');
+    }
   }
 
   async searchTeachers(name: string, limit = 20): Promise<{

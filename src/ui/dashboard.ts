@@ -22,7 +22,7 @@ function safeJsonForScript(obj: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-const readNoticesButton = `<button type="button" class="link read-notices" data-read-notices disabled>
+const readNoticesButton = `<button type="button" class="link read-all" data-read-notices disabled>
   ${icon('readAll')}全部已读
 </button>`;
 
@@ -335,11 +335,14 @@ ${staticCspMeta}
     <div class="grid-2">
       <div class="stack">
         <article class="card">
-          <div class="section-head">
+          <div class="section-head inbox-head">
             <h2>
               <i class="tint purple">${icon('mail')}</i>
               校园收件箱
             </h2>
+            <button type="button" id="btnReadInbox" class="link read-all" aria-label="群发消息全部已读" disabled>
+              ${icon('readAll')}<span>全部已读</span>
+            </button>
             <div class="switch" id="msgFilter">
               <button aria-pressed="true" data-filter="all">全部</button>
               <button aria-pressed="false" data-filter="unread">未读</button>
@@ -1021,9 +1024,14 @@ ${bootstrapCode}
     const inbox = state.brief?.inbox,
       box = $('inboxMessagesList');
     const unread = state.filter === 'unread';
-    const messages = (inbox?.messages || []).filter((m) => !unread || !m.hasRead);
+    const all = inbox?.messages || [];
+    const messages = unread ? (inbox?.unreadPreview ?? all.filter(m => !m.hasRead)) : all;
+    readInbox.title = state.isStatic ? '离线快照无法修改群发消息'
+      : !inbox ? '暂未获取校园消息'
+      : inbox.unreadMessages ? '在融合门户将全部群发消息标为已读，不影响邮件和待办' : '没有未读群发消息';
     $('inboxSummaryMeta').textContent = inbox
-      ? '未读邮件 ' + inbox.unreadEmails + ' · 待办 ' + inbox.todoCount + ' · 群发 ' + inbox.messageTotal
+      ? '未读邮件 ' + inbox.unreadEmails + ' · 待办 ' + inbox.todoCount + ' · 群发 ' + inbox.messageTotal +
+        '（未读 ' + inbox.unreadMessages + '）'
       : '';
     clear(box);
     if (!messages.length)
@@ -1813,15 +1821,41 @@ ${bootstrapCode}
     $('problem').hidden = true;
   }
   let busy = false;
+  const readInbox = $('btnReadInbox');
+  function setBusy(value) {
+    busy = value;
+    for (const id of ['btnRefresh', 'btnSync', 'btnQueryPower']) $(id).disabled = value || state.isStatic;
+    readInbox.disabled = value || state.isStatic || !state.brief?.inbox?.unreadMessages;
+  }
+
+  readInbox.addEventListener('click', async () => {
+    const inbox = state.brief?.inbox;
+    if (busy || state.isStatic || !inbox?.unreadMessages) return;
+    setBusy(true);
+    readInbox.setAttribute('aria-busy', 'true');
+    readInbox.querySelector('span').textContent = '正在标记…';
+    try {
+      const result = await apiPost('/api/inbox/read-all');
+      if (!result?.marked) throw Error('请刷新后核对群发消息已读状态');
+      inbox.messages.forEach(m => { m.hasRead = true; });
+      inbox.unreadMessages = 0;
+      inbox.unreadPreview = [];
+      renderInboxView();
+      renderKpis();
+      showToast('融合门户群发消息已全部标为已读');
+    } catch (error) {
+      showToast(error instanceof TypeError ? '连接中断，请刷新后核对已读状态' : error.message);
+    } finally {
+      readInbox.removeAttribute('aria-busy');
+      readInbox.querySelector('span').textContent = '全部已读';
+      setBusy(false);
+    }
+  });
 
   async function refresh(type) {
     if (busy || (state.isStatic && type !== 'init')) return;
-    busy = true;
+    setBusy(true);
     const key = { sync: 'btnSync', power: 'btnQueryPower', refresh: 'btnRefresh', init: 'btnRefresh' }[type];
-    const ids = ['btnRefresh', 'btnSync', 'btnQueryPower'];
-    ids.forEach((id) => {
-      $(id).disabled = true;
-    });
     $(key).setAttribute('aria-busy', 'true');
     $('problem').hidden = true;
     const status = { sync: '正在同步教务数据…', power: '正在查询电量…', refresh: '正在更新…' };
@@ -1866,14 +1900,11 @@ ${bootstrapCode}
         e.message;
       if (state.brief) showToast('更新未完成，仍显示上次数据。');
     } finally {
-      busy = false;
+      setBusy(false);
       $('loading').hidden = true;
       $('main').classList.remove('loading');
       $(key).removeAttribute('aria-busy');
       $('status').textContent = '';
-      ids.forEach((id) => {
-        $(id).disabled = state.isStatic;
-      });
     }
   }
   $('btnRefresh').addEventListener('click', () => refresh('refresh'));

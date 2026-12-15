@@ -612,8 +612,8 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
 }
 .notice-head { column-gap: 8px; }
 .notice-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-.read-notices { color: var(--ok); }
-.link.read-notices:disabled { color: var(--muted); cursor: default; text-decoration: none; opacity: 0.78; }
+.read-all { color: var(--ok); }
+.link.read-all:disabled { color: var(--muted); cursor: default; text-decoration: none; opacity: 0.78; }
 .notice-dot {
   display: inline-block;
   width: 7px;
@@ -763,6 +763,12 @@ th.tt-period { z-index: 3; }
 #ecardDetailList .row:not(:first-child) { padding: 11px 2px; }
 #ecardDetailList .row-title { font-size: 15px; }
 #ecardDetailList .meta { color: var(--sub); }
+#btnReadInbox { margin-left: auto; }
+#btnReadInbox[aria-busy] { cursor: progress; }
+@media (max-width: 460px) {
+  .inbox-head #msgFilter { width: 100%; }
+  .inbox-head #msgFilter button { flex: 1; }
+}
 #inboxSummaryMeta:not(:empty) {
   padding: 10px 14px;
   border-radius: 10px;
