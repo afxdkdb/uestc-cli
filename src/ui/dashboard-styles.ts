@@ -650,6 +650,79 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
 .exam-filter span { font-size: 13px; }
 .exam.finished .time-block { background: var(--mint); color: var(--ok); }
 .exam .time-block small { color: inherit; font-size: 12px; }
+#termExams { container-type: inline-size; }
+.exam-heading { display: flex; align-items: center; gap: 14px; }
+#btnExamView { background: var(--accent-soft); color: var(--accent-text); padding: 0 12px; min-height: 44px; }
+#btnExamView:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.exam-month + .exam-month { margin-top: 24px; }
+.exam-month h3 { font-size: 17px; font-weight: 700; margin: 0; }
+.exam-month > .row { padding: 12px 0; }
+.exam-calendar {
+  table-layout: fixed;
+  background: var(--border);
+  border-spacing: 1px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.exam-calendar th { text-align: center; padding: 10px 0; background: var(--surface-alt); color: var(--sub); }
+.exam-calendar th:nth-last-child(-n+2) { color: var(--accent-text); }
+.exam-calendar td { height: 64px; vertical-align: top; background: var(--surface); padding: 6px; }
+.exam-calendar .outside { background: var(--surface-alt); }
+.exam-calendar time {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--sub);
+  font-weight: 600;
+  border-radius: 50%;
+}
+.exam-calendar [aria-current] time { background: var(--action); color: white; }
+.exam-event {
+  margin-top: 4px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.exam-event strong { display: block; margin: 3px 0; font-size: 14px; color: var(--text); }
+.exam-event-time, .exam-done { font-weight: 650; }
+.exam-event-time { font-size: 13px; }
+.exam-done { margin-top: 4px; }
+.exam-jump, .exam-agenda { display: none; }
+@container (max-width: 830px) {
+  .exam-calendar td { vertical-align: middle; text-align: center; height: 56px; padding: 2px; }
+  .exam-calendar time { margin: auto; }
+  .exam-calendar td:has(.exam-jump) time, .exam-event { display: none; }
+  .exam-jump {
+    display: block;
+    width: 100%;
+    min-height: 50px;
+    font-weight: 700;
+    border-radius: 9px;
+    color: var(--ink);
+    background: var(--soft);
+  }
+  .exam-jump small { display: block; font-size: 11px; }
+  .exam-jump:focus-visible { outline-offset: -3px; }
+  .exam-calendar [aria-current] .exam-jump { box-shadow: inset 0 0 0 2px var(--accent); }
+  .exam-agenda { display: block; }
+  .exam-agenda > div + div { border-top: 1px solid var(--border); }
+  .exam-agenda > div:focus { background: var(--accent-soft); border-radius: 12px; }
+}
+@container (max-width: 745px) {
+  .exam-heading { width: 100%; justify-content: space-between; gap: 6px; }
+  #termExams .exam-filter { flex: 1; min-width: 0; order: 0; }
+}
+@container (max-width: 400px) {
+  #btnExamView { padding: 0 8px; gap: 4px; font-size: 13px; }
+  .exam-calendar th { font-size: 12px; }
+  .exam-filter label { font-size: 13px; gap: 3px; }
+  .exam-filter span { font-size: 12px; }
+}
+
 .route-line { flex-wrap: wrap; }
 .route-name { display: flex; align-items: center; gap: 9px; }
 .route-name .ic { color: var(--accent); width: 23px; }

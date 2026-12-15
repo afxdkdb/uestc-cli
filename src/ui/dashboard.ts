@@ -257,10 +257,15 @@ ${staticCspMeta}
     </article>
     <article class="card" id="termExams">
       <div class="section-head">
-        <h2>
-          <i class="tint yellow">${icon('exam')}</i>
-          本学期考试
-        </h2>
+        <div class="exam-heading">
+          <h2>
+            <i class="tint yellow">${icon('exam')}</i>
+            本学期考试
+          </h2>
+          <button type="button" class="btn" id="btnExamView" aria-controls="allExamsList">
+            ${icon('calendar')}切换为日历显示
+          </button>
+        </div>
         <div class="switch exam-filter" id="examFilter" role="radiogroup" aria-label="按考试进度筛选" aria-controls="allExamsList">
           <label><input type="radio" name="examFilter" value="all" checked>全部 <span id="examTotal">0</span></label>
           <label><input type="radio" name="examFilter" value="finished">已考完 <span id="examFinished">0</span></label>
@@ -758,24 +763,33 @@ ${bootstrapCode}
         : '本学期课程';
   }
 
-  function examFinished(ex, today, time) {
-    const date = /^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})(?!\\d)/.exec(ex.date);
-    if (!date) return false;
+  function examDate(raw) {
+    const date = /^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})(?!\\d)/.exec(String(raw).trim());
+    if (!date) return '';
     const day = date[1] + '-' + date[2].padStart(2, '0') + '-' + date[3].padStart(2, '0');
     const stamp = Date.parse(day + 'T00:00:00Z');
-    if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== day) return false;
-    if (day !== today) return day < today;
-    // A date alone is not enough to mark an exam finished on the exam day.
-    const range = /\\d{1,2}:\\d{2}\\s*[-~至–—～]\\s*(\\d{1,2}):([0-5]\\d)/.exec(String(ex.timeRange).replace(/：/g, ':'));
-    return Boolean(range && time >= range[1].padStart(2, '0') + ':' + range[2]);
+    return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === day ? day : '';
+  }
+
+  function termExam(ex, today, time) {
+    const day = examDate(ex.date);
+    const raw = String(ex.timeRange || '').replace(/：/g, ':');
+    const range = /(\\d{1,2}:[0-5]\\d)\\s*[-~至–—～]\\s*(\\d{1,2}:[0-5]\\d)/.exec(raw);
+    const start = range ? range[1].padStart(5, '0') : '';
+    const end = range ? range[2].padStart(5, '0') : '';
+    // Without a known end time, keep the exam pending through the exam day.
+    const finished = Boolean(day && (day < today || (day === today && end && time >= end)));
+    return { ...ex, day, start, end, finished };
   }
 
   const examFilter = $('examFilter');
-  let termSource, termRows = [];
+  const examView = $('btnExamView');
+  let termSource, termRows = [], termToday, calendarView = false;
   function updateTermExams(today, time) {
     const exams = state.exams.length ? state.exams : state.brief.upcomingExams || [];
-    const rows = exams.map(ex => ({ ...ex, finished: examFinished(ex, today, time) }));
-    if (exams === termSource && rows.every((ex, i) => ex.finished === termRows[i].finished)) return;
+    const rows = exams.map(ex => termExam(ex, today, time));
+    if (exams === termSource && today === termToday && rows.every((ex, i) => ex.finished === termRows[i].finished)) return;
+    termToday = today;
     termSource = exams;
     termRows = rows;
     const done = termRows.filter(ex => ex.finished).length;
@@ -793,7 +807,107 @@ ${bootstrapCode}
       clear(box);
       return empty(box, 'exam', mode === 'finished' ? '暂无已考完的考试' : '本学期考试已全部结束', '', 'yellow');
     }
+    if (calendarView && visible.length) return renderExamCalendar(box, visible);
     renderExamsList(box, visible);
+  }
+
+  examView.addEventListener('click', () => {
+    calendarView = !calendarView;
+    examView.replaceChildren(
+      icon(calendarView ? 'list' : 'calendar'),
+      calendarView ? '切换为列表显示' : '切换为日历显示'
+    );
+    renderTermExams();
+  });
+
+  function examEvent(ex) {
+    const when = ex.start ? ex.start + '–' + ex.end : ex.timeRange || '时间待定';
+    const location = [ex.address, ex.seat ? '座位 ' + ex.seat : '', ex.status !== '正常' && ex.status].filter(Boolean);
+    return el('div', { className: 'exam-event ' + (ex.finished ? 'green' : 'yellow') }, [
+      named('div', 'exam-event-time', when),
+      named('strong', '', ex.courseName),
+      location.length ? named('div', '', location.join(' · ')) : null,
+      ex.finished ? named('div', 'exam-done', '已考完') : null,
+    ]);
+  }
+
+  function renderExamCalendar(box, visible) {
+    clear(box);
+    const months = new Map();
+    const undated = [];
+    for (const ex of visible) {
+      if (!ex.day) {
+        undated.push(ex);
+        continue;
+      }
+      const month = ex.day.slice(0, 7);
+      if (!months.has(month)) months.set(month, []);
+      months.get(month).push(ex);
+    }
+    for (const month of [...months.keys()].sort()) {
+      const exams = months.get(month);
+      exams.sort((a, b) => a.day.localeCompare(b.day) || (a.start || '24:00').localeCompare(b.start || '24:00'));
+      box.append(examMonth(month, exams));
+    }
+    if (undated.length) {
+      const list = el('div');
+      renderExamsList(list, undated);
+      box.append(el('section', { className: 'exam-month' }, [
+        named('h3', '', '日期待定'), list,
+      ]));
+    }
+  }
+
+  function examMonth(month, exams) {
+    // Calendar dates are Beijing civil dates. UTC arithmetic keeps them independent of the browser timezone.
+    const cursor = new Date(month + '-01T00:00:00Z');
+    const label = cursor.getUTCFullYear() + ' 年 ' + (cursor.getUTCMonth() + 1) + ' 月';
+    const offset = (cursor.getUTCDay() + 6) % 7;
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1, 0);
+    const days = cursor.getUTCDate();
+    const body = el('tbody');
+    const agenda = el('div', { className: 'exam-agenda' });
+    const table = el('table', { className: 'exam-calendar', 'aria-label': label + '考试日历' }, [
+      el('thead', {}, [el('tr', {}, DAYS.map(day => el('th', { scope: 'col', text: day })))]),
+      body,
+    ]);
+    for (let week = 1 - offset; week <= days; week += 7) {
+      const row = el('tr');
+      for (let day = week; day < week + 7; day++) {
+        if (day < 1 || day > days) {
+          row.append(el('td', { className: 'outside' }));
+          continue;
+        }
+        const date = month + '-' + String(day).padStart(2, '0');
+        const entries = exams.filter(ex => ex.day === date);
+        const cell = el('td', { 'data-date': date, 'aria-current': date === termToday ? 'date' : null });
+        const number = el('time', { datetime: date, text: day });
+        cell.append(number);
+        if (entries.length) {
+          // Small screens keep the seven-day grid and move the full details directly below it.
+          const details = el('div', { id: 'exams-' + date, tabindex: -1 });
+          renderExamsList(details, entries);
+          agenda.append(details);
+          const jump = el('button', {
+            type: 'button',
+            className: 'exam-jump ' + (entries.every(ex => ex.finished) ? 'green' : 'yellow'),
+            'aria-label': label + day + ' 日，查看 ' + entries.length + ' 场考试',
+            'aria-controls': details.id,
+            onclick: () => {
+              details.focus({ preventScroll: true });
+              details.scrollIntoView({ block: 'nearest' });
+            },
+          }, [String(day), named('small', '', entries.length + ' 场')]);
+          cell.append(jump, ...entries.map(examEvent));
+        }
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    return el('section', { className: 'exam-month' }, [
+      el('div', { className: 'row' }, [named('h3', '', label), text('meta', exams.length + ' 场考试')]),
+      table, agenda,
+    ]);
   }
 
   examFilter.addEventListener('change', renderTermExams);
@@ -829,7 +943,7 @@ ${bootstrapCode}
     }
     for (const ex of exams) {
       const d = ex.daysLeft,
-        dt = String(ex.date || '').match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})/);
+        dt = String(ex.day ?? ex.date ?? '').match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})/);
       const flag = d == null ? ex.status || '' : d === 0 ? '今天' : d > 0 ? d + ' 天后' : '已结束';
       const term = ex.finished != null;
       const extra = [

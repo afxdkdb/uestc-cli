@@ -13,6 +13,7 @@ export function campusEmblem(theme: 'light' | 'dark'): string {
 // Only compile-time artwork enters HTML. Runtime campus data uses textContent.
 const strokes = {
   home: 'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
+  list: 'M4 6h.1M4 12h.1M4 18h.1M9 6h11M9 12h11M9 18h11',
   calendar:
     'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2z M7.5 3v4m9-4v4M3 10h18M7.5 14h.1m4.4 0h.1m4.4 0h.1m-9.1 3.5h.1m4.4 0h.1',
   bolt: 'M14 2 4 14h7l-1 8 10-13h-7z',
