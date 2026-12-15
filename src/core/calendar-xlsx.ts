@@ -92,7 +92,23 @@ export function renderCalendarXlsx(events: readonly IcsEvent[]): Buffer {
       textCell('E' + r, event.summary) + textCell('F' + r, event.location) +
       textCell('G' + r, event.description) + '</row>';
   });
-  const columns = [16, 10, 15, 15, 42, 30, 60].map((w, i) =>
+  return workbook('校园日程', heading, rows, [16, 10, 15, 15, 42, 30, 60]);
+}
+
+export function renderGradesXlsx(items: readonly (import('../modules/eams.js').GradeItem | import('../modules/eams.js').UsualGradeItem)[]) {
+  const cells = (values: (string | undefined)[], row: number) =>
+    values.map((v, i) => textCell(String.fromCharCode(65+i) + row, v, row === 1 ? 1 : 0)).join('');
+  const heading = cells(['学期', '课程代码', '课程名称', '课程类别', '学分', '平时成绩', '总评', '补考', '最终成绩', '绩点'], 1);
+  const rows = items.map((r, i) => {
+    const values = 'usualScore' in r ? ['', '', r.courseName, r.courseType, r.credit, r.usualScore] :
+      [r.semester, r.courseCode, r.courseName, r.courseType, r.credit, '', r.overall, r.resit, r.finalScore, r.gpa];
+    return '<row r="' + (i + 2) + '">' + cells(values, i + 2) + '</row>';
+  });
+  return workbook('成绩单', heading, rows, [20, 16, 42, 22, 10, 14, 10, 12, 14, 10]);
+}
+
+function workbook(name: string, heading: string, rows: string[], widths: number[]) {
+  const columns = widths.map((w, i) =>
     `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('');
   return zip({
     '[Content_Types].xml': `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -102,12 +118,12 @@ export function renderCalendarXlsx(events: readonly IcsEvent[]): Buffer {
       <Override PartName="/xl/worksheets/sheet1.xml" ContentType="${types}.worksheet+xml"/>
       <Override PartName="/xl/styles.xml" ContentType="${types}.styles+xml"/></Types>`,
     '_rels/.rels': relationships({ officeDocument: 'xl/workbook.xml' }),
-    'xl/workbook.xml': `<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="校园日程" sheetId="1" r:id="worksheet"/></sheets></workbook>`,
+    'xl/workbook.xml': `<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="${name}" sheetId="1" r:id="worksheet"/></sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': relationships({ worksheet: 'worksheets/sheet1.xml', styles: 'styles.xml' }),
     'xl/styles.xml': styles,
     'xl/worksheets/sheet1.xml': `<worksheet xmlns="${ns}">
       <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
       <cols>${columns}</cols><sheetData><row r="1" ht="25" customHeight="1">${heading}</row>${rows.join('')}</sheetData>
-      <autoFilter ref="A1:G${rows.length + 1}"/></worksheet>`,
+      <autoFilter ref="A1:${String.fromCharCode(64 + widths.length)}${rows.length + 1}"/></worksheet>`,
   });
 }

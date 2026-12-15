@@ -881,6 +881,46 @@ it('exports schedules and exams only after confirming the selected format', { sk
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'exports passed');
 });
 
+it('uses the campus tools for private schedules, spending, grades and classroom filters', {skip:!browser},()=>{
+  const html=renderDashboardHtml({nonce});
+  const mock=`<script nonce="${nonce}">
+    Date.now=()=>Date.parse('2026-09-07T09:00:00+08:00');
+    const replies={
+      '/api/dashboard':{brief:{...${JSON.stringify(snapshot.brief)},principal:'demo'},courses:${JSON.stringify(courses)}},
+      '/api/campus/grades':{items:[{courseName:'A',credit:'4',finalScore:'80',gpa:'3'},{courseName:'B',credit:'2',finalScore:'95',gpa:'4'}]},
+      '/api/campus/gpa':{items:[]},
+      '/api/campus/bills':{bills:[{'交易日期':'2026-09-07','交易金额':'-15.20','交易类型':'消费'},{'交易日期':'2026-09-07','交易金额':'120','交易类型':'充值'}]},
+      '/api/campus/rooms':{rooms:[{'教室名称':'A102','校区':'清水河'},{'教室名称':'B103','校区':'沙河'}]}
+    };
+    window.fetch=async u=>({ok:true,json:async()=>({ok:true,data:replies[u.split('?')[0]]})});
+  </script>`;
+  const probe=`<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const find=q=>document.querySelector(q), root=find('#deskContent');
+      const wait=()=>new Promise(resolve=>setTimeout(resolve,40));
+      const tab=id=>find('[data-desk="'+id+'"]').click();
+      const click=t=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent===t).click();
+      const check=(str)=>{if(!root.textContent.includes(str))throw Error('Missing '+str)};
+      try{
+        await wait();
+        tab('plan');click('＋ 添加日程');
+        find('#taskForm input').value='模拟作业';click('保存日程');check('模拟作业');
+        click('完成');check('已完成');click('月');check('模拟作业');
+        tab('grade');click('查询成绩');await wait();check('85.00');check('87.50');check('3.33');
+        tab('room');click('现在可用');await wait();check('A102');check('B103');
+        const campus=root.querySelector('select');campus.value='沙河';campus.dispatchEvent(new Event('change'));
+        if(root.textContent.includes('A102'))throw Error('campus mismatch');
+        tab('bill');click('查询流水');await wait();
+        if(!root.querySelector('.desk-stats').textContent.includes('15.20'))throw Error('expense mismatch');
+        tab('settings');click('开启隐私模式');
+        if(!document.documentElement.classList.contains('private'))throw Error('privacy mode');
+        document.body.textContent='tools passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
+});
+
 function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
   try {

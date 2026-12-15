@@ -129,7 +129,7 @@ export function filterClassesForDay(
       if (nowMinutes !== undefined) {
         const sMin = parseHhMmToMinutes(startInfo.start);
         const eMin = parseHhMmToMinutes(endInfo.end);
-        status = nowMinutes > eMin ? 'finished' : nowMinutes >= sMin ? 'ongoing' : 'upcoming';
+        status = nowMinutes >= eMin ? 'finished' : nowMinutes >= sMin ? 'ongoing' : 'upcoming';
       }
       entries.push({
         courseId: c.courseId,
@@ -168,7 +168,7 @@ export function computeUpcomingExams(
           const tm = /(\d{1,2}):(\d{2})\s*[-~至–—～]\s*(\d{1,2}):(\d{2})/.exec(ex.timeRange.replace(/：/g, ':'));
           if (tm) {
             const endMins = Number.parseInt(tm[3]!, 10) * 60 + Number.parseInt(tm[4]!, 10);
-            if (nowMinutes > endMins) {
+            if (nowMinutes >= endMins) {
               finishedToday = true;
             }
           }
@@ -192,7 +192,8 @@ export function computeUpcomingExams(
   });
   return list
     .filter((e) => !e.finishedToday && (e.daysLeft === null || e.daysLeft >= 0))
-    .sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999))
+    .sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999) ||
+      a.timeRange.replace(/^(\d):/, '0$1:').localeCompare(b.timeRange.replace(/^(\d):/, '0$1:')))
     .map(({ finishedToday: _drop, ...rest }) => rest);
 }
 

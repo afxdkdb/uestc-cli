@@ -13,19 +13,19 @@ const sections = [
 ] as const;
 
 export interface JwcNotice extends PortalNoticeItem {
-  source: typeof sections[number]['source'];
+  source: typeof sections[number]['source'] | '学科竞赛' | '大创' | '学工部';
   originalUrl: string;
 }
 
 // Public pages must neither receive campus credentials nor change the user's session.
-async function readPage(http: SafeHttpClient, url: string) {
+export async function readPage(http: SafeHttpClient, url: string) {
   const client = http.clone({ cookies: new CookieJar(), useWebVpn: false, timeoutMs: 4500 });
   const response = await client.get(url, { followRedirects: false, maxBodyBytes: 2 * 1024 * 1024 });
   if (response.status !== 200) throw new AppError('service', '教务处网站暂时无法访问');
   return response.body;
 }
 
-async function readSection(http: SafeHttpClient, { source, path }: typeof sections[number]) {
+export async function readSection(http: SafeHttpClient, { source, path }: { source: JwcNotice['source']; path: string }) {
   const page = origin + path;
   const html = await readPage(http, page);
   const notices: JwcNotice[] = [];

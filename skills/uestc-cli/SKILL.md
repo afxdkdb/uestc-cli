@@ -110,7 +110,7 @@ uestc ui --export-html campus.html            # 导出独立离线静态 HTML �
 
 ### 本科教务（`uestc eams`）
 ```bash
-uestc eams sync --webvpn                      # 一键同步学期、课表与期末考表到本地加密缓存（后续可离线秒查）
+uestc eams sync --webvpn                      # 同步学期、课表和全部考试到加密缓存，可加 --type 1 仅同步期末考试
 uestc eams semesters --webvpn
 uestc eams schedule --webvpn [--offline | --refresh] [--ics schedule.ics | --xlsx schedule.xlsx]
 uestc eams grades --webvpn [--semester <id> | --all | --usual]

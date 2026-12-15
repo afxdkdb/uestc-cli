@@ -27,6 +27,41 @@ import { UESTC_CALENDAR_REFERENCE } from './life.js';
 
 export const EAMS_BASE = 'https://eams.uestc.edu.cn/eams';
 
+// A query for another term must not evict the dashboard's working set.
+type Schedule = NonNullable<AcademicCacheStore['schedule']>;
+type Exams = NonNullable<AcademicCacheStore['exams']>;
+
+export function updateAcademic(cache: AcademicCacheStore, patch: AcademicCacheStore, activate = true) {
+  const next = { ...cache, ...patch };
+  const schedules = [cache.schedule, ...(cache.schedules ?? [])].filter((s): s is Schedule => !!s);
+  const papers = [cache.exams, ...(cache.papers ?? [])].filter((e): e is Exams => !!e);
+  if (!activate && cache.schedule && patch.schedule?.semesterId !== cache.schedule.semesterId) {
+    next.schedule = cache.schedule;
+    if (patch.schedule) schedules.unshift(patch.schedule);
+  }
+  if (!activate && cache.exams && patch.exams?.semesterId !== cache.exams.semesterId) {
+    next.exams = cache.exams;
+    if (patch.exams) papers.unshift(patch.exams);
+  }
+  next.schedules = schedules.filter((s, i) => s.semesterId !== next.schedule?.semesterId &&
+    schedules.findIndex(t => t.semesterId === s.semesterId) === i);
+  const same = (a: Exams, b?: Exams) => a.semesterId === b?.semesterId && a.examType === b.examType;
+  next.papers = papers.filter((s, i) => !same(s, next.exams) && papers.findIndex(t => same(t, s)) === i);
+  return next;
+}
+
+export function selectAcademic(cache: AcademicCacheStore, term?: string, type?: string) {
+  const selected = { ...cache };
+  const s = [cache.schedule, ...(cache.schedules ?? [])].find(item =>
+    item && (!term || term === item.semesterId || term === item.semesterLabel));
+  if (s) selected.schedule = s;
+  const id = term ? s?.semesterId ?? term : cache.exams?.semesterId;
+  const e = [cache.exams, ...(cache.papers ?? [])].find(item =>
+    item && item.semesterId === id && (!type || type === item.examType));
+  if (e) selected.exams = e;
+  return selected;
+}
+
 export interface SemesterInfo {
   id: string;
   schoolYear: string;
@@ -791,6 +826,7 @@ export class EamsService {
   }
 
   async getSchedule(options: {
+    activate?: boolean;
     semesterId?: string;
     icsPath?: string;
     xlsxPath?: string;
@@ -809,7 +845,7 @@ export class EamsService {
     if (options.offline && options.refresh) {
       throw new AppError('input', '--offline 与 --refresh 不能同时使用');
     }
-    const cache = this.loadOwnAcademicCache();
+    const cache = selectAcademic(this.loadOwnAcademicCache(), options.semesterId);
     let semesterId = options.semesterId;
     let courses: CourseItem[] | undefined;
     let fromCache = false;
@@ -894,8 +930,8 @@ export class EamsService {
         const semMeta = this.auth.getCachedSemesters()?.items.find((s) => s.id === semesterId);
         const principal = this.auth.getPrincipal();
         const latestCache = this.loadOwnAcademicCache();
-        this.auth.store.saveAcademicCache({
-          ...latestCache,
+        this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
+          v: 1,
           ...(principal ? { principal } : {}),
           schedule: {
             semesterId,
@@ -903,7 +939,7 @@ export class EamsService {
             syncedAt,
             courses,
           },
-        });
+        }, !options.semesterId || options.activate === true));
       }
     }
 
@@ -1006,6 +1042,7 @@ export class EamsService {
   }
 
   async getExams(options: {
+    activate?: boolean;
     semesterId?: string;
     examType?: '1' | '2' | '3' | '4' | 'all';
     icsPath?: string;
@@ -1024,8 +1061,8 @@ export class EamsService {
     if (options.offline && options.refresh) {
       throw new AppError('input', '--offline 与 --refresh 不能同时使用');
     }
-    const cache = this.loadOwnAcademicCache();
     const requestedType = options.examType ?? '1';
+    const cache = selectAcademic(this.loadOwnAcademicCache(), options.semesterId, options.offline ? options.examType : requestedType);
     let semesterId = options.semesterId;
     let exams: ExamItem[] | undefined;
     let fromCache = false;
@@ -1037,7 +1074,8 @@ export class EamsService {
           hint: '请先运行 `uestc eams exams --webvpn` 或 `uestc eams sync --webvpn` 同步一次考表',
         });
       }
-      if (options.semesterId && options.semesterId !== cache.exams.semesterId) {
+      if (options.semesterId && options.semesterId !== cache.exams.semesterId &&
+          !(cache.schedule?.semesterLabel === options.semesterId && cache.schedule.semesterId === cache.exams.semesterId)) {
         throw new AppError(
           'input',
           `离线考表缓存仅包含学期 ${cache.exams.semesterId}，与请求的 --semester ${options.semesterId} 不匹配`
@@ -1096,8 +1134,8 @@ export class EamsService {
         syncedAt = Date.now();
         const principal = this.auth.getPrincipal();
         const latestCache = this.loadOwnAcademicCache();
-        this.auth.store.saveAcademicCache({
-          ...latestCache,
+        this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
+          v: 1,
           ...(principal ? { principal } : {}),
           exams: {
             semesterId,
@@ -1105,7 +1143,7 @@ export class EamsService {
             syncedAt,
             exams,
           },
-        });
+        }, !options.semesterId || options.activate === true));
       }
     }
 
@@ -1131,9 +1169,9 @@ export class EamsService {
   }
 
   /**
-   * 一键同步当前学期的学期列表、课表与期末考表到本地加密缓存，后续支持离线毫秒级查询。
+   * 一键同步当前学期的学期列表、课表与所选类型考表到本地加密缓存，后续支持离线毫秒级查询。
    */
-  async syncAcademicCache(semesterId?: string): Promise<{
+  async syncAcademicCache(semesterId?: string, examType: '1' | '2' | '3' | '4' | 'all' = 'all'): Promise<{
     semesterId: string;
     semestersCount: number;
     coursesSynced: number;
@@ -1163,14 +1201,14 @@ export class EamsService {
     let coursesSynced = 0;
     let examsSynced = 0;
     try {
-      const s = await this.getSchedule({ semesterId: targetSem, refresh: true });
+      const s = await this.getSchedule({ semesterId: targetSem, refresh: true, activate: !semesterId });
       coursesSynced = s.count;
     } catch (err) {
       warnings.push(`课表同步失败：${err instanceof Error ? err.message : String(err)}`);
     }
     await new Promise((r) => setTimeout(r, 800));
     try {
-      const e = await this.getExams({ semesterId: targetSem, examType: '1', refresh: true });
+      const e = await this.getExams({ semesterId: targetSem, examType, refresh: true, activate: !semesterId });
       examsSynced = e.count;
     } catch (err) {
       warnings.push(`考表同步失败：${err instanceof Error ? err.message : String(err)}`);

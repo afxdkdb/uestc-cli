@@ -82,6 +82,8 @@ export interface PowerHistoryStore {
 }
 
 export interface AcademicCacheStore {
+  schedules?: NonNullable<AcademicCacheStore['schedule']>[];
+  papers?: NonNullable<AcademicCacheStore['exams']>[];
   v: 1;
   principal?: string;
   schedule?: {
@@ -474,6 +476,10 @@ export class ConfigStore {
       ) {
         out.exams = parsed.exams;
       }
+      if (Array.isArray(parsed.schedules)) out.schedules = parsed.schedules.filter(s =>
+        typeof s?.semesterId === 'string' && typeof s.syncedAt === 'number' && Array.isArray(s.courses));
+      if (Array.isArray(parsed.papers)) out.papers = parsed.papers.filter(e =>
+        typeof e?.semesterId === 'string' && typeof e.syncedAt === 'number' && Array.isArray(e.exams));
       return out;
     } catch {
       writeDiag('本地教务离线缓存文件无法解密或已损坏，已忽略缓存（可重新运行 `uestc eams sync --webvpn` 重建）');

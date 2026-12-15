@@ -79,7 +79,7 @@ export function renderGroupHelp(group: string): string {
       return `uestc eams — 本科教务系统（eams.uestc.edu.cn，校外建议加 --webvpn）
 
 子命令：
-  uestc eams sync                                    （一键同步学期、课表与期末考表到本地加密缓存）
+  uestc eams sync [--semester <id>] [--type 1|2|3|4|all] （同步课表与考表，默认全部考试类型）
   uestc eams semesters                               （发现全部学期与 semesterId）
   uestc eams schedule [--semester <id>] [--offline | --refresh] [--ics <file> | --xlsx <file>] [--start-date YYYY-MM-DD]
   uestc eams grades [--semester <id> | --all | --usual]

@@ -18,7 +18,11 @@ export async function handleEamsCommand(
 
   if (action === 'sync') {
     const semesterId = getStringFlag(flags, 'semester');
-    return eams.syncAcademicCache(semesterId);
+    const type = getStringFlag(flags, 'type') ?? 'all';
+    if (type !== 'all' && type !== '1' && type !== '2' && type !== '3' && type !== '4') {
+      throw new AppError('input', '--type 仅支持 all 或 1–4');
+    }
+    return eams.syncAcademicCache(semesterId, type);
   }
 
   if (action === 'semesters') {
@@ -59,8 +63,8 @@ export async function handleEamsCommand(
 
   if (action === 'exams') {
     const semesterId = getStringFlag(flags, 'semester');
-    const rawType = getStringFlag(flags, 'type') ?? '1';
-    if (!['1', '2', '3', '4', 'all'].includes(rawType)) {
+    const rawType = getStringFlag(flags, 'type') ?? (getBoolFlag(flags, 'offline') ? undefined : '1');
+    if (rawType && !['1', '2', '3', '4', 'all'].includes(rawType)) {
       throw new AppError('input', `--type 仅支持 1(期末)/2(期中)/3(补考)/4(缓考)/all，收到：${rawType}`);
     }
     const output = getCalendarOutput(flags);
@@ -71,7 +75,7 @@ export async function handleEamsCommand(
     }
     return eams.getExams({
       ...(semesterId ? { semesterId } : {}),
-      examType: rawType as '1' | '2' | '3' | '4' | 'all',
+      ...(rawType ? { examType: rawType as '1' | '2' | '3' | '4' | 'all' } : {}),
       ...output,
       offline,
       refresh,
