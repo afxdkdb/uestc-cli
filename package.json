@@ -22,7 +22,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/chmod-bin.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
-    "test": "npm run build && tsc -p tsconfig.test.json && node --test .test-dist/test/*.test.js",
+    "test": "npm run build && tsc -p tsconfig.test.json && cd .test-dist/test && node --test",
     "install-skill": "node scripts/postinstall.mjs",
     "install-skill:dsh": "node scripts/postinstall.mjs --dsh",
     "postinstall": "node scripts/postinstall.mjs",
