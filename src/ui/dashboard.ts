@@ -13,6 +13,22 @@ export interface StaticDashboardSnapshot {
   powerHistory: PowerSnapshot[];
 }
 
+const campusSites = [
+  { title: '学校官网', detail: '学校概况 · 校园新闻', href: 'https://www.uestc.edu.cn/', tone: 'purple', symbol: 'university' },
+  { title: '教务处', detail: '教学管理 · 办事指南', href: 'https://www.jwc.uestc.edu.cn/', tone: 'blue', symbol: 'cap' },
+  { title: '学工部', detail: '学生资助 · 就业指导', href: 'https://xgb.uestc.edu.cn/', tone: 'green', symbol: 'people' },
+  { title: '一站式网上服务大厅', detail: '云中成电 · 在线办事', href: 'https://eportal.uestc.edu.cn/new/index.html?browser=no', tone: 'yellow', symbol: 'services' },
+  { title: '正版软件', detail: '软件下载 · 激活指南', href: 'https://ms.uestc.edu.cn/', tone: 'c5', symbol: 'software' },
+] as const;
+
+const campusLinks = campusSites.map(({ title, detail, href, tone, symbol }) => `
+        <a class="${tone}" href="${href}" target="_blank" rel="noopener noreferrer"
+           aria-label="${title}（在新标签页打开）">
+          <i class="tint">${icon(symbol)}</i>
+          <span><strong class="row-title">${title}</strong><small>${detail}</small></span>
+          ${icon('arrow')}
+        </a>`).join('');
+
 function safeJsonForScript(obj: unknown): string {
   return JSON.stringify(obj)
     .replace(/</g, '\\u003c')
@@ -221,20 +237,7 @@ ${staticCspMeta}
     </div>
     <nav class="card campus-links" aria-labelledby="campusLinksTitle">
       <h2 id="campusLinksTitle"><i class="tint purple">${icon('chain')}</i>友情链接</h2>
-      <div class="campus-sites">
-        <a class="blue" href="https://www.jwc.uestc.edu.cn/" target="_blank" rel="noopener noreferrer"
-           aria-label="教务处官网（在新标签页打开）">
-          <i class="tint">${icon('cap')}</i>
-          <span><strong class="row-title">教务处</strong><small>教学管理 · 办事指南</small></span>
-          ${icon('arrow')}
-        </a>
-        <a class="green" href="https://xgb.uestc.edu.cn/" target="_blank" rel="noopener noreferrer"
-           aria-label="学工部官网（在新标签页打开）">
-          <i class="tint">${icon('people')}</i>
-          <span><strong class="row-title">学工部</strong><small>学生资助 · 就业指导</small></span>
-          ${icon('arrow')}
-        </a>
-      </div>
+      <div class="campus-sites">${campusLinks}</div>
     </nav>
   </section>
   <section class="view" id="view-schedule">

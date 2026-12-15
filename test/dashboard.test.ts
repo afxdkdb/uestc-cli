@@ -74,7 +74,13 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
     }
     // These are user-initiated navigations, never remote resources loaded with the dashboard.
     const sites = [...html.matchAll(/<a\b[^>]*\bhref="(https?:[^"]+)"[^>]*>/g)];
-    assert.deepEqual(sites.map(([, href]) => href), ['https://www.jwc.uestc.edu.cn/', 'https://xgb.uestc.edu.cn/']);
+    assert.deepEqual(sites.map(([, href]) => href), [
+      'https://www.uestc.edu.cn/',
+      'https://www.jwc.uestc.edu.cn/',
+      'https://xgb.uestc.edu.cn/',
+      'https://eportal.uestc.edu.cn/new/index.html?browser=no',
+      'https://ms.uestc.edu.cn/',
+    ]);
     let resources = html;
     for (const [anchor, href] of sites) {
       assert.match(anchor, /target="_blank"/);
