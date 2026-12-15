@@ -135,7 +135,7 @@ it('greets the live account by name and clears it on refresh when unavailable', 
   ]);
 });
 
-it('fills each course interval including partial and complete overlaps', { skip: !browser }, () => {
+it('fits all twelve periods on screen and fills each course interval including overlaps', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce, staticSnapshot: snapshot });
   const probe = `<script nonce="${nonce}">
     const byId = id => document.getElementById(id);
@@ -143,6 +143,11 @@ it('fills each course interval including partial and complete overlaps', { skip:
     const aligned = (a, b) => Math.abs(a - b) < 1;
     function check() {
       const rows = Array.from(document.querySelectorAll('tbody .tt-period'), rect);
+      const wrap = byId('ttContainer'), nav = byId('mainNav');
+      const edge = getComputedStyle(nav).position === 'fixed' ? rect(nav).top : innerHeight;
+      if (rows.length !== 12 || wrap.scrollHeight > wrap.clientHeight + 1 ||
+          rows[0].top < rect(document.querySelector('.topbar')).bottom - 1 || rows[11].bottom > edge + 1)
+        throw Error('twelve periods must fit without scrolling');
       const columns = Array.from(document.querySelectorAll('thead th'), rect);
       const cells = Array.from(document.querySelectorAll('.tt-block'));
       const expected = window.__UESTC_STATIC__.cache.schedule.courses;
@@ -183,7 +188,10 @@ it('fills each course interval including partial and complete overlaps', { skip:
       document.body.textContent = err.message;
     }
   </script>`;
-  checkInBrowser(html.replace('</body>', probe + '</body>'), 'layout passed');
+  const screen = html.replace('</body>', probe + '</body>');
+  for (const size of ['1366,768', '390,844']) {
+    checkInBrowser(screen, 'layout passed', ['--window-size=' + size, '--force-device-scale-factor=1']);
+  }
 });
 
 it('filters semester exams at the Beijing end minute without narrowing exports', { skip: !browser }, () => {
