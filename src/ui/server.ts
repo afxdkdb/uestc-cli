@@ -1,3 +1,4 @@
+import { dashboardLogin, sessionHealth } from './login.js';
 import { renderCalendarCsv } from '../core/calendar-table.js';
 import { renderCalendarXlsx } from '../core/calendar-xlsx.js';
 import { spawn } from 'node:child_process';
@@ -330,6 +331,8 @@ export async function startUiServer(
   const sessionToken = crypto.randomBytes(24).toString('hex');
   let bootstrapConsumed = false;
   let syncInFlight = false;
+  const login = dashboardLogin(deps);
+  let requests = 0;
   // Different messages may be read in parallel, but a bulk update must run alone.
   const inboxWrites = new Set<string>();
   let boundPort = options.port ?? 3721;
@@ -430,6 +433,24 @@ export async function startUiServer(
       return;
     }
 
+    if (url.pathname.startsWith('/api/')) {
+      const isLogin = req.method === 'POST' && ['/api/login/start', '/api/login/poll'].includes(url.pathname);
+      if (login.busy() || (isLogin && requests > 1)) {
+        throw new AppError('service', '有请求尚未完成，请稍后重试');
+      }
+      if (isLogin) {
+        const id = req.headers['x-uestc-attempt'];
+        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined);
+        sendJson(res, 200, { ok: true, data }, extraSecrets());
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/api/session') {
+        const health = await sessionHealth(deps);
+        sendJson(res, 200, { ok: true, data: { health } }, extraSecrets());
+        return;
+      }
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/dashboard') {
       // Keep names and message bodies exclusive to authenticated, live dashboards.
       const account = deps.auth.getPrincipal();
@@ -455,6 +476,7 @@ export async function startUiServer(
         {
           ok: true,
           data: {
+            health: brief.inbox || brief.ecard ? 'active' : await sessionHealth(deps),
             brief: { ...brief, displayName },
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
@@ -586,7 +608,8 @@ export async function startUiServer(
   };
 
   const server = http.createServer((req, res) => {
-    void handleRequest(req, res).catch((err) => {
+    requests++;
+    void handleRequest(req, res).finally(() => { requests--; }).catch((err) => {
       const status =
         isAppError(err) && err.kind === 'input'
           ? 400

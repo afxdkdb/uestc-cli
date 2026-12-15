@@ -157,6 +157,7 @@ ${staticCspMeta}
       <div hidden id="userPanel" class="popover">
         <strong>账号与数据</strong>
         <div id="profile"></div>
+        ${staticSnapshot ? '' : '<button class="link" id="profileLogin">微信重新登录</button>'}
       </div>
     </div>
   </div>
@@ -174,6 +175,9 @@ ${staticCspMeta}
       </div>
     </div>
   </div>
+  ${staticSnapshot ? '' : `<div id="loginBar" role="status" hidden><span id="loginText"></span>
+    <button type="button" id="loginButton" class="btn btn-primary">重新登录</button>
+  </div>`}
   <div id="problem" role="alert" hidden></div>
   <div id="dayChanged" role="status" hidden>北京时间已跨日。校车班次已更新，请点击「刷新数据」更新课程和考试安排。</div>
   <div id="hot"></div>
@@ -426,6 +430,14 @@ ${staticCspMeta}
     </div>
   </section>
 </main>
+${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading">
+  <div class="section-head"><h2 id="loginHeading">微信登录</h2>
+    <button class="icon-btn" id="cancelLogin" aria-label="关闭微信登录">${icon('close')}</button></div>
+  <canvas id="loginQr" hidden aria-label="微信扫码登录二维码"></canvas>
+  <p id="loginStatus" role="status"></p>
+  <button id="retryLogin" class="btn btn-primary" hidden>重新获取二维码</button>
+  <p class="meta">二维码仅供本人使用，登录后自动刷新。切换账号会清除旧账号的教务缓存和电费历史。</p>
+</dialog>`}
 <dialog id="noticeDialog" aria-labelledby="noticeTitle">
   <div class="notice-bar">
     <span id="readerLabel">${icon('speaker')}校园通知</span>
@@ -544,11 +556,11 @@ ${bootstrapCode}
     return j.data;
   }
 
-  async function apiPost(path, body) {
+  async function apiPost(path, body, attempt) {
     const resp = await fetch(path, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-Uestc-Ui': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-Uestc-Ui': '1', ...(attempt ? { 'X-Uestc-Attempt': attempt } : {}) },
       body: JSON.stringify(body || {}),
     });
     const j = await resp.json();
@@ -2212,6 +2224,8 @@ ${bootstrapCode}
       : [];
     if (noticeDialog.open) closeNotice();
     state.brief = data.brief;
+    state.health = data.health;
+    sessionBanner(data.health);
     state.courses = data.courses || data.cache?.schedule?.courses || [];
     state.exams = data.exams || data.cache?.exams?.exams || [];
     state.powerTrend = data.powerTrend;
@@ -2316,6 +2330,79 @@ ${bootstrapCode}
       $('status').textContent = '';
     }
   }
+  function sessionBanner(health) {
+    if (state.isStatic || !health) return;
+    $('loginBar').hidden = health === 'active';
+    $('loginText').textContent = health === 'expired'
+      ? '校园登录已过期，余额和消息暂时无法更新。'
+      : health === 'signed-out' ? '登录校园账号，查看余额、课表和消息。'
+      : '暂时无法核验登录状态，请检查网络后刷新。';
+    $('loginButton').textContent = health === 'expired' ? '重新登录' : '微信登录';
+  }
+
+  if (!state.isStatic) {
+    const dialog = $('loginDialog'), canvas = $('loginQr'), status = $('loginStatus');
+    let generation = 0, lastCheck = 0;
+    const check = async () => {
+      if (!state.health || busy || dialog.open || document.hidden || Date.now() - lastCheck < 300000) return;
+      lastCheck = Date.now();
+      const result = await apiGet('/api/session').catch(() => ({ health: 'unknown' }));
+      if (!dialog.open) sessionBanner(result.health);
+    };
+    setInterval(check, 300000);
+    document.addEventListener('visibilitychange', check);
+    async function begin() {
+      if (busy || pendingMessageReads.size) return showToast('请等待当前操作完成');
+      const run = ++generation;
+      closeMenus();
+      if (!dialog.open) dialog.showModal();
+      canvas.hidden = true;
+      $('retryLogin').hidden = true;
+      status.textContent = '正在获取学校登录二维码…';
+      try {
+        const { id, modules } = await apiPost('/api/login/start');
+        if (generation !== run) return;
+        const size = modules.length, ctx = canvas.getContext('2d');
+        canvas.width = canvas.height = (size + 8) * 6;
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'black';
+        modules.forEach((row, y) => row.forEach((dark, x) => {
+          if (dark) ctx.fillRect(24 + x * 6, 24 + y * 6, 6, 6);
+        }));
+        canvas.hidden = false;
+        status.textContent = '请使用微信扫一扫，在手机上确认登录';
+        while (generation === run) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          if (generation !== run) return;
+          const r = await apiPost('/api/login/poll', {}, id);
+          if (r.status === 'authenticated') {
+            canvas.hidden = true;
+            status.textContent = '已登录，正在更新校园数据…';
+            try { sessionStorage.setItem('campus-resync', '1'); } catch {}
+            location.reload();
+            return;
+          }
+          if (generation !== run) return;
+          if (r.status === 'scanned') status.textContent = '已扫码，请在微信中确认';
+        }
+      } catch (error) {
+        if (generation !== run) return;
+        canvas.hidden = true;
+        status.textContent = error.message || '登录未完成，请重试';
+        $('retryLogin').hidden = false;
+      }
+    }
+    for (const id of ['loginButton', 'retryLogin', 'profileLogin']) $(id).onclick = begin;
+    $('cancelLogin').onclick = () => { clearLogin(); dialog.close(); };
+    dialog.oncancel = clearLogin;
+    function clearLogin() {
+      generation++;
+      canvas.width = 0;
+      canvas.hidden = true;
+    };
+  }
+
   $('btnRefresh').addEventListener('click', () => refresh('refresh'));
   $('btnSync').addEventListener('click', () => refresh('sync'));
   $('btnQueryPower').addEventListener('click', () => refresh('power'));
@@ -2335,7 +2422,14 @@ ${bootstrapCode}
   );
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
-  refresh('init');
+  let afterLogin = false;
+  if (!state.isStatic) {
+    try {
+      afterLogin = sessionStorage.getItem('campus-resync') === '1';
+      sessionStorage.removeItem('campus-resync');
+    } catch {}
+  }
+  refresh('init').then(() => { if (afterLogin && state.brief) refresh('sync'); });
 
 })();
 </script>

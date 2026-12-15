@@ -429,6 +429,10 @@ export class ConfigStore {
     atomicWritePrivateFile(this.powerHistoryPath, `${JSON.stringify(store, null, 2)}\n`);
   }
 
+  restorePowerHistory(data: PowerHistoryStore): void {
+    atomicWritePrivateFile(this.powerHistoryPath, JSON.stringify(data) + '\n');
+  }
+
   clearPowerHistory(): void {
     const filePath = this.powerHistoryPath;
     if (!fs.existsSync(filePath)) return;

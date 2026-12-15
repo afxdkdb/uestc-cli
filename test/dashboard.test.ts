@@ -96,6 +96,39 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
 
 // Set UESTC_TEST_BROWSER to a Chromium executable to exercise layout without a browser dependency.
 const browser = process.env.UESTC_TEST_BROWSER;
+it('offers QR sign-in on expiry and retries failed QR requests', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    let starts = 0;
+    window.fetch = async (url, opts) => {
+      if (url === '/api/dashboard') return {ok:true, json:async()=>({ok:true,data:{ health:'expired', brief:${JSON.stringify(snapshot.brief)} }})};
+      if (url !== '/api/login/start' || opts.headers['X-Uestc-Ui'] !== '1') throw Error('unexpected request');
+      if (++starts === 1) throw Error('offline');
+      return {ok:true,json:async()=>({ok:true,data:{id:'test',modules:[[true,false],[false,true]]}})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const el = id => document.getElementById(id);
+      const next = () => new Promise(resolve => setTimeout(resolve, 30));
+      try {
+        if (el('loginBar').hidden || el('loginButton').textContent !== '重新登录') throw Error('missing banner');
+        el('loginButton').click();
+        await next();
+        if (!el('loginDialog').open || el('retryLogin').hidden) throw Error('missing retry');
+        el('retryLogin').click();
+        await next();
+        if (el('loginQr').hidden || el('loginQr').width !== 60) throw Error('missing QR');
+        el('cancelLogin').click();
+        await next();
+        if (el('loginDialog').open || el('loginQr').width) throw Error('QR left visible');
+        document.body.textContent = 'login passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'login passed', ['--virtual-time-budget=2000']);
+});
 it('greets the live account by name and clears it on refresh when unavailable', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

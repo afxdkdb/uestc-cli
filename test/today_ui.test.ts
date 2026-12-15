@@ -24,6 +24,53 @@ import {
 import { renderDashboardHtml } from '../src/ui/dashboard.js';
 import { exportStaticDashboardHtml, startUiServer } from '../src/ui/server.js';
 
+it('guards dashboard login, never returns QR links and restores data only to the verified owner', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-login-ui-'));
+  const store = new ConfigStore(dir);
+  const auth = new UestcAuth({ store, httpConfig: { fetchImpl: async () => { throw Error('offline'); } } });
+  const sub = new SubsystemManager(auth);
+  const life = new CampusLifeService(auth, sub);
+  const power = new PowerService(auth, sub, store);
+  const server = await startUiServer({ auth, life, power, today: new TodayService(auth, power, life),
+    eams: new EamsService(auth, sub) }, { port: 0 });
+  try {
+    const launch = await rawHttpGet(server.port, server.launchUrl.slice(server.baseUrl.length));
+    const Cookie = launch.headers['set-cookie']![0]!.split(';')[0]!;
+    const headers = { Cookie, Origin: server.baseUrl, 'X-Uestc-Ui': '1' };
+    const post = (p: string, id = '') => rawHttpGet(server.port, '/api/login/' + p,
+      { ...headers, 'X-Uestc-Attempt': id }, 'POST');
+    const health = async () => JSON.parse((await rawHttpGet(server.port, '/api/session', { Cookie })).body).data.health;
+    assert.equal(await health(), 'signed-out');
+    auth.setPrincipal('owner');
+    assert.equal(await health(), 'expired');
+    auth.cookies.setManual({ name: 'CASTGC', value: 'example', domain: 'idas.uestc.edu.cn',
+      hostOnly: true, path: '/', secure: true, httpOnly: true });
+    assert.equal(await health(), 'unknown');
+    assert.equal((await rawHttpGet(server.port, '/api/login/start', { Cookie }, 'POST')).status, 403);
+    auth.startWechatLogin = async () => ({ qrUrl: 'https://example.org/demo', qrAscii: '', mode: 'login' });
+    auth.pollWechatOnceAndFinish = async () => {
+      store.clearAcademicCache();
+      return { status: 'authenticated' };
+    };
+    for (const next of ['owner', 'other']) {
+      store.saveAcademicCache({ v: 1, principal: 'owner', schedule: { semesterId: '1', syncedAt: 1, courses: [] } });
+      life.getPortalUserInfo = async () => { auth.setPrincipal(next); return {}; };
+      const start = await post('start');
+      assert.equal(start.status, 200);
+      assert.doesNotMatch(start.body, /example.org|qrUrl/);
+      const { id, modules } = JSON.parse(start.body).data;
+      assert.ok(modules.length > 20);
+      assert.equal((await post('poll', 'stale')).status, 400);
+      assert.equal(JSON.parse((await post('poll', id)).body).data.status, 'authenticated');
+      assert.equal((await post('poll', id)).status, 400);
+      assert.equal(!!store.loadAcademicCache().schedule, next === 'owner');
+    }
+  } finally {
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function rawHttpGet(
   port: number,
   reqPath: string,
