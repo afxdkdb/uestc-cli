@@ -639,7 +639,7 @@ it('marks all loaded notices read in both panels without changing inbox messages
     const all = find('#allNotices [data-read-notices]');
     function check(count, total) {
       if (document.querySelectorAll('#todayNoticesList .notice-dot').length !== count ||
-          document.querySelectorAll('#inboxNoticesList .notice-dot').length !== total ||
+          document.querySelectorAll('#inboxNoticesList .notice-dot').length !== Math.min(5, total) ||
           today.disabled !== !total || all.disabled !== !total) throw Error('incorrect read state ' + total);
     }
     async function loaded() {
@@ -919,6 +919,56 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
     });
   </script>`;
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
+});
+
+it('pages notices and broadcasts and marks mail only after visible preview and server confirmation', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const brief = ${JSON.stringify(snapshot.brief)};
+    brief.principal='demo';
+    brief.notices=Array.from({length:7},(_,i)=>({id:String(i+1),title:'公告 '+(i+1)}));
+    brief.inbox={messages:[{id:'1',title:'头条'}],unreadEmails:1,unreadMessages:0,messageTotal:7,todoCount:0};
+    let marks=0;
+    window.fetch=async(url,opts)=>{
+      const ok=data=>({ok:true,json:async()=>({ok:true,data})});
+      if(url==='/api/dashboard')return ok({brief});
+      if(url.startsWith('/api/campus/inbox?page=2'))return ok({...brief.inbox,messages:[{id:'7',title:'历史群发'}]});
+      if(url==='/api/mail/connect')return ok({items:[{uid:'3',subject:'校内来信',from:'示例'}],page:1,total:1});
+      if(url==='/api/mail/preview')return ok({text:'正文 <img src=x>'});
+      if(url==='/api/mail/seen'){
+        if(JSON.parse(opts.body).uid!=='3'||!document.querySelector('#noticeBody').textContent.includes('正文'))throw Error('wrong mail');
+        if(++marks===1)throw Error('network');
+        return ok({marked:true});
+      }
+      if(url==='/api/mail/list')return ok({items:[],page:1,total:0});
+      throw Error('unexpected request');
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const find=q=>document.querySelector(q),click=q=>find(q).click();
+      const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
+      try{
+        await wait();click('#nav-inbox');
+        if(document.querySelectorAll('#inboxNoticesList .notice').length!==5)throw Error('page size');
+        click('#newsPager button:last-child');await wait();
+        if(!find('#inboxNoticesList').textContent.includes('公告 6'))throw Error('notice page');
+        click('#messagePager button:last-child');await wait();
+        if(!find('#inboxMessagesList').textContent.includes('历史群发'))throw Error('inbox page');
+        click('#mailPanel button');find('#mailPanel input[type=password]').value='example';
+        click('#mailPanel .primary');await wait();
+        if(marks||!find('.email-row'))throw Error('letter list');
+        // Chromium --dump-dom can advance virtual timers without delivering a compositor frame.
+        window.requestAnimationFrame=cb=>setTimeout(()=>cb(performance.now()),8);
+        click('.email-row');await wait();
+        if(marks!==1||!find('.email-row')||find('#noticeBody img'))throw Error('unexpected confirmation: '+marks+' '+find('#messageStatus').textContent);
+        click('#closeNotice');click('.email-row');await wait();
+        if(marks!==2||find('.email-row')||!find('#messageStatus').textContent.includes('已同步'))throw Error('not confirmed');
+        document.body.textContent='mail and paging passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'mail and paging passed',['--virtual-time-budget=4000']);
 });
 
 function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {

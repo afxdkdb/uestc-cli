@@ -84,9 +84,8 @@ const desk = (() => {
     period = 'day',
     anchor = '',
     fetchId = 0;
-  let inboxPage = 1,
-    noticePage = 1,
-    newsError = '';
+  let inboxPage = 1, noticePage = 1, portalPage = 1, taskPage = 1,
+    newsLimit = 5, messageLimit = 6, taskLimit = 6, newsError = '';
   const bodies = new Map();
   function save() {
     if (owner) store(owner, prefs);

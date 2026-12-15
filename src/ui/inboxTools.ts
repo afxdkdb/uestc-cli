@@ -60,11 +60,13 @@ export const inboxTools = String.raw`
       term.value = department.value = since.value = until.value = '';
       origin.value = 'all';
       noticeSource = '';
+      noticePage = 1;
       renderNoticePanels();
     }),
     indexTip
   );
   filters.oninput = () => {
+    noticePage = 1;
     if (origin.value !== 'all') noticeSource = '';
     renderNoticePanels();
   };
@@ -139,62 +141,196 @@ export const inboxTools = String.raw`
     $('newsError').textContent = newsError;
     checkNews();
   }
-  $('moreNotices').onclick = async function () {
-    this.disabled = true;
-    try {
-      const before = state.brief;
-      const data = await get('notices', { page: noticePage + 1 });
-      if (before !== state.brief) return;
-      await joinNews(data.notices);
-      noticePage++;
-      if (data.notices.length < 5 || noticePage * 5 >= data.total) this.hidden = true;
-    } catch (e) {
-      showToast(e.message);
-    } finally {
-      this.disabled = false;
+  function pager(area, name, page, limit, total, load, extra = false) {
+    area.replaceChildren();
+    area.hidden = !total && !extra;
+    if (area.hidden) return;
+    const pages = Math.max(1, Math.ceil(total / limit));
+    const prev = btn('上一页', () => go(page - 1, limit));
+    const next = btn('下一页', () => go(page + 1, limit));
+    const size = select(
+      [5, ...(name === '通知' ? [] : [6]), 10, 20].map((n) => [n, n + ' 条 / 页']),
+      String(limit),
+      name + '每页条数'
+    );
+    const status = node(
+      'span',
+      '第 ' + page + ' / ' + pages + ' 页 · ' + total + ' 条' + (extra ? '（已加载）' : ''),
+      'page-count'
+    );
+    status.setAttribute('aria-live', 'polite');
+    prev.disabled = page <= 1;
+    next.disabled = page >= pages && !extra;
+    area.className = 'campus-pager';
+    area.setAttribute('role', 'group');
+    area.setAttribute('aria-label', name + '分页');
+    area.append(size, status, prev, next);
+    size.onchange = () => go(1, +size.value);
+    async function go(p, n) {
+      const before =
+        name === '邮件'
+          ? $('mailPanel')
+          : name === '群发消息'
+            ? document.querySelector('.broadcast-head')
+            : name === '待办'
+              ? $('portalTasks')
+              : area.closest('article');
+      const move = before?.getBoundingClientRect().top < -90;
+      size.disabled = prev.disabled = next.disabled = true;
+      status.textContent = '读取中…';
+      try {
+        await load(p, n);
+        if (move && before) before.scrollIntoView({ block: 'start' });
+      } catch (e) {
+        showToast(e.message);
+      } finally {
+        if (area.contains(status)) {
+          status.textContent = '第 ' + page + ' / ' + pages + ' 页 · ' + total + ' 条';
+          size.value = String(limit);
+          size.disabled = false;
+          prev.disabled = page <= 1;
+          next.disabled = page >= pages && !extra;
+        }
+      }
     }
-  };
+  }
+  let pagingNews = false;
+  function newsPage(rows) {
+    const includesPortal = (!noticeSource || noticeSource === '校内通知') && origin.value === 'all';
+    const unsearched = includesPortal && !term.value && !department.value && !since.value && !until.value;
+    const remoteTotal = state.brief.portalNoticeTotal || 0;
+    const left = includesPortal ? Math.max(0, remoteTotal - portalPage * 5) : 0;
+    const count = rows.length + (unsearched ? left : 0);
+    noticePage = Math.min(noticePage, Math.ceil(rows.length / newsLimit) || 1);
+    pager(
+      $('newsPager'),
+      '通知',
+      noticePage,
+      newsLimit,
+      count,
+      async (target, n) => {
+        if (busy || pagingNews) throw Error('请等待当前操作完成');
+        const b = state.brief;
+        pagingNews = true;
+        try {
+          const filter = [noticeSource, origin.value, term.value, department.value, since.value, until.value].join(
+            '|'
+          );
+          let batches = 0;
+          while (includesPortal && portalPage * 5 < b.portalNoticeTotal && batches < 4) {
+            const visible = currentNotices();
+            const last = state.notices.filter((x) => !x.source && !x.isTop).at(-1);
+            if (
+              visible.length >= target * n &&
+              (!last || String(last.publishTime) <= String(visible[target * n - 1].publishTime))
+            )
+              break;
+            const r = await get('notices', { page: portalPage + 1 });
+            if (b !== state.brief) return;
+            b.portalNoticeTotal = r.notices.length ? r.total : portalPage * 5;
+            ++portalPage;
+            ++batches;
+            await joinNews(r.notices);
+            if (
+              filter !==
+              [noticeSource, origin.value, term.value, department.value, since.value, until.value].join('|')
+            )
+              return;
+          }
+          newsLimit = n;
+          noticePage = target;
+          renderNoticePanels();
+          if (noticePage < target) showToast('本批未找到更多匹配通知');
+        } finally {
+          pagingNews = false;
+        }
+      },
+      !unsearched && left > 0
+    );
+    return rows.slice((noticePage - 1) * newsLimit, noticePage * newsLimit);
+  }
+  let inboxGeneration = 0,
+    taskGeneration = 0;
+  function resetInbox(fresh = false) {
+    if (fresh) {
+      ++inboxGeneration;
+      ++taskGeneration;
+      inboxPage = taskPage = 1;
+      messageLimit = taskLimit = 6;
+    } else if (inboxPage !== 1) {
+      loadInboxPage(1, messageLimit).catch((e) => showToast(e.message));
+    }
+  }
+  async function loadInboxPage(page, limit) {
+    if (busy || pendingMessageReads.size) throw Error('请等待当前操作完成');
+    const stamp = ++inboxGeneration,
+      b = state.brief.inbox;
+    const data = await get('inbox', { page, limit });
+    if (stamp !== inboxGeneration || b !== state.brief.inbox || pendingMessageReads.size) return;
+    const last = Math.max(
+      1,
+      Math.ceil((state.filter === 'unread' ? data.unreadMessages : data.messageTotal) / limit)
+    );
+    if (page > last) return loadInboxPage(last, limit);
+    Object.assign(b, {
+      messages: data.messages,
+      unreadPreview: data.unreadPreview,
+      messageTotal: data.messageTotal,
+      unreadMessages: data.unreadMessages,
+    });
+    inboxPage = page;
+    messageLimit = limit;
+    renderInboxView();
+    renderKpis();
+  }
+  function refillUnread() {
+    ++inboxGeneration;
+    const b = state.brief.inbox;
+    if (state.filter === 'unread' && b && ((b.unreadPreview?.length ?? 0) < b.unreadMessages || inboxPage > 1)) {
+      const target = Math.min(inboxPage, Math.ceil(b.unreadMessages / messageLimit) || 1);
+      loadInboxPage(target, messageLimit).catch(() => showToast('请刷新以更新未读分页'));
+    }
+  }
+  function messagePage(rows, unread) {
+    const b = state.brief.inbox;
+    const count = (unread ? b?.unreadMessages : b?.messageTotal) ?? rows.length;
+    if (!count && inboxPage > 1) inboxPage = 1;
+    pager($('messagePager'), '群发消息', inboxPage, messageLimit, count, loadInboxPage);
+    return rows.slice(0, messageLimit);
+  }
   function inboxTools() {
     const inbox = state.brief.inbox,
       area = $('portalTasks');
     area.replaceChildren();
-    $('moreInbox').hidden = !inbox || inboxPage * 6 >= Math.max(inbox.messageTotal || 0, inbox.todoCount || 0);
+    pager($('taskPager'), '待办', taskPage, taskLimit, inbox?.todoCount || 0, async (page, limit) => {
+      const stamp = ++taskGeneration;
+      const r = await get('inbox', { page, limit });
+      if (stamp !== taskGeneration || inbox !== state.brief.inbox) return;
+      taskPage = page;
+      taskLimit = limit;
+      inbox.todos = r.todos;
+      inbox.todoCount = r.todoCount;
+      inboxTools();
+      renderInboxView();
+    });
     if (!inbox?.todoCount) return;
     area.append(node('h3', '云中成电待办 · ' + inbox.todoCount));
-    for (const task of inbox.todos || []) {
-      const info = el('details', { className: 'desk-box' }, [
-        node('summary', task.title || '校园待办'),
-        help([task.status, task.time].filter(Boolean).join(' · ') || '暂无状态信息'),
-        el('a', {
-          href: 'https://eportal.uestc.edu.cn/new/index.html?browser=no',
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          text: '前往云中成电办理',
-          className: 'link',
-        }),
-      ]);
-      area.append(info);
+    for (const task of (inbox.todos || []).slice(0, taskLimit)) {
+      area.append(
+        el('details', { className: 'desk-box' }, [
+          node('summary', task.title || '校园待办'),
+          help([task.status, task.time].filter(Boolean).join(' · ') || '暂无状态信息'),
+          el('a', {
+            href: 'https://eportal.uestc.edu.cn/new/index.html?browser=no',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            text: '前往云中成电办理',
+            className: 'link',
+          }),
+        ])
+      );
     }
   }
-  $('moreInbox').onclick = async function () {
-    this.disabled = true;
-    const b = state.brief?.inbox;
-    try {
-      const r = await get('inbox', { page: inboxPage + 1 });
-      if (b !== state.brief.inbox) return;
-      const merge = (a = [], v = []) => [...new Map([...a, ...v].map((x) => [x.id || x.title, x])).values()];
-      b.messages = merge(b.messages, r.messages);
-      b.todos = merge(b.todos, r.todos);
-      if (r.unreadPreview) b.unreadPreview = merge(b.unreadPreview, r.unreadPreview);
-      inboxPage++;
-      renderInboxView();
-      inboxTools();
-    } catch (e) {
-      showToast(e.message);
-    } finally {
-      this.disabled = false;
-    }
-  };
   panels.find = () => {
     const q = inp('search', '', {
       placeholder: '搜索课程、教师、考试、通知、个人日程或功能',

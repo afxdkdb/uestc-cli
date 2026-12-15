@@ -90,6 +90,7 @@ export interface TodayBriefReport {
   inbox?: PortalInboxReport;
   loans?: { currentLoanCount: number };
   notices: (PortalNoticeItem | JwcNotice)[];
+  portalNoticeTotal?: number;
   jwcUnavailable?: string[];
   nextBus: {
     nowBeijing: string;
@@ -260,6 +261,7 @@ export class TodayService {
     let inbox: PortalInboxReport | undefined;
     let loans: { currentLoanCount: number } | undefined;
     let notices: PortalNoticeItem[] = [];
+    let portalNoticeTotal: number | undefined;
     const publicNotices = options.includeJwcNotices && !options.offline ? getJwcNotices(this.auth.http) : null;
 
     const hasSession = this.auth.cookies.hasCookie('CASTGC');
@@ -304,6 +306,7 @@ export class TodayService {
 
       if (settled[4].status === 'fulfilled') {
         notices = settled[4].value.notices;
+        portalNoticeTotal = settled[4].value.total;
       } else {
         degraded.push('notices');
       }
@@ -436,6 +439,7 @@ export class TodayService {
       ...(inbox ? { inbox } : {}),
       ...(loans ? { loans } : {}),
       notices,
+      ...(portalNoticeTotal !== undefined ? { portalNoticeTotal } : {}),
       ...(jwc?.unavailable.length ? { jwcUnavailable: jwc.unavailable } : {}),
       nextBus,
       alerts,

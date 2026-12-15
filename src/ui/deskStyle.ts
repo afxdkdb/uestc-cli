@@ -1,4 +1,142 @@
 export const deskStyle = String.raw`
+.mail-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 15px;
+  margin: 15px 0 20px;
+}
+.mail-panel [hidden],
+.campus-pager[hidden] {
+  display: none !important;
+}
+.mail-panel h3,
+.broadcast-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.mail-panel .desk-flex > .tag {
+  margin-right: auto;
+}
+.mail-panel .desk-help:empty {
+  display: none;
+}
+.mail-panel .desk-help {
+  margin: 6px 0 0;
+}
+.mail-connect {
+  padding-top: 7px;
+}
+.mail-connect input {
+  min-width: 0;
+  width: min(100%, 190px);
+}
+.mail-connect label {
+  min-width: 0;
+  max-width: 100%;
+}
+.mail-connect .desk-flex {
+  font-size: 13px;
+  align-items: end;
+}
+.mail-connect .desk-flex span {
+  color: var(--muted);
+  align-self: center;
+}
+.campus-pager {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 14px 0 2px;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.campus-pager .page-count {
+  color: var(--muted);
+  margin-right: auto;
+}
+.campus-pager select {
+  padding: 7px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: inherit;
+  font: inherit;
+}
+.campus-pager .desk-btn {
+  padding: 6px 11px;
+  font-size: 13px;
+}
+.campus-pager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#view-inbox :is(article, #mailPanel, .broadcast-head, #portalTasks) {
+  scroll-margin-top: 95px;
+}
+#mailPanel .mail-connect .desk-flex {
+  gap: 8px;
+}
+#mailPanel .mail-connect label > .desk-flex {
+  margin: 0;
+}
+#mailPanel input[type='text'] {
+  width: 145px;
+}
+#mailPanel .mail-connect label {
+  display: flex;
+  gap: 6px;
+}
+#mailPanel .mail-connect .desk-btn.primary {
+  margin-left: auto;
+}
+#noticeBody {
+  overflow-wrap: anywhere;
+}
+#mailPanel .row {
+  display: flex;
+  gap: 10px;
+}
+#mailPanel .row-title:before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+#mailPanel .row-sub {
+  margin-top: 4px;
+}
+#portalTasks h3 {
+  font-size: 16px;
+  margin: 20px 0 10px;
+}
+@media (max-width: 520px) {
+  .campus-pager .page-count {
+    order: -1;
+    width: 100%;
+  }
+  .campus-pager select {
+    margin-right: auto;
+  }
+  .campus-pager .desk-btn {
+    padding: 6px 8px;
+  }
+  .mail-panel {
+    padding: 10px;
+  }
+}
+html.private .email-row .message-info,
+html.private .mail-connect input[type='text'] {
+  filter: blur(7px);
+  user-select: none;
+}
+
 .desk-bar,
 .desk-flex,
 .desk-stats,

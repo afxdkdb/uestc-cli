@@ -1,3 +1,4 @@
+import { studentMailSession } from './mail-session.js';
 import { academicService, campusQuery } from './queries.js';
 import { studentNotice } from '../modules/news.js';
 import { dashboardLogin, sessionHealth } from './login.js';
@@ -167,7 +168,8 @@ function loadOwnAcademicCache(deps: UiServerDeps): AcademicCacheStore {
   return raw;
 }
 
-async function drainLimitedRequestBody(req: http.IncomingMessage): Promise<void> {
+async function limitedRequestBody(req: http.IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
   const cl = req.headers['content-length'];
   if (cl !== undefined) {
     const parsed = Number.parseInt(Array.isArray(cl) ? (cl[0] ?? '') : cl, 10);
@@ -177,11 +179,13 @@ async function drainLimitedRequestBody(req: http.IncomingMessage): Promise<void>
   }
   let received = 0;
   for await (const chunk of req) {
+    chunks.push(Buffer.from(chunk));
     received += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(String(chunk));
     if (received > MAX_POST_BODY_BYTES) {
       throw new AppError('input', `请求体超过大小上限（${MAX_POST_BODY_BYTES} 字节）`);
     }
   }
+  return Buffer.concat(chunks);
 }
 
 function scheduleFromCache(deps: UiServerDeps, explicitStartDate?: string) {
@@ -336,6 +340,7 @@ export async function startUiServer(
   let bootstrapConsumed = false;
   let syncInFlight = false;
   const login = dashboardLogin(deps);
+  const mailbox = studentMailSession(deps.auth);
   let requests = 0;
   // Different messages may be read in parallel, but a bulk update must run alone.
   const inboxWrites = new Set<string>();
@@ -412,6 +417,7 @@ export async function startUiServer(
     }
 
     // 4. 写操作（POST）强制校验非空同源 Origin、自定义头 X-Uestc-Ui 与请求体大小上限
+    let postBody: Buffer | undefined;
     if (req.method === 'POST') {
       if (!isAllowedLocalOrigin(req.headers.origin, boundPort, true) || req.headers['x-uestc-ui'] !== '1') {
         sendJson(
@@ -425,7 +431,7 @@ export async function startUiServer(
         );
         return;
       }
-      await drainLimitedRequestBody(req);
+      postBody = await limitedRequestBody(req);
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
@@ -442,7 +448,13 @@ export async function startUiServer(
       if (login.busy() || (isLogin && requests > 1)) {
         throw new AppError('service', '有请求尚未完成，请稍后重试');
       }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/mail/') && postBody) {
+        const data = await mailbox.request(url.pathname.slice('/api/mail/'.length), postBody);
+        sendJson(res, 200, { ok: true, data }, extraSecrets());
+        return;
+      }
       if (isLogin) {
+        mailbox.close();
         const id = req.headers['x-uestc-attempt'];
         const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined);
         sendJson(res, 200, { ok: true, data }, extraSecrets());
@@ -700,6 +712,7 @@ export async function startUiServer(
     renewLaunchUrl,
     close: () =>
       new Promise<void>((resolve) => {
+        mailbox.close();
         server.close(() => resolve());
         if (typeof server.closeAllConnections === 'function') {
           server.closeAllConnections();
