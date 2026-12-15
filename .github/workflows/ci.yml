@@ -26,5 +26,10 @@ jobs:
         env:
           UESTC_CLI_NO_SKILL: '1'
       - run: npm run typecheck
+      - name: Enable dashboard browser tests
+        if: runner.os == 'Linux'
+        run: |
+          browser=$(command -v google-chrome)
+          echo "UESTC_TEST_BROWSER=$browser" >> "$GITHUB_ENV"
       - run: npm test
       - run: npm pack --dry-run
