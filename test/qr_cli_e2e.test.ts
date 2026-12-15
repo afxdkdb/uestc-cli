@@ -151,14 +151,18 @@ describe('core/qr + CLI E2E + postinstall', () => {
 
       const ver = run(['--version']);
       assert.equal(ver.status, 0);
-      assert.match(ver.stdout, /uestc-cli 0\.1\.0/);
+      const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')) as {
+        name: string; version: string;
+      };
+      assert.equal(ver.stdout.trim(), manifest.name + ' ' + manifest.version);
 
       const verJson = run(['version', '--compact']);
       assert.equal(verJson.status, 0);
       assert.equal(verJson.stdout.trim().split('\n').length, 1);
-      const parsedVer = JSON.parse(verJson.stdout) as { ok: boolean; data: { name: string } };
+      const parsedVer = JSON.parse(verJson.stdout) as { ok: boolean; data: { name: string; version: string } };
       assert.equal(parsedVer.ok, true);
-      assert.equal(parsedVer.data.name, 'uestc-cli');
+      assert.equal(parsedVer.data.name, manifest.name);
+      assert.equal(parsedVer.data.version, manifest.version);
 
       const cal = run(['calendar']);
       assert.equal(cal.status, 0);
