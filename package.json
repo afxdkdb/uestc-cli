@@ -10,7 +10,11 @@
     "uestc": "dist/bin/uestc.js",
     "uestc-cli": "dist/bin/uestc.js"
   },
+  "imports": {
+    "#campus-assets/*": "./assets/*"
+  },
   "files": [
+    "assets",
     "dist",
     "scripts/postinstall.mjs",
     "skills/uestc-cli",

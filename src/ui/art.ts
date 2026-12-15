@@ -1,3 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const resolveAsset = createRequire(import.meta.url).resolve;
+const emblems: Partial<Record<'light' | 'dark', string>> = {};
+
+// Keep the CLI lazy and embed each PNG once so saved dashboards also work offline.
+export function campusEmblem(theme: 'light' | 'dark'): string {
+  return emblems[theme] ??= 'data:image/png;base64,' +
+    readFileSync(resolveAsset('#campus-assets/uestc-' + theme + '.png'), 'base64');
+}
+
 // Only compile-time artwork enters HTML. Runtime campus data uses textContent.
 const strokes = {
   home: 'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',

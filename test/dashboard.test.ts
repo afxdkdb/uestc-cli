@@ -189,6 +189,28 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'shuttle passed');
 });
 
+it('switches the header emblem and tab icon together in an offline snapshot', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce, staticSnapshot: snapshot });
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', () => {
+      try {
+        const byId = id => document.getElementById(id);
+        const initial = document.documentElement.dataset.theme;
+        for (const theme of [initial, initial === 'dark' ? 'light' : 'dark', initial]) {
+          if (document.documentElement.dataset.theme !== theme) byId('btnTheme').click();
+          const emblem = byId('emblem-' + theme);
+          const other = byId('emblem-' + (theme === 'dark' ? 'light' : 'dark'));
+          if (!emblem.naturalWidth || !emblem.offsetWidth || other.offsetWidth || emblem.src === other.src)
+            throw Error('incorrect emblem for ' + theme);
+          if (byId('campusIcon').href !== emblem.src) throw Error('incorrect tab icon for ' + theme);
+        }
+        document.body.textContent = 'emblems passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</body>', probe + '</body>'), 'emblems passed');
+});
+
 function checkInBrowser(html: string, expected: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
   try {
