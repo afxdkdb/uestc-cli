@@ -586,7 +586,21 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
   border-radius: 8px;
   padding: 5px 10px;
 }
+.notice-head { column-gap: 8px; }
+.notice-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.read-notices { color: var(--ok); }
+.link.read-notices:disabled { color: var(--muted); cursor: default; text-decoration: none; opacity: 0.78; }
+.notice-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  vertical-align: 0.12em;
+  border-radius: 50%;
+  background: var(--ok);
+}
 .notice .row-title { font-size: 15px; font-weight: 550; }
+.notice .notice-read { color: var(--muted); font-weight: 450; }
 .notice .meta { flex-shrink: 0; }
 .notice .tag { margin-right: 7px; }
 .empty {
@@ -983,6 +997,8 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   #hdrMeta { gap: 4px; font-size: 12px; }
   #hdrMeta .week { padding: 2px 6px; }
   .card { padding: 13px 11px; }
+  .notice-actions { gap: 8px; }
+  .notice-actions .i-readAll { display: none; }
   .tile { padding: 12px 10px; min-height: 108px; }
   .tile-art { width: 23%; top: 13%; }
   .kpi-val { font-size: 21px; max-width: 100%; }

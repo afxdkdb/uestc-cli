@@ -22,6 +22,10 @@ function safeJsonForScript(obj: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
+const readNoticesButton = `<button type="button" class="link read-notices" data-read-notices disabled>
+  ${icon('readAll')}全部已读
+</button>`;
+
 const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 
 export function renderDashboardHtml(options: {
@@ -201,12 +205,15 @@ ${staticCspMeta}
           </div>
         </article>
         <article class="card">
-          <div class="section-head">
+          <div class="section-head notice-head">
             <h2>
               <i class="tint green">${icon('speaker')}</i>
               校园通知
             </h2>
-            <button class="link" data-go="inbox" data-target="allNotices">查看全部 ${icon('right')}</button>
+            <div class="notice-actions">
+              ${readNoticesButton}
+              <button class="link" data-go="inbox" data-target="allNotices">查看全部 ${icon('right')}</button>
+            </div>
           </div>
           <div id="todayNoticesList"></div>
         </article>
@@ -347,6 +354,7 @@ ${staticCspMeta}
               <i class="tint green">${icon('speaker')}</i>
               校内通知
             </h2>
+            ${readNoticesButton}
           </div>
           <div id="inboxNoticesList"></div>
         </article>
@@ -414,6 +422,7 @@ ${bootstrapCode}
   const DAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const state = {
     brief: null,
+    notices: [],
     courses: [],
     exams: [],
     powerTrend: null,
@@ -836,12 +845,80 @@ ${bootstrapCode}
     });
   }
 
+  // The portal supplies no read flag for notices. Persist only account-scoped digests.
+  const noticeStorage = 'uestc-ui-read-notices-v1';
+  const noticeLimit = 256;
+  let canSaveNotices = Boolean(window.crypto?.subtle);
+
+  function savedNoticeKeys() {
+    try {
+      const keys = JSON.parse(localStorage.getItem(noticeStorage));
+      if (Array.isArray(keys)) return keys.filter(k => typeof k === 'string').slice(-noticeLimit);
+    } catch {
+      // Storage can be disabled, especially on file: URLs.
+    }
+    return [];
+  }
+  let readNotices = new Set(savedNoticeKeys());
+
+  async function noticeKey(notice, principal) {
+    const identity = JSON.stringify([principal, notice.id || [notice.publishTime, notice.title]]);
+    if (!canSaveNotices) return identity;
+    try {
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
+      return btoa(String.fromCharCode(...new Uint8Array(hash)));
+    } catch {
+      canSaveNotices = false;
+      return identity;
+    }
+  }
+
+  function updateNotices() {
+    const notices = state.notices;
+    const hasUnread = notices.some(n => !readNotices.has(n.key));
+    for (const button of document.querySelectorAll('[data-read-notices]')) {
+      button.disabled = !hasUnread;
+      button.title = hasUnread ? '将当前校园通知全部标为已读，仅在此浏览器生效'
+        : notices.length ? '校园通知已全部读完' : '暂无校园通知';
+    }
+    renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
+    renderNotices($('inboxNoticesList'), notices, false);
+  }
+
+  function markNoticesRead() {
+    const unread = state.notices.filter(n => !readNotices.has(n.key));
+    if (!unread.length) return;
+    for (const n of unread) readNotices.add(n.key);
+    readNotices = new Set([...readNotices].slice(-noticeLimit));
+    let saved = false;
+    if (canSaveNotices) {
+      try {
+        localStorage.setItem(noticeStorage, JSON.stringify([...readNotices]));
+        saved = true;
+      } catch {
+        // The current page still remembers the action.
+      }
+    }
+    updateNotices();
+    showToast('已将 ' + unread.length + ' 条校园通知标为已读' + (saved ? '' : '，仅本页有效'));
+  }
+
+  for (const button of document.querySelectorAll('[data-read-notices]'))
+    button.addEventListener('click', markNoticesRead);
+  window.addEventListener('storage', event => {
+    if (event.key !== noticeStorage && event.key !== null) return;
+    readNotices = new Set(savedNoticeKeys());
+    updateNotices();
+  });
+
   function renderNotices(box, notices, brief) {
     clear(box);
     if (!notices.length) return empty(box, 'speaker', '暂无校内通知', '', 'green');
     for (const n of notices) {
       const title = named('div', 'row-title', n.title);
       if (n.isTop) title.prepend(chip('置顶', 'accent'));
+      if (readNotices.has(n.key)) title.classList.add('notice-read');
+      else title.prepend(el('span', { className: 'notice-dot', role: 'img', 'aria-label': '未读' }));
       const date = String(n.publishTime || '');
       const dt = brief ? date.match(/^\\d{4}[-/.](\\d{1,2}[-/.]\\d{1,2})/)?.[1] : null;
       box.append(
@@ -854,16 +931,14 @@ ${bootstrapCode}
   }
 
   function renderTodayView() {
-    const b = state.brief,
-      notices = b.notices || [];
+    const b = state.brief;
     renderClassList($('todayClassesList'), b.todayClasses, '今天');
     renderClassList($('tomorrowClassesList'), b.tomorrowClasses, '明天');
     updateClassDay();
     renderExamsList($('todayExamsList'), b.upcomingExams);
     renderExamsList($('allExamsList'), state.exams?.length ? state.exams : b.upcomingExams);
     updateBusPanel();
-    renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
-    renderNotices($('inboxNoticesList'), notices, false);
+    updateNotices();
   }
 
   function renderInboxView() {
@@ -1644,6 +1719,10 @@ ${bootstrapCode}
     if (!data?.brief) throw Error('未获取到校园数据');
     const initial = !state.brief,
       follow = state.selectedWeek === state.currentWeek;
+    const notices = data.brief.notices || [];
+    state.notices = notices.length
+      ? await Promise.all(notices.map(async n => ({ ...n, key: await noticeKey(n, data.brief.principal) })))
+      : [];
     state.brief = data.brief;
     state.courses = data.courses || data.cache?.schedule?.courses || [];
     state.exams = data.exams || data.cache?.exams?.exams || [];

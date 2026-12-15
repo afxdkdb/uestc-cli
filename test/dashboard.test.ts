@@ -194,6 +194,72 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'shuttle passed');
 });
 
+it('marks all loaded notices read in both panels without changing inbox messages', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const brief = ${JSON.stringify(snapshot.brief)};
+    brief.principal = 'demo-account';
+    brief.notices = Array.from({length: 6}, (_, i) => ({
+      id: i ? String(i) : '', title: '示例通知' + i, publishTime: '2026-09-07', isTop: !i
+    }));
+    brief.inbox = {messages: [{title: '群发消息', hasRead: false}], unreadMessages: 1};
+    let requests = 0;
+    window.fetch = async url => {
+      if (url !== '/api/dashboard') throw Error('unexpected request');
+      requests++;
+      return {ok: true, json: async () => ({ok: true, data: {brief}})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    const find = selector => document.querySelector(selector);
+    const today = find('#view-today [data-read-notices]');
+    const all = find('#allNotices [data-read-notices]');
+    function check(count, total) {
+      if (document.querySelectorAll('#todayNoticesList .notice-dot').length !== count ||
+          document.querySelectorAll('#inboxNoticesList .notice-dot').length !== total ||
+          today.disabled !== !total || all.disabled !== !total) throw Error('incorrect read state ' + total);
+    }
+    async function loaded() {
+      while (find('#btnRefresh').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    window.addEventListener('load', async () => {
+      try {
+        await loaded();
+        check(5, 6);
+        today.click();
+        check(0, 0);
+        if (requests !== 1 || !find('#inboxMessagesList').textContent.includes('未读'))
+          throw Error('unexpected side effect');
+        const saved = localStorage.getItem('uestc-ui-read-notices-v1');
+        if (JSON.parse(saved).length !== 6 || /demo-account|示例通知/.test(saved)) throw Error('stored notice data');
+        brief.notices.unshift({id:'new', title:'新增通知'});
+        find('#btnRefresh').click();
+        await loaded();
+        check(1, 1);
+        find('#nav-inbox').click();
+        all.click();
+        check(0, 0);
+        brief.principal = 'second-account';
+        find('#btnRefresh').click();
+        await loaded();
+        check(5, 7);
+        Storage.prototype.setItem = () => { throw Error('blocked'); };
+        all.click();
+        check(0, 0);
+        if (!find('#toast').textContent.includes('仅本页')) throw Error('storage fallback');
+        brief.notices = [];
+        find('#btnRefresh').click();
+        await loaded();
+        check(0, 0);
+        document.body.textContent = 'notices passed';
+      } catch (err) { document.body.textContent = err.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'notices passed', [
+    '--virtual-time-budget=2000',
+  ]);
+});
+
 it('switches the header emblem and tab icon together in an offline snapshot', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce, staticSnapshot: snapshot });
   const probe = `<script nonce="${nonce}">
@@ -264,7 +330,7 @@ it('exports schedules and exams only after confirming the selected format', { sk
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'exports passed');
 });
 
-function checkInBrowser(html: string, expected: string) {
+function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
   try {
     const file = path.join(dir, 'dashboard.html');
@@ -279,6 +345,7 @@ function checkInBrowser(html: string, expected: string) {
         '--no-default-browser-check',
         '--user-data-dir=' + path.join(dir, 'profile'),
         '--window-size=1440,900',
+        ...extraArgs,
         '--dump-dom',
         pathToFileURL(file).href,
       ],

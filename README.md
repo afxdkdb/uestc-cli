@@ -90,6 +90,10 @@ uestc ui --export-html ./campus-today.html --offline
 | 校园网认证 | `uestc net types` / `uestc net status --type qsh-edu` | 校内深澜 SRUN 登录、查状态与注销 |
 | WebVPN 链接转换 | `uestc webvpn url https://eams.uestc.edu.cn/eams/login.action` | 本地离线计算校外 WebVPN 访问链接 |
 
+### 校园通知
+
+在「今日总览 → 校园通知」或「消息与校车 → 校内通知」点击「全部已读」，可将当前列表中的通知一次标为已读。新通知会显示绿色圆点。已读状态按账号保存在当前浏览器中，不会改动融合门户、校园收件箱、邮件或待办。
+
 ### 导出课表、考表和校历
 
 在控制台点击「导出课表」或「导出考表」，从[导出弹窗](docs/images/dashboard-exports.png)选择 **Excel（.xlsx，默认）**、**CSV（.csv）** 或 **日历（.ics）**，再点击下载。Excel 和 CSV 按日期和开始时间排序。CSV 使用带 BOM 的 UTF-8 编码，方便在 Excel 中直接打开中文表格。

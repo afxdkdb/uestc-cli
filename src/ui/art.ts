@@ -27,6 +27,7 @@ const strokes = {
   exam: 'M6 3h8l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 2-2zM14 3v6h5M8 12h5m-5 4h3',
   sheet: 'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2zM3 9h18M3 15h18M10 9v12',
   csv: 'M5 3h10l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 1-2zM14 3v6h6M8 12h8M8 16h4m3 0v1l-1 1',
+  readAll: 'M2 12l5 5L17 7M12 15l2 2 8-9',
   close: 'M6 6l12 12M18 6L6 18',
   download: 'M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
   right: 'm9 6 6 6-6 6',
