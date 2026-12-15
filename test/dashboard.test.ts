@@ -112,6 +112,7 @@ it('fills each course interval including partial and complete overlaps', { skip:
     try {
       byId('nav-schedule').click();
       check();
+      window.__UESTC_STATIC__.cache.schedule.courses[0].slots.push({dayOfWeek: 1.5, startSection: 2, endSection: 3});
       byId('btnNextWeek').click();
       check();
       byId('btnThisWeek').click();
@@ -137,6 +138,7 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
     window.setTimeout = (fn, ms) => { timers.set(fn, ms); return fn; };
     window.clearTimeout = id => timers.delete(id);
     const brief = ${JSON.stringify(snapshot.brief)};
+    brief.beijingDate = '2026-09-11';
     brief.nextBus.departures = [{ direction: 'qsh-sh' }, { direction: 'sh-qsh' }];
     window.fetch = async () => {
       requests++;
@@ -179,7 +181,10 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
         hidden = false;
         document.dispatchEvent(new Event('visibilitychange'));
         check('23:59', '明日首班 08:00', '明日首班 08:00');
+        if (!byId('dayChanged').hidden) throw Error('premature day warning');
+        if (!byId('view-schedule').querySelector('[data-export]').disabled) throw Error('empty export');
         tick(30000);
+        if (byId('dayChanged').hidden) throw Error('missing day warning');
         check('00:00', '08:00', '08:00');
         if (!byId('busDay').textContent.includes('周末')) throw Error('wrong day type');
         document.body.textContent = 'shuttle passed';

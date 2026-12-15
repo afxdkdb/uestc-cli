@@ -219,6 +219,7 @@ h2,
 .alert + .alert { border-top: 1px solid var(--border); }
 .alert-warn { color: var(--warn); }
 .alert-danger { color: var(--danger); }
+#dayChanged,
 #problem,
 #hot:not(:empty) {
   margin-bottom: var(--gap);
@@ -227,6 +228,7 @@ h2,
   padding: 10px 20px;
   overflow-wrap: anywhere;
 }
+#dayChanged { color: var(--warn); padding: 14px; }
 #problem { background: var(--danger-soft); color: var(--danger); padding: 17px; }
 #hot .alert strong { display: inline; margin-right: 14px; }
 #hot .alert { padding: 4px 0; }

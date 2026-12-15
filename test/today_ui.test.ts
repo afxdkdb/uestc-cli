@@ -241,6 +241,9 @@ describe('modules/today + new life APIs + local UI server security', () => {
       assert.equal(busNext.departures[0]?.nextTime, '07:20');
       assert.equal(busNext.departures[0]?.minutesUntil, 5);
 
+      const atDeparture = life.getNextBusSchedule('qsh-sh', new Date('2026-12-13T23:20:00Z'));
+      assert.equal(atDeparture.departures[0]?.nextTime, '07:30');
+
       // Start local UI server on ephemeral port 0 and test all security gates
       const ui = await startUiServer({ auth, eams, power, life, today }, { port: 0 });
       try {

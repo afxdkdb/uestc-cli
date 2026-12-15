@@ -963,7 +963,7 @@ export class CampusLifeService {
       for (const t of times) {
         const [th, tm] = t.split(':').map((n) => Number.parseInt(n, 10));
         const depSecs = ((th ?? 0) * 60 + (tm ?? 0)) * 60;
-        if (depSecs >= nowSecs) {
+        if (depSecs > nowSecs) {
           if (minutesUntil === null) minutesUntil = Math.ceil((depSecs - nowSecs) / 60);
           upcoming.push(t);
           if (upcoming.length >= 3) break;

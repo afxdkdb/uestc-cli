@@ -151,6 +151,7 @@ ${staticCspMeta}
     </div>
   </div>
   <div id="problem" role="alert" hidden></div>
+  <div id="dayChanged" role="status" hidden>北京时间已跨日。校车班次已更新，请点击「刷新数据」更新课程和考试安排。</div>
   <div id="hot"></div>
   <div id="loading" role="status">
     <div class="loader"></div>
@@ -771,13 +772,14 @@ ${bootstrapCode}
     if (!state.isStatic) {
       const now = Date.now();
       const bj = new Date(now + 8 * 3600000);
+      $('dayChanged').hidden = bj.toISOString().slice(0, 10) === state.brief.beijingDate;
       const minute = bj.getUTCHours() * 60 + bj.getUTCMinutes();
       nowBeijing = bj.toISOString().slice(11, 16);
       dayType = busDayType(bj.getUTCDay());
       const nextDayType = busDayType(bj.getUTCDay() + 1);
       departures = departures.map((route) => {
         const times = shuttleTimes[route.direction];
-        if (!times) return route;
+        if (!Array.isArray(times?.[dayType])) return route;
         const upcoming = times[dayType].filter((time) => time > nowBeijing).slice(0, 3);
         const nextTime = upcoming[0] || null;
         const [hour, min] = nextTime ? nextTime.split(':').map(Number) : [];
@@ -888,8 +890,9 @@ ${bootstrapCode}
     // 按天收集本周课程并合并重叠区间，杜绝同节冲突丢课或 rowspan 错列
     const dayRaw = Array.from({ length: 8 }, () => []);
     for (const c of state.courses) {
-      if (!Array.isArray(c.weeks) || !c.weeks.includes(week)) continue;
-      for (const slot of (c.slots || [])) {
+      if (!Array.isArray(c?.weeks) || !c.weeks.includes(week) || !Array.isArray(c.slots)) continue;
+      for (const slot of c.slots) {
+        if (!slot || ![slot.dayOfWeek, slot.startSection, slot.endSection].every(Number.isInteger)) continue;
         const d = slot.dayOfWeek;
         const s = slot.startSection;
         const e = Math.min(12, Math.max(s, slot.endSection));
@@ -1182,7 +1185,8 @@ ${bootstrapCode}
     let m = 20;
     if (typeof state.currentWeek === 'number' && state.currentWeek > m) m = state.currentWeek;
     for (const c of (state.courses || [])) {
-      for (const w of (c.weeks || [])) {
+      if (!Array.isArray(c?.weeks)) continue;
+      for (const w of c.weeks) {
         if (typeof w === 'number' && w > m) m = w;
       }
     }
@@ -1545,9 +1549,11 @@ ${bootstrapCode}
     renderInboxView();
     if (!state.isStatic) {
       for (const button of document.querySelectorAll('[data-export]')) {
-        const ready = button.dataset.export === 'schedule' ? hasSched() : hasExams();
+        const schedule = button.dataset.export === 'schedule';
+        const ready = (schedule ? state.courses : state.exams).length > 0;
+        const loaded = schedule ? hasSched() : hasExams();
         button.disabled = !ready;
-        button.title = ready ? '导出日历或 Excel 文件' : '请先同步课表与考表';
+        button.title = ready ? '导出日历或 Excel 文件' : loaded ? '暂无可导出的日程' : '请先同步课表与考表';
       }
     }
   }
