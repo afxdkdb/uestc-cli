@@ -333,11 +333,14 @@ export const inboxTools = String.raw`
   }
   panels.find = () => {
     const q = inp('search', '', {
-      placeholder: '搜索课程、教师、考试、通知、个人日程或功能',
+      placeholder: '搜索课程、成绩、教师、考试、通知、日程或功能',
       'aria-label': '全局搜索',
     });
     const out = box('');
-    main.append(flex(q), out);
+    const course = () => q.value.trim().replace(/^成绩[：:\s]+|的?成绩$/g, '').trim();
+    const lookup = btn('查成绩', () => open('grade', course()), 'selected');
+    lookup.title = '按课程名称、代码或课程序号查询全部学期';
+    main.append(flex(q, lookup), out);
     q.focus();
     function paint() {
       out.replaceChildren();
@@ -382,11 +385,14 @@ export const inboxTools = String.raw`
           });
         }
       }
-      if (!out.childElementCount) out.append(help('没有匹配结果。可在消息页检索公告正文。'));
+      if (!out.childElementCount) out.append(help('没有本地匹配结果。可点「查成绩」跨学期查询，或在消息页检索公告正文。'));
     }
     q.oninput = paint;
     q.onkeydown = (e) => {
-      if (e.key === 'Enter') out.querySelector('button')?.click();
+      if (e.key !== 'Enter' || e.isComposing) return;
+      const first = out.querySelector('button');
+      if (course() !== q.value.trim()) lookup.click();
+      else first?.click();
     };
     paint();
   };

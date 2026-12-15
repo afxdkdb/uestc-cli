@@ -391,6 +391,217 @@ body:has(#campusDesk[open]) {
 .desk-error {
   color: var(--danger);
 }
+.grade-controls,
+.grade-heading,
+.grade-controls button,
+.grade-heading button,
+.grade-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.grade-controls {
+  position: sticky;
+  top: -22px;
+  z-index: 1;
+  padding: 10px 0;
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+.grade-controls button,
+.grade-heading button {
+  justify-content: center;
+  white-space: nowrap;
+}
+.grade-controls button .ic,
+.grade-heading button .ic {
+  width: 16px;
+  height: 16px;
+}
+.grade-search {
+  flex: 1 0 230px;
+  position: relative;
+}
+.grade-search .ic {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+#deskContent .grade-search input[type='search'] {
+  padding-left: 38px;
+  min-width: 0;
+}
+.grade-term {
+  margin: 0 0 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.grade-heading {
+  min-height: 56px;
+  padding: 10px 16px;
+  flex-wrap: wrap;
+}
+.grade-heading strong {
+  font-size: 16px;
+}
+.grade-heading span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.grade-heading button {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 13px;
+  gap: 3px;
+}
+.grade-table th,
+.grade-table td {
+  padding: 10px 12px;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--sub);
+  border-top: 1px solid var(--border);
+}
+.grade-table thead th {
+  background: var(--surface-alt);
+  font-size: 13px;
+  font-weight: 600;
+}
+.grade-table tr > :is(:first-child, :nth-child(2)) {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.grade-table tr > :first-child {
+  width: 32%;
+  padding-left: 16px;
+}
+.grade-table tr > :nth-child(2) {
+  width: 24%;
+  font-size: 13px;
+}
+.grade-table tbody th {
+  color: var(--text);
+  font-weight: 600;
+}
+.grade-table tbody tr:hover {
+  background: var(--surface-alt);
+}
+.grade-table small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.grade-score {
+  color: var(--accent-text);
+  font-size: 16px;
+  font-weight: 700;
+}
+.grade-analysis summary {
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 10px 0;
+}
+.grade-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+@media (max-width: 950px) {
+  .grade-search {
+    flex-basis: 100%;
+  }
+  .grade-controls select:first-of-type {
+    flex: 1;
+  }
+  .grade-table th,
+  .grade-table td {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 760px) {
+  .grade-controls {
+    top: -16px;
+  }
+  .grade-controls button {
+    flex: 1;
+  }
+  .grade-controls select:first-of-type {
+    flex-basis: 50%;
+  }
+  .grade-heading {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px;
+    padding: 12px;
+    background: var(--surface-alt);
+  }
+  .grade-heading strong {
+    font-size: 14px;
+  }
+  .grade-heading span {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .grade-heading button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .grade-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .grade-table,
+  .grade-table tbody {
+    display: block;
+  }
+  .grade-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--border);
+    gap: 9px;
+    padding: 12px;
+  }
+  .grade-table tbody tr > :is(:first-child, :nth-child(2)) {
+    width: 100%;
+    grid-column: 1 / -1;
+    padding: 0;
+  }
+  .grade-table tbody tr > :nth-child(2) {
+    margin-top: -5px;
+    color: var(--muted);
+  }
+  .grade-table tbody tr > * {
+    border: none;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .grade-table td:not(:nth-child(2))::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 12px;
+    color: var(--muted);
+  }
+}
+@media (max-width: 354px) {
+  .grade-heading button {
+    padding: 5px 7px;
+  }
+  .grade-heading button .ic {
+    display: none;
+  }
+}
 .desk-scroll {
   overflow: auto;
   max-height: 430px;

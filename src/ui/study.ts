@@ -22,11 +22,13 @@ export const study = String.raw`
   };
   async function checkGrades(rows) {
     if (!owner || !prefs.reminders || !prefs.newGrades) return;
+    const account = owner;
     const ids = await Promise.all(
       rows
         .filter((r) => numeric(mark(r)) !== null || /优秀|良好|合格|及格|中等/.test(mark(r)))
         .map((r) => digest(gradeKey(r) + mark(r)))
     );
+    if (account !== owner || !prefs.newGrades || !prefs.reminders) return;
     if (prefs.gradeIds && ids.some((id) => !prefs.gradeIds.includes(id)))
       alertOnce(
         'grades' + ids.find((id) => !prefs.gradeIds.includes(id)),
@@ -38,21 +40,135 @@ export const study = String.raw`
       save();
     }
   }
-  panels.grade = () => {
-    const terms = select([['', '当前学期'], ...termList.map((s) => [s.id, s.label])], '', '选择学期');
-    const mode = select(
+  // EAMS uses "2025-2026 1" in grade rows and "2025-2026-1" in its term list.
+  const termKey = (s) =>
+    String(s || '')
+      .trim()
+      .replace(/^(\d{4}-\d{4})\s+/, '$1-');
+  const termTitle = (s) => termKey(s).replace(/^(\d{4}-\d{4})-(\d+)$/, '$1 学年 · 第 $2 学期');
+  const gradeText = (s) =>
+    String(s || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/\s+/g, '');
+  function gradeTable(title, rows, mode) {
+    const cols = [
+      ['courseName', '课程名称'],
+      ['courseType', '课程类别'],
+      ['credit', '学分'],
+    ];
+    if (mode === 'usual') cols.push(['usualScore', '平时成绩']);
+    else {
+      if (mode === 'term') cols.push(['examScore', '期末成绩']);
+      cols.push(['overall', '总评成绩']);
+      if (mode === 'term' || rows.some((r) => r.resit && r.resit !== '--')) cols.push(['resit', '补考总评']);
+      cols.push(['finalScore', '最终成绩']);
+      if (mode === 'term' || rows.some((r) => r.gpa)) cols.push(['gpa', '绩点']);
+    }
+    const body = el('tbody');
+    for (const r of rows) {
+      const name = node('th', r.courseName);
+      name.scope = 'row';
+      const codes = [r.courseCode, r.courseSerial].filter(Boolean);
+      if (codes.length) name.append(node('small', codes.join(' · ')));
+      const tr = el('tr', {}, [name]);
+      for (const [key, label] of cols.slice(1)) {
+        const value = r[key] && r[key] !== '--' ? r[key] : '—';
+        const cell = el('td', { 'data-label': label });
+        const final = key === 'finalScore' || key === 'usualScore';
+        cell.append(node('span', value, final && value !== '—' ? 'grade-score' : ''));
+        tr.append(cell);
+      }
+      body.append(tr);
+    }
+    return el('table', { className: 'grade-table', 'aria-label': title }, [
+      el('thead', {}, [
+        el(
+          'tr',
+          {},
+          cols.map(([, text]) => el('th', { scope: 'col', text }))
+        ),
+      ]),
+      body,
+    ]);
+  }
+  function gradeAnalysis(rows, summary) {
+    const byCredit = (r) => r.credit;
+    const all = summary
+      .filter((r) => !r.isTotal && numeric(r.gpa) !== null)
+      .sort((a, b) => (a.schoolYear + a.semester).localeCompare(b.schoolYear + b.semester));
+    const bins = [0, 0, 0, 0, 0];
+    for (const r of rows) {
+      const n = numeric(mark(r));
+      if (n !== null) bins[Math.max(0, Math.min(4, Math.floor((n - 50) / 10)))]++;
+    }
+    return el('details', { className: 'grade-analysis' }, [
+      node('summary', '成绩分析与绩点走势'),
+      stats([
+        ['总 GPA', summary.find((s) => s.isTotal)?.gpa || '—'],
+        ['所选绩点估算', avg(rows, (r) => r.gpa, byCredit)],
+        ['平均分', avg(rows, mark)],
+        ['加权平均分', avg(rows, mark, byCredit)],
+      ]),
+      box(
+        'desk-pair',
+        box(
+          'desk-box',
+          node('strong', '历年学期 GPA'),
+          plot(all.map((r) => [r.schoolYear.slice(0, 4) + '-' + r.semester.slice(-1), Number(r.gpa)]))
+        ),
+        box(
+          'desk-box',
+          node('strong', '分数段 · 课程数'),
+          plot(bins.map((n, i) => [['<60', '60–69', '70–79', '80–89', '≥90'][i], n]))
+        )
+      ),
+      help('均分和分布只统计明细中的数字成绩。绩点估算只计入教务系统提供单科绩点的课程，按学分加权。'),
+    ]);
+  }
+  panels.grade = (initial = '') => {
+    const terms = select(
       [
-        ['all', '历年成绩'],
-        ['term', '学期成绩'],
-        ['usual', '平时成绩'],
+        ['all', '全部学期'],
+        ['', '当前学期'],
       ],
       'all',
+      '选择学期'
+    );
+    const mode = select(
+      [
+        ['grades', '课程成绩'],
+        ['usual', '平时成绩'],
+      ],
+      'grades',
       '成绩类型'
     );
-    terms.disabled = true;
+    const query = inp('search', initial, {
+      placeholder: '搜索课程名称、代码或课程序号',
+      'aria-label': '搜索课程成绩',
+      autocomplete: 'off',
+    });
     const results = box('desk-sensitive'),
-      tip = help(''),
-      action = btn('查询成绩', load, 'primary');
+      tip = el('div', { className: 'desk-help', role: 'status' }),
+      action = btn(
+        '刷新成绩',
+        () => {
+          fetchTerms();
+          load();
+        },
+        'primary'
+      ),
+      excel = btn('导出 Excel', download);
+    const search = box('grade-search', icon('search'), query);
+    action.prepend(icon('refresh'));
+    excel.prepend(icon('download'));
+    const controls = box('grade-controls', search, terms, mode, action, excel);
+    let rows = [],
+      summary = [],
+      args,
+      stamp,
+      ready = false,
+      fetchingTerms = false;
     const calculator = box('desk-box desk-sensitive');
     const g = inp('number', '', { min: 0, max: 10, step: 0.01 }),
       done = inp('number', '', { min: 0, step: 0.5 }),
@@ -71,106 +187,180 @@ export const study = String.raw`
       output.textContent =
         '剩余课程需要的加权平均绩点约为 ' + Math.max(0, need).toFixed(2) + '，请同时核对本专业最高绩点。';
     };
-    main.append(flex(mode, terms, action), tip, results, calculator);
-    mode.onchange = async () => {
-      terms.disabled = mode.value === 'all';
-      if (!terms.disabled && !termList.length) {
-        try {
-          termList = await get('terms');
-          termList.forEach((s) => terms.append(el('option', { text: s.label, value: s.id })));
-        } catch {
-          tip.textContent = '学期列表暂不可用，可先查当前学期。';
-        }
+    main.append(controls, tip, results, calculator);
+    function setTerms(list) {
+      for (const s of list) terms.append(el('option', { value: s.id, text: termTitle(s.label) }));
+    }
+    setTerms(termList);
+    async function fetchTerms() {
+      if (fetchingTerms || termList.length) return;
+      fetchingTerms = true;
+      const account = owner;
+      const list = await get('terms').catch(() => null);
+      fetchingTerms = false;
+      if (account !== owner || !controls.isConnected || view !== 'grade') return;
+      if (Array.isArray(list)) {
+        termList = list;
+        setTerms(list);
       }
+      if (ready) render();
+    }
+    function change() {
+      if (mode.value === 'usual' && terms.value === 'all') {
+        if (this === terms) mode.value = 'grades';
+        else terms.value = '';
+      }
+      load();
+    }
+    terms.onchange = mode.onchange = change;
+    query.oninput = () => {
+      main.scrollTop = 0;
+      if (ready) render();
     };
+    async function download() {
+      const seq = fetchId;
+      excel.disabled = true;
+      try {
+        const resp = await fetch('/api/campus/grades.xlsx?' + new URLSearchParams(args));
+        if (!resp.ok) throw Error('导出失败，请检查登录或网络');
+        const blob = await resp.blob();
+        if (seq !== fetchId) return;
+        const href = URL.createObjectURL(blob);
+        el('a', { href, download: 'uestc-grades.xlsx' }).click();
+        setTimeout(() => URL.revokeObjectURL(href), 20000);
+      } catch (e) {
+        if (seq === fetchId) notifyUI(e.message);
+      } finally {
+        if (seq === fetchId) excel.disabled = false;
+      }
+    }
+    function render() {
+      const keyword = gradeText(query.value);
+      const filtered = keyword
+        ? rows.filter((r) =>
+            [r.courseName, r.courseCode, r.courseSerial].some((v) => gradeText(v).includes(keyword))
+          )
+        : rows;
+      const groups = new Map();
+      for (const r of filtered) {
+        const key = termKey(r.semester || (args.mode === 'all' ? '学期未标注' : terms.selectedOptions[0].text));
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(r);
+      }
+      results.replaceChildren();
+      const info = [
+        keyword ? '匹配 ' + filtered.length + ' / ' + rows.length + ' 门' : '共 ' + rows.length + ' 门',
+        fmt(stamp) + ' 更新',
+      ];
+      if (fetchingTerms) info.push('正在加载学期列表…');
+      else if (!termList.length) info.push('学期列表暂不可用，可刷新重试');
+      if (keyword) info.push('导出包含所选范围的全部课程');
+      tip.textContent = info.join(' · ');
+      if (!filtered.length) {
+        const empty = box(
+          'desk-box grade-empty',
+          node('strong', rows.length ? '没有匹配的课程' : '教务系统未返回成绩')
+        );
+        if (rows.length)
+          empty.append(
+            btn('清空搜索', () => {
+              query.value = '';
+              render();
+              query.focus();
+            })
+          );
+        else empty.append(help('请核对学期和成绩类型，或稍后刷新。'));
+        if (args.mode !== 'all' && keyword)
+          empty.append(
+            btn(
+              '搜索全部学期',
+              () => {
+                terms.value = 'all';
+                mode.value = 'grades';
+                load();
+              },
+              'selected'
+            )
+          );
+        results.append(empty);
+        return;
+      }
+      const total = summary.find((s) => s.isTotal);
+      if (args.mode === 'all' && !keyword && total) {
+        results.append(
+          stats([
+            ['在校平均绩点', total.gpa || '—'],
+            ['总学分', total.totalCredits || '—'],
+            ['课程门数', total.courseCount || rows.length],
+            ['学期数', groups.size],
+          ])
+        );
+      }
+      const sorted = [...groups.keys()].sort((a, b) => b.localeCompare(a, 'zh-CN', { numeric: true }));
+      for (const key of sorted) {
+        const list = groups.get(key),
+          title = termTitle(key);
+        const term = termList.find((s) => termKey(s.label) === key);
+        const totals = summary.find((s) => !s.isTotal && termKey(s.schoolYear + ' ' + s.semester) === key);
+        const meta = [list.length + ' 门'];
+        if (totals && !keyword && args.mode !== 'usual') {
+          if (totals.totalCredits) meta.push(totals.totalCredits + ' 学分');
+          if (totals.gpa) meta.push('平均绩点 ' + totals.gpa);
+        }
+        const head = box('grade-heading', node('strong', title), node('span', meta.join(' · ')));
+        if (args.mode === 'all' && term) {
+          const details = btn(
+            '学期明细',
+            () => {
+              terms.value = term.id;
+              load();
+              terms.focus();
+            },
+            'selected'
+          );
+          details.setAttribute('aria-label', title + ' 学期明细');
+          details.append(icon('right'));
+          head.append(details);
+        }
+        results.append(el('section', { className: 'grade-term' }, [head, gradeTable(title, list, args.mode)]));
+      }
+      results.append(gradeAnalysis(filtered, summary));
+    }
     async function load() {
       const seq = ++fetchId,
-        args = { mode: mode.value, term: mode.value === 'all' ? '' : terms.value };
-      action.disabled = true;
-      terms.disabled = true;
-      mode.disabled = true;
+        account = owner;
+      const all = terms.value === 'all';
+      args = { mode: all ? 'all' : mode.value === 'usual' ? 'usual' : 'term', term: all ? '' : terms.value };
+      ready = false;
+      main.scrollTop = 0;
+      action.disabled = excel.disabled = true;
+      results.replaceChildren();
       tip.textContent = '正在查询教务系统…';
       try {
         const result = await get('grades', args);
-        if (seq !== fetchId) return;
-        const rows = result.items;
-        if (args.mode === 'all') await checkGrades(rows);
-        const gpa = await get('gpa').catch(() => ({ items: [] }));
-        if (seq !== fetchId) return;
-        const summary = gpa.items;
-        const total = summary.find((s) => s.isTotal);
-        const numericRows = rows.filter((r) => numeric(mark(r)) !== null);
-        const byCredit = (r) => r.credit;
-        const calc = avg(rows, (r) => r.gpa, byCredit);
-        const all = summary
-          .filter((r) => !r.isTotal && numeric(r.gpa) !== null)
-          .sort((a, b) => (a.schoolYear + a.semester).localeCompare(b.schoolYear + b.semester));
-        const excel = btn('导出 Excel', async () => {
-          try {
-            const resp = await fetch('/api/campus/grades.xlsx?' + new URLSearchParams(args));
-            if (!resp.ok) throw Error('导出失败，请检查登录或网络');
-            const href = URL.createObjectURL(await resp.blob());
-            el('a', { href, download: 'uestc-grades.xlsx' }).click();
-            setTimeout(() => URL.revokeObjectURL(href), 20000);
-          } catch (e) {
-            notifyUI(e.message);
+        if (seq !== fetchId || account !== owner) return;
+        rows = result.items;
+        if (all) {
+          summary = result.summary || [];
+          const total = summary.find((s) => s.isTotal);
+          if (total) {
+            g.value = total.gpa;
+            done.value = total.totalCredits;
           }
-        });
-        excel.disabled = !rows.length;
-        const bins = [0, 0, 0, 0, 0];
-        for (const r of numericRows) bins[Math.max(0, Math.min(4, Math.floor((Number(mark(r)) - 50) / 10)))]++;
-        const chart = box(
-          'desk-pair',
-          box(
-            'desk-box',
-            node('strong', '历年学期 GPA'),
-            plot(all.map((r) => [r.schoolYear.slice(0, 4) + '-' + r.semester.slice(-1), Number(r.gpa)]))
-          ),
-          box(
-            'desk-box',
-            node('strong', '分数段 · 课程数'),
-            plot(bins.map((n, i) => [['<60', '60–69', '70–79', '80–89', '≥90'][i], n]))
-          )
-        );
-        results.replaceChildren(
-          stats([
-            ['总 GPA', total?.gpa || '—'],
-            ['所选绩点估算', calc],
-            ['平均分', avg(rows, mark)],
-            ['加权平均分', avg(rows, mark, byCredit)],
-          ]),
-          chart,
-          flex(node('strong', '成绩明细 · ' + rows.length + ' 门'), excel),
-          table(
-            ['学期', '课程', '学分', '平时', '总评', '补考', '最终成绩', '绩点'],
-            rows.map((r) => [
-              r.semester || terms.selectedOptions[0]?.text,
-              r.courseName,
-              r.credit,
-              r.usualScore,
-              r.overall,
-              r.resit,
-              r.finalScore,
-              r.gpa,
-            ])
-          )
-        );
-        tip.textContent = rows.length
-          ? '仅统计可识别数字成绩，所选绩点按课程学分加权。查询于 ' + fmt(Date.now())
-          : '暂无成绩记录或教务页面未能解析。';
-        if (total) {
-          g.value = total.gpa;
-          done.value = total.totalCredits;
         }
-        stamps.grade = Date.now();
+        stamp = stamps.grade = Date.now();
+        ready = true;
+        excel.disabled = !rows.length;
+        render();
+        if (all) await checkGrades(rows);
       } catch (e) {
-        tip.textContent = e.message;
+        if (seq === fetchId && account === owner) tip.textContent = e.message;
       } finally {
-        action.disabled = false;
-        mode.disabled = false;
-        terms.disabled = mode.value === 'all';
+        if (seq === fetchId) action.disabled = false;
       }
     }
+    fetchTerms();
+    load();
   };
   panels.room = () => {
     const campus = select(

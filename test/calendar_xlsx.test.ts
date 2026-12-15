@@ -25,6 +25,19 @@ it('uses literal spreadsheet text for grades', () => {
   assert.doesNotMatch(xml, /<f[ >]/);
 });
 
+it('exports term and usual grades with the course serial and separate exam column', () => {
+  const course = { semester: '2025-2026 2', courseName: '课程', courseCode: 'A', courseSerial: 'A.01', courseType: '必修', credit: '4' };
+  const xml = worksheet(renderGradesXlsx([
+    { ...course, examScore: '76', overall: '85', resit: '--', finalScore: '85', gpa: '3.7' },
+    { ...course, usualScore: '良好' },
+  ]));
+  assert.match(xml, /r="C2"[^>]*><is><t[^>]*>A\.01<\/t>/);
+  assert.match(xml, /r="H2"[^>]*><is><t[^>]*>76<\/t>/);
+  assert.match(xml, /r="A3"[^>]*><is><t[^>]*>2025-2026 2<\/t>/);
+  assert.match(xml, /r="G3"[^>]*><is><t[^>]*>良好<\/t>/);
+  assert.ok(xml.includes('<autoFilter ref="A1:L3"/>'));
+});
+
 it('Excel exports sort by local time and keep campus text separate from formulas', () => {
   const file = renderCalendarXlsx([
     { date: '20261216', summary: '全天活动', uidSeed: 'a' },

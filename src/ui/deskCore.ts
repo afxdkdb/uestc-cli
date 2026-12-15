@@ -136,7 +136,7 @@ const desk = (() => {
     });
   }
   const panels = {};
-  function open(key) {
+  function open(key, query) {
     if (!state.brief) return;
     view = key;
     fetchId++;
@@ -147,7 +147,7 @@ const desk = (() => {
       b.classList.toggle('desk-selected', b.dataset.desk === key);
     if (!modal.open) modal.showModal();
     main.scrollTop = 0;
-    panels[key]();
+    panels[key](query);
   }
   const titles = {
     plan: '我的日程',

@@ -98,13 +98,17 @@ export function renderCalendarXlsx(events: readonly IcsEvent[]): Buffer {
 export function renderGradesXlsx(items: readonly (import('../modules/eams.js').GradeItem | import('../modules/eams.js').UsualGradeItem)[]) {
   const cells = (values: (string | undefined)[], row: number) =>
     values.map((v, i) => textCell(String.fromCharCode(65+i) + row, v, row === 1 ? 1 : 0)).join('');
-  const heading = cells(['学期', '课程代码', '课程名称', '课程类别', '学分', '平时成绩', '总评', '补考', '最终成绩', '绩点'], 1);
+  const heading = cells([
+    '学期', '课程代码', '课程序号', '课程名称', '课程类别', '学分',
+    '平时成绩', '期末成绩', '总评', '补考', '最终成绩', '绩点',
+  ], 1);
   const rows = items.map((r, i) => {
-    const values = 'usualScore' in r ? ['', '', r.courseName, r.courseType, r.credit, r.usualScore] :
-      [r.semester, r.courseCode, r.courseName, r.courseType, r.credit, '', r.overall, r.resit, r.finalScore, r.gpa];
+    const values = [r.semester, r.courseCode, r.courseSerial, r.courseName, r.courseType, r.credit];
+    if ('usualScore' in r) values.push(r.usualScore);
+    else values.push('', r.examScore, r.overall, r.resit, r.finalScore, r.gpa);
     return '<row r="' + (i + 2) + '">' + cells(values, i + 2) + '</row>';
   });
-  return workbook('成绩单', heading, rows, [20, 16, 42, 22, 10, 14, 10, 12, 14, 10]);
+  return workbook('成绩单', heading, rows, [20, 16, 18, 42, 22, 10, 14, 14, 10, 12, 14, 10]);
 }
 
 function workbook(name: string, heading: string, rows: string[], widths: number[]) {
