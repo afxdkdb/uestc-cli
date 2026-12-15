@@ -906,7 +906,7 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
         tab('plan');click('＋ 添加日程');
         find('#taskForm input').value='模拟作业';click('保存日程');check('模拟作业');
         click('完成');check('已完成');click('月');check('模拟作业');
-        tab('grade');click('查询成绩');await wait();check('85.00');check('87.50');check('3.33');
+        tab('grade');await wait();check('85.00');check('87.50');check('3.33');
         tab('room');click('现在可用');await wait();check('A102');check('B103');
         const campus=root.querySelector('select');campus.value='沙河';campus.dispatchEvent(new Event('change'));
         if(root.textContent.includes('A102'))throw Error('campus mismatch');
@@ -919,6 +919,74 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
     });
   </script>`;
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
+});
+
+it('groups all semesters, searches locally and keeps the query across grade views', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const brief = ${JSON.stringify(snapshot.brief)};
+    const old = {semester:'2024-2025 2',courseCode:'M01',courseSerial:'M01.05',courseName:'高等数学 A',finalScore:'合格'};
+    const recent = {...old,semester:'2025-2026 1',courseSerial:'M01.06',finalScore:'85'};
+    const terms = [{id:'10',label:'2024-2025-2'},{id:'11',label:'2025-2026-1'}];
+    const summary = [{schoolYear:'2025-2026',semester:'1',totalCredits:'7',gpa:'3.60'}];
+    let loads = 0;
+    window.fetch = async url => {
+      const {pathname,searchParams:params} = new URL(url,'http://localhost');
+      let data = {};
+      if (pathname==='/api/dashboard') data = {brief,courses:[]};
+      if (pathname==='/api/campus/terms') data = terms;
+      if (pathname==='/api/campus/grades') {
+        loads++;
+        if (params.get('mode')==='all') {
+          data = {summary,items:[old,{...recent,courseName:'物理',courseCode:'P02',courseSerial:'P02.01'},recent]};
+        } else if (params.get('term')==='11') {
+          data = {items:[params.get('mode')==='usual' ? {...recent,usualScore:'良好'} :
+            {...recent,examScore:'79',resit:'--',overall:'84',gpa:'3.40'}]};
+        } else data = {items:[]};
+      }
+      return {ok:true,json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const root=document.getElementById('deskContent');
+      const get=s=>root.querySelector(s);
+      const wait=()=>new Promise(resolve=>setTimeout(resolve,40));
+      const input=value=>{const q=get('input[type=search]');q.value=value;q.dispatchEvent(new Event('input'))};
+      const count=n=>{if(root.querySelectorAll('tbody tr').length!==n)throw Error('expected '+n+' grade rows')};
+      const check=text=>{if(!root.textContent.includes(text))throw Error('missing '+text)};
+      try {
+        await wait();
+        document.querySelector('[data-desk=grade]').click();await wait();
+        count(3);check('平均绩点 3.60');check('合格');
+        if (!get('.grade-heading').textContent.includes('2025-2026')) throw Error('term order');
+        input(' 高 等数学Ａ ');count(2);
+        input('m01.06');count(1);
+        input('不存在');count(0);check('没有匹配的课程');
+        input('Ｍ０１');count(2);
+        if(loads!==1)throw Error('unnecessary network search');
+        get('.grade-heading button').click();await wait();
+        count(1);check('期末成绩');check('79');check('3.40');
+        const mode=get('[aria-label=成绩类型]');
+        mode.value='usual';mode.dispatchEvent(new Event('change'));await wait();
+        check('良好');
+        if(get('input[type=search]').value!=='Ｍ０１')throw Error('lost search');
+        const term=get('[aria-label=选择学期]');
+        term.value='10';term.dispatchEvent(new Event('change'));await wait();
+        check('教务系统未返回成绩');
+        get('.grade-empty button').click();await wait();count(2);
+        document.querySelector('[data-desk=find]').click();
+        input('高等数学成绩');get('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));await wait();
+        count(2);check('合格');check('85');
+        document.querySelector('[data-desk=find]').click();
+        input('P02');get('.desk-flex button').click();await wait();
+        count(1);check('物理');
+        document.body.textContent='grades passed';
+      } catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock+'</head>').replace('</body>', probe+'</body>'),
+    'grades passed', ['--virtual-time-budget=4000']);
 });
 
 it('pages notices and broadcasts and marks mail only after visible preview and server confirmation', { skip: !browser }, () => {

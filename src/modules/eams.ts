@@ -85,22 +85,24 @@ export interface CourseItem {
   slots: CourseSlot[];
 }
 
-export interface GradeItem {
+interface GradeCourse {
   semester?: string;
   courseCode?: string;
+  courseSerial?: string;
   courseName: string;
   courseType: string;
   credit: string;
+}
+
+export interface GradeItem extends GradeCourse {
+  examScore?: string;
   overall: string;
   resit: string;
   finalScore: string;
   gpa: string;
 }
 
-export interface UsualGradeItem {
-  courseName: string;
-  courseType: string;
-  credit: string;
+export interface UsualGradeItem extends GradeCourse {
   usualScore: string;
 }
 
@@ -520,10 +522,12 @@ export function parseEamsGrades(html: string): GradeItem[] {
 
   const iSemester = idxOf(['学年学期', '学期'], 0);
   const iCode = idxOf(['课程代码'], 1);
+  const iSerial = idxOf(['课程序号'], target.headers.length ? -1 : 2);
   const iName = idxOf(['课程名称'], 3);
   const iType = idxOf(['课程类别'], 4);
   const iCredit = idxOf(['学分'], 5);
-  const iOverall = idxOf(['总评成绩', '总评'], 6);
+  const iExam = idxOf(['期末成绩', '期末考试'], -1);
+  const iOverall = target.headers.findIndex((h) => h.includes('总评') && !/补考|缓考/.test(h));
   const iResit = idxOf(['补考'], -1);
   const iFinal = idxOf(['最终'], -1);
   const iGpa = idxOf(['绩点'], -1);
@@ -540,10 +544,12 @@ export function parseEamsGrades(html: string): GradeItem[] {
     out.push({
       ...(row[iSemester] ? { semester: row[iSemester] } : {}),
       ...(row[iCode] ? { courseCode: row[iCode] } : {}),
+      ...(row[iSerial] ? { courseSerial: row[iSerial] } : {}),
+      ...(iExam >= 0 ? { examScore: row[iExam] ?? '' } : {}),
       courseName,
       courseType: row[iType] ?? '',
       credit: row[iCredit] ?? '',
-      overall: row[iOverall] ?? '',
+      overall: row[legacy ? 6 : iOverall] ?? '',
       resit: resitVal || '--',
       finalScore: finalVal,
       gpa: gpaVal,
@@ -562,6 +568,9 @@ export function parseEamsUsualGrades(html: string): UsualGradeItem[] {
     const courseName = row[3] ?? '';
     if (!courseName || courseName === '课程名称') continue;
     out.push({
+      ...(row[0] ? { semester: row[0] } : {}),
+      ...(row[1] ? { courseCode: row[1] } : {}),
+      ...(row[2] ? { courseSerial: row[2] } : {}),
       courseName,
       courseType: row[4] ?? '',
       credit: row[5] ?? '',
@@ -984,18 +993,13 @@ export class EamsService {
     semesterId?: string;
     count: number;
     items: GradeItem[] | UsualGradeItem[];
+    summary?: GpaSummaryItem[];
   }> {
     if (options.all) {
-      const items = await this.subsystems.withReadRetry('eams', async () => {
-        const resp = await this.http.get(
-          `${this.eamsBase}/teach/grade/course/person!historyCourseGrade.action?projectType=MAJOR`,
-          { channel: 'campus' }
-        );
-        if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
-        assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
-        return parseEamsGrades(resp.body);
-      });
-      return { mode: 'all', count: items.length, items };
+      // Both tables belong to the same EAMS response. Keep the official term totals with the rows.
+      const html = await this.gradeHistoryPage();
+      const items = parseEamsGrades(html);
+      return { mode: 'all', count: items.length, items, summary: parseEamsGpa(html) };
     }
 
     const semesterId = await this.resolveSemesterId(options.semesterId);
@@ -1025,17 +1029,20 @@ export class EamsService {
     return { mode: 'semester', semesterId, count: items.length, items };
   }
 
-  async getGpa(): Promise<{ items: GpaSummaryItem[] }> {
-    const items = await this.subsystems.withReadRetry('eams', async () => {
+  private async gradeHistoryPage(): Promise<string> {
+    return this.subsystems.withReadRetry('eams', async () => {
       const resp = await this.http.get(
         `${this.eamsBase}/teach/grade/course/person!historyCourseGrade.action?projectType=MAJOR`,
         { channel: 'campus' }
       );
       if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
       assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
-      return parseEamsGpa(resp.body);
+      return resp.body;
     });
-    return { items };
+  }
+
+  async getGpa(): Promise<{ items: GpaSummaryItem[] }> {
+    return { items: parseEamsGpa(await this.gradeHistoryPage()) };
   }
 
   async getExams(options: {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { parseEamsGrades, selectAcademic, updateAcademic, type ExamItem } from '../src/modules/eams.js';
+import { parseEamsGrades, parseEamsUsualGrades, selectAcademic, updateAcademic, type ExamItem } from '../src/modules/eams.js';
 import { computeUpcomingExams, filterClassesForDay } from '../src/modules/today.js';
 import { extraNotices, studentNotice } from '../src/modules/news.js';
 import { SafeHttpClient } from '../src/core/http.js';
@@ -21,6 +21,30 @@ it('skips GPA summaries and never presents the final grade as a GPA', () => {
   assert.equal(result.length, 1);
   assert.equal(result[0]?.finalScore, '81');
   assert.equal(result[0]?.gpa, '');
+});
+
+it('keeps exam, overall, resit, final and usual grades distinct across EAMS views', () => {
+  const html = (cols: string[], values: string[]) =>
+    '<table><tr><th>学年学期</th><th>课程代码</th><th>课程序号</th><th>课程名称</th>' +
+    '<th>课程类别</th><th>学分</th><th>' + cols.join('</th><th>') + '</th></tr>' +
+    '<tr><td>2025-2026 1</td><td>A101</td><td>A101.01</td><td>数学</td><td>必修</td><td>4</td><td>' +
+    values.join('</td><td>') + '</td></tr></table>';
+  const term = parseEamsGrades(html(
+    ['期末成绩', '总评成绩', '补考总评', '最终', '绩点'], ['50', '59', '70', '60', '1.0']
+  ))[0];
+  assert.equal(term?.courseSerial, 'A101.01');
+  assert.equal(term?.examScore, '50');
+  assert.equal(term?.overall, '59');
+  assert.equal(term?.resit, '70');
+  assert.equal(term?.finalScore, '60');
+  assert.equal(term?.gpa, '1.0');
+  const partial = parseEamsGrades(html(['期末成绩', '补考总评', '最终'], ['50', '70', '60']))[0];
+  assert.equal(partial?.overall, '');
+  const usual = parseEamsUsualGrades(html(['平时成绩', '操作'], ['良好', '查看']))[0];
+  assert.equal(usual?.courseCode, 'A101');
+  assert.equal(usual?.courseSerial, 'A101.01');
+  assert.equal(usual?.semester, term?.semester);
+  assert.equal(usual?.usualScore, '良好');
 });
 
 it('only treats dated transactions as a ledger, filters inclusive dates and rejects login forms', () => {
