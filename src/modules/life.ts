@@ -13,6 +13,35 @@ import { toWebVpnUrl } from '../core/webvpn.js';
 import { inboxContent, inboxTitle, noticeParts, type NoticePart } from './notice.js';
 import { ONLINE_SITE_BASE } from './power.js';
 
+function cardLoginPage(html: string): boolean {
+  return /(?:\blogin_wrap\b|\byktLogin_WAR_ecardportlet\b|class=["']login_table["'])/i.test(html);
+}
+
+// Some installations return a login form with HTTP 200, or only a recent ledger on the personal page.
+export function parseEcardLedger(html: string, start?: string, end?: string) {
+  if (cardLoginPage(html)) return undefined;
+  const target = extractHtmlTables(html.replace(/<!--[\s\S]*?-->/g, '')).find((table) =>
+    table.headers.some((h) => /日期|时间/.test(h)) &&
+    table.headers.some((h) => /金额|支出/.test(h))
+  );
+  if (!target) return undefined;
+  const dateColumn = target.headers.findIndex((h) => h.includes('日期'));
+  const column = dateColumn >= 0 ? dateColumn : target.headers.findIndex((h) => h.includes('时间'));
+  const expenseView = /<select\b[^>]*\bname=["']selType["'][^>]*>([\s\S]*?)<\/select>/i.exec(html)?.[1] ?? '';
+  const debit = /<option\b[^>]*\bselected\b[^>]*>\s*消费\s*<\/option>/i.test(expenseView);
+  const bills: Record<string, string>[] = [];
+  for (const row of target.rows) {
+    const m = /^(\d{4})[-/.]?(\d{2})[-/.]?(\d{2})/.exec(row[column] ?? '');
+    if (!m || row.length < 2) continue;
+    const day = [m[1], m[2], m[3]].join('-');
+    if ((start && day < start) || (end && day > end)) continue;
+    const record = Object.fromEntries(row.map((value, i) => [target.headers[i] || 'col_' + (i + 1), value]));
+    if (debit && !target.headers.some(h => /交易类型|收支|交易类别|业务类型/.test(h))) record['交易类型'] = '消费';
+    bills.push(record);
+  }
+  return bills;
+}
+
 export const ECARD_BASE = 'https://ecard.uestc.edu.cn';
 export const LIB_BASE = 'https://lib.uestc.edu.cn';
 export const OPAC_BASE = 'https://opac.uestc.edu.cn';
@@ -624,7 +653,7 @@ export class CampusLifeService {
     return this.subsystems.withReadRetry('ecard', async () => {
       const url = `${this.ecardBase}/web/guest/personal`;
       const resp = await this.auth.http.get(url, { channel: 'campus' });
-      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', '一卡通会话已过期');
+      if (looksUnauthenticated(resp) || cardLoginPage(resp.body)) throw new AppError('unauthenticated', '一卡通会话已过期');
       const tables = extractHtmlTables(resp.body);
       const info: Record<string, string> = {};
       for (const t of tables) {
@@ -653,6 +682,7 @@ export class CampusLifeService {
   async getEcardBills(options: { startDate?: string; endDate?: string } = {}): Promise<{
     count: number;
     bills: Array<Record<string, string>>;
+    recentOnly?: boolean;
   }> {
     if (options.startDate) parseIsoDate(options.startDate);
     if (options.endDate) parseIsoDate(options.endDate);
@@ -665,22 +695,20 @@ export class CampusLifeService {
         Object.keys(form).length > 0
           ? await this.auth.http.postForm(url, form, { channel: 'campus' })
           : await this.auth.http.get(url, { channel: 'campus' });
-      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', '一卡通会话已过期');
-      const tables = extractHtmlTables(resp.body);
-      const target = tables.find(
-        (t) => t.headers.some((h) => h.includes('交易') || h.includes('金额') || h.includes('余额')) || t.rows.length > 0
-      );
-      if (!target) {
-        return { count: 0, bills: [] };
+      const ledger = resp.status === 200 ? parseEcardLedger(resp.body, options.startDate, options.endDate) : undefined;
+      if (ledger) {
+        // Legacy portals may redirect the date-range POST to the default recent transactions tab.
+        const recentOnly = /\b(?:trade_table|selDateTime)\b/i.test(resp.body);
+        return { count: ledger.length, bills: ledger, ...(recentOnly ? { recentOnly } : {}) };
       }
-      const bills = target.rows.map((row) => {
-        const rec: Record<string, string> = {};
-        for (let i = 0; i < row.length; i++) {
-          rec[target.headers[i] || `col_${i + 1}`] = row[i] ?? '';
-        }
-        return rec;
-      });
-      return { count: bills.length, bills };
+
+      const recent = await this.auth.http.get(this.ecardBase + '/web/guest/personal', { channel: 'campus' });
+      if (looksUnauthenticated(recent) || cardLoginPage(recent.body)) {
+        throw new AppError('unauthenticated', '一卡通门户登录已过期，请重新登录后再查询');
+      }
+      const bills = recent.status === 200 ? parseEcardLedger(recent.body, options.startDate, options.endDate) : undefined;
+      if (!bills) throw new AppError('schema_changed', '一卡通门户没有返回可识别的流水，暂时无法统计消费');
+      return { count: bills.length, bills, recentOnly: true };
     });
   }
 

@@ -508,11 +508,9 @@ export function parseChineseWeekSpec(spec: string): number[] {
 
 export function parseEamsGrades(html: string): GradeItem[] {
   const tables = extractHtmlTables(html);
-  const target = tables.find(
-    (t) =>
-      t.headers.some((h) => h.includes('课程名称') || h.includes('成绩') || h.includes('绩点')) ||
-      t.rows.some((r) => r.length >= 8)
-  );
+  // The history page starts with a GPA summary and omits individual GPAs.
+  const target = tables.find((t) => t.headers.some((h) => h.includes('课程名称'))) ??
+    tables.find((t) => t.rows.some((r) => r.length >= 8));
   if (!target) return [];
 
   const idxOf = (keywords: string[], fallback: number): number => {
@@ -526,20 +524,19 @@ export function parseEamsGrades(html: string): GradeItem[] {
   const iType = idxOf(['课程类别'], 4);
   const iCredit = idxOf(['学分'], 5);
   const iOverall = idxOf(['总评成绩', '总评'], 6);
-  const hasResitHeader = target.headers.some((h) => h.includes('补考'));
-  const iResit = hasResitHeader ? idxOf(['补考'], 7) : -1;
-  const iFinal = idxOf(['最终', '最终成绩'], hasResitHeader ? 8 : 7);
-  const iGpa = idxOf(['绩点'], hasResitHeader ? 9 : 8);
+  const iResit = idxOf(['补考'], -1);
+  const iFinal = idxOf(['最终'], -1);
+  const iGpa = idxOf(['绩点'], -1);
 
   const out: GradeItem[] = [];
   for (const row of target.rows) {
     if (row.length < 7) continue;
     const courseName = row[iName] ?? '';
     if (!courseName || courseName === '课程名称') continue;
-    const hasResitRow = iResit >= 0 || row.length >= 10;
-    const resitVal = hasResitRow ? (row[iResit >= 0 ? iResit : 7] ?? '--') : '--';
-    const finalVal = row[hasResitRow ? iFinal : Math.min(iFinal, row.length - 2)] ?? '';
-    const gpaVal = row[hasResitRow ? iGpa : row.length - 1] ?? '';
+    const legacy = !target.headers.length;
+    const resitVal = row[legacy && row.length >= 10 ? 7 : iResit];
+    const finalVal = row[legacy ? (row.length >= 10 ? 8 : 7) : iFinal] ?? '';
+    const gpaVal = row[legacy && row.length >= 9 ? row.length - 1 : iGpa] ?? '';
     out.push({
       ...(row[iSemester] ? { semester: row[iSemester] } : {}),
       ...(row[iCode] ? { courseCode: row[iCode] } : {}),
@@ -1277,6 +1274,10 @@ export class EamsService {
       if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
       assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
 
+      if (resp.status === 403) {
+        throw new AppError('service', '教务系统拒绝了空教室查询（403）。当前账号暂时无法核实空闲情况，请到教务系统确认权限。');
+      }
+      if (resp.status !== 200) throw new AppError('service', '空教室查询失败，请稍后再试');
       const tables = extractHtmlTables(resp.body);
       const target = tables.find((t) => t.headers.some((h) => h.includes('教室') || h.includes('容量')));
       if (!target) {
@@ -1284,7 +1285,7 @@ export class EamsService {
           date,
           queryUrl: url,
           classrooms: [],
-          note: '未解析到标准教室表格，请使用真账号确认当前学期 EAMS 空教室端点是否变化',
+          note: '教务系统未返回可识别的教室表，暂时无法核实空闲情况。',
         };
       }
       const classrooms = target.rows.map((row) => {

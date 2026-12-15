@@ -269,6 +269,9 @@ export const study = String.raw`
         return;
       }
       search.disabled = now.disabled = true;
+      rooms = [];
+      queried = false;
+      render();
       msg.textContent = '查询中…';
       const query = {
         date: date.value,
@@ -300,7 +303,16 @@ export const study = String.raw`
             ' 查询。未返回的教室不推断为占用。';
         render();
       } catch (e) {
-        msg.textContent = e.message;
+        msg.replaceChildren(
+          document.createTextNode(e.message + ' '),
+          el('a', {
+            href: 'https://eams.uestc.edu.cn/eams/home.action',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            text: '打开教务系统',
+            className: 'link',
+          })
+        );
       } finally {
         search.disabled = now.disabled = false;
       }

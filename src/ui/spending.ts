@@ -2,9 +2,9 @@ export const spending = String.raw`
   function billRows(rows) {
     return rows.map((record) => {
       const field = (pattern) => String(Object.entries(record).find(([key]) => pattern.test(key))?.[1] || '');
-      const desc = field(/商户|商家|交易地点|消费地点|摘要|交易内容|交易名称|终端/);
+      const desc = field(/商户|商家|交易地点|交易设备|消费地点|摘要|交易内容|交易名称|终端/);
       const type = field(/交易类型|收支|业务类型|交易方式|交易类别/);
-      const date = field(/交易时间|交易日期|发生时间|消费时间|日期|时间/)
+      const date = (field(/日期/) || field(/交易时间|发生时间|消费时间|时间/))
         .replace(/\//g, '-')
         .replace(/^(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')
         .slice(0, 10);
@@ -46,10 +46,12 @@ export const spending = String.raw`
       async () => {
         load.disabled = true;
         msg.textContent = '正在查询校园卡…';
+        range = undefined;
+        out.replaceChildren();
         try {
           const args = { from: from.value, to: to.value };
           const data = await get('bills', args);
-          range = args;
+          range = { ...args, recentOnly: !!data.recentOnly };
           bills = billRows(data.bills);
           stamps.bill = Date.now();
           paint(range.from, range.to);
@@ -87,20 +89,35 @@ export const spending = String.raw`
           .sort()
           .map((k) => [k, obj[k] / 100]);
       msg.textContent =
+        (range.recentOnly ? '门户仅返回近期流水，统计为已知支出，可能不完整。' : '') +
         '已返回 ' +
         bills.length +
         ' 条，计入支出 ' +
         spent.length +
         ' 条。分类按商户和交易文字估算，余额变动不计入。';
+      if (range.recentOnly)
+        msg.append(
+          el('a', {
+            href: 'https://ecard.uestc.edu.cn/web/guest/personal',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            text: '查看一卡通门户',
+            className: 'link',
+          })
+        );
       if (!bills.length) {
-        out.replaceChildren(help('该区间没有可读取的流水。'));
+        out.replaceChildren(
+          help(
+            range.recentOnly ? '近期记录没有覆盖这个时段，请在一卡通门户核对完整账单。' : '该区间没有可读取的流水。'
+          )
+        );
         return;
       }
       out.replaceChildren(
         stats([
-          ['今日 · 元', metric(nowDay)],
-          ['本周 · 元', metric(week)],
-          ['本月 · 元', metric(month)],
+          [range.recentOnly ? '今日已知 · 元' : '今日 · 元', metric(nowDay)],
+          [range.recentOnly ? '本周已知 · 元' : '本周 · 元', metric(week)],
+          [range.recentOnly ? '本月已知 · 元' : '本月 · 元', metric(month)],
           ['本月预算 · 元', prefs.budget || '未设'],
         ])
       );
@@ -109,7 +126,9 @@ export const spending = String.raw`
         out.append(
           node(
             'strong',
-            (diff < 0 ? '已超出预算 ' : '剩余预算 ') + Math.abs(diff).toFixed(2) + ' 元',
+            range.recentOnly && diff >= 0
+              ? '流水不完整，暂不估算剩余预算'
+              : (diff < 0 ? '已超出预算 ' : '剩余预算 ') + Math.abs(diff).toFixed(2) + ' 元',
             diff < 0 ? 'desk-error' : ''
           )
         );
