@@ -242,7 +242,7 @@ ${staticCspMeta}
     </nav>
   </section>
   <section class="view" id="view-schedule">
-    <article class="card">
+    <article class="card week-card">
       <div class="section-head weekbar">
         <h2>
           <i class="tint purple">${icon('calendar')}</i>
@@ -611,7 +611,7 @@ ${bootstrapCode}
       text('', year + '年' + month + '月' + day + '日'),
       text('', b.weekdayLabel || '')
     );
-    if (state.currentWeek) $('hdrMeta').append(text('week', '第 ' + state.currentWeek + ' 周'));
+    if (state.currentWeek) $('hdrMeta').append(text('week current-week', '第 ' + state.currentWeek + ' 周'));
     if (state.isStatic) $('hdrMeta').append(text('week', '离线'));
   }
 
@@ -1381,6 +1381,20 @@ ${bootstrapCode}
     if (focused !== -1) focusMessage(focused);
   }
 
+  // Measure the controls above the table in page coordinates, independent of scroll and animations.
+  function fitTimetable() {
+    const wrap = $('ttContainer');
+    if (!wrap.offsetWidth) return;
+    let top = 0;
+    for (let node = wrap; node; node = node.offsetParent) top += node.offsetTop;
+    wrap.style.setProperty('--tt-top', top + 'px');
+  }
+  const timetableObserver = new ResizeObserver(fitTimetable);
+  for (const node of document.querySelectorAll('.topbar, .hero, #problem, #dayChanged, .weekbar, #courseDrawer')) {
+    timetableObserver.observe(node);
+  }
+  window.addEventListener('resize', fitTimetable);
+
   function renderTimetable() {
     const week = state.selectedWeek;
     $('btnPrevWeek').disabled = week <= 1;
@@ -1465,7 +1479,7 @@ ${bootstrapCode}
             const block = el('button', {
               type: 'button',
               title: fullTip,
-              'aria-label': DAYS[d - 1] + ' · ' + fullTip,
+              'aria-label': (hasConflict ? '课程冲突 · ' : '') + DAYS[d - 1] + ' · ' + fullTip,
               className: 'tt-block ' + hashColorClass(c.courseName),
               onclick: () => showCourseDetail(c, d, item.start, item.end),
             }, [
@@ -1488,6 +1502,7 @@ ${bootstrapCode}
     }
     table.appendChild(tbody);
     wrap.appendChild(table);
+    fitTimetable();
   }
 
   function showCourseDetail(c, day, s, e) {
@@ -2003,6 +2018,8 @@ ${bootstrapCode}
     const tab = navButtons.find((b) => b.dataset.view === key);
     if (!tab) return;
     $('main').dataset.page = key;
+    // Keep long campus alerts available below the week, without displacing the last periods.
+    (key === 'schedule' ? $('termExams') : $('loading')).before($('hot'));
     navButtons.forEach((btn) => {
       btn.classList.toggle('active', btn === tab);
       btn.tabIndex = btn === tab ? 0 : -1;
@@ -2010,6 +2027,7 @@ ${bootstrapCode}
     });
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + key));
     updateHero();
+    if (key === 'schedule') fitTimetable();
     if (scroll) {
       if (anchor && $(anchor)) {
         const dest = $(anchor);

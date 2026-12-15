@@ -330,7 +330,7 @@ h1 {
 [data-theme='dark'] .hero { background: linear-gradient(120deg, #332e56, #2c416a 75%, #455978); }
 [data-theme='dark'] .hero:before { display: none; }
 [data-theme='dark'] #hdrMeta { background: #353956; }
-[data-theme='dark'] #hdrMeta .week { background: #514e78; }
+[data-theme='dark'] #hdrMeta .week { background: #514e78; color: #f1f1ff; }
 [data-theme='dark'] :is(h1, #hdrMeta, #status) { color: #f1f1ff; }
 [data-theme='dark'] .campus { filter: brightness(0.74) saturate(0.87); }
 [data-theme='dark'] .glass { background: #ffffff1c; color: white; }
@@ -811,11 +811,11 @@ button.notice:active:not(:disabled) { transform: none; }
 #weekIndicator { min-width: 95px; text-align: center; font-weight: 650; font-size: 14px; }
 #btnThisWeek { color: var(--accent-text); background: var(--surface); }
 .tt-wrap {
-  overflow: auto;
+  --tt-bottom: 24px;
+  overflow-x: auto;
   border-radius: 15px;
-  margin-top: 17px;
-  max-height: 78vh;
   overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
 table { border-spacing: 0; width: 100%; text-align: left; font-size: 14px; }
@@ -861,10 +861,20 @@ th.tt-period { z-index: 3; }
   border-radius: 5px;
 }
 @supports (grid-template-rows: subgrid) {
-  .tt-table { display: grid; grid-template-columns: 69px repeat(7, minmax(min-content, 1fr)); gap: 1px; padding: 1px; }
+  .tt-table {
+    display: grid;
+    grid-template-columns: 80px repeat(7, minmax(min-content, 1fr));
+    grid-template-rows: clamp(26px, 4.2dvh, 40px) repeat(12, minmax(0, 1fr));
+    height: clamp(266px, 100dvh - var(--tt-top, 220px) - var(--tt-bottom), 940px);
+    gap: 1px;
+    padding: 1px;
+    container: timetable / size;
+  }
   .tt-table :is(thead, tbody, tr),
   .tt-stack { display: contents; }
-  .tt-period { display: flex; flex-direction: column; justify-content: center; }
+  .tt-table th, .tt-period { display: flex; align-items: center; justify-content: center; padding: 0; }
+  .tt-period { width: auto; flex-direction: column; line-height: 1.18; }
+  .tt-period .meta { line-height: 1.18; }
   .tt-cell { height: auto; min-width: 0; }
   /* Each overlapping class occupies its own lane, using the same row lines as the period labels. */
   .tt-cell[rowspan] {
@@ -875,7 +885,62 @@ th.tt-period { z-index: 3; }
     column-gap: 2px;
     min-width: min-content;
   }
-  .tt-block { align-self: stretch; justify-self: stretch; }
+  .tt-block {
+    align-self: stretch;
+    justify-self: stretch;
+    min-height: 0;
+    padding: 1px 4px;
+    gap: 0;
+    position: relative;
+    container: lesson / size;
+  }
+  .tt-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  .tt-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .tt-block > * { flex: none; }
+  .tt-conflict-badge { line-height: 1.2; padding: 1px 4px; }
+  @container timetable (height < 440px) {
+    .tt-table tbody .tt-period { flex-direction: row; gap: 3px; font-size: 12px; }
+    .tt-period .meta { font-size: 11px; }
+  }
+  @container lesson (height >= 110px) {
+    .tt-name { -webkit-line-clamp: 3; font-size: 15px; }
+    .tt-meta { font-size: 13px; }
+  }
+  @container lesson (height < 90px) {
+    .tt-conflict-badge {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 6px;
+      height: 6px;
+      padding: 0;
+      font-size: 0;
+      background: var(--danger);
+    }
+  }
+  @container lesson (height < 68px) {
+    .tt-name { -webkit-line-clamp: 1; }
+  }
+  @container lesson (height < 51px) {
+    .tt-meta:last-child { display: none; }
+  }
+  @container lesson (height < 35px) {
+    .tt-meta { display: none; }
+    .tt-name { font-size: 13px; }
+  }
 }
 .drawer {
   padding: 15px 18px;
@@ -1108,7 +1173,7 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   .route-name { font-size: 16px; }
   .route-line { gap: 11px; }
   .route-time { font-size: 20px; }
-  .tt-wrap { max-height: 66vh; }
+  .tt-wrap { --tt-bottom: calc(90px + env(safe-area-inset-bottom)); }
   .switch button { padding: 0 14px; }
   .weeks button { min-width: 44px; }
 }
@@ -1213,6 +1278,56 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   .klass .tag,
   .exam .tag { padding: 2px 4px; }
   .route-time .tag { padding-inline: 4px; }
+}
+/* Keep the timetable toolbar compact without changing other views. */
+#main[data-page='schedule'] .hero {
+  min-height: 0;
+  margin-block: 10px;
+  padding: 8px 18px;
+  border-radius: 16px;
+}
+#main[data-page='schedule'] .hero-copy {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#main[data-page='schedule'] .hero h1 { font-size: 21px; }
+#main[data-page='schedule'] :is(#hdrMeta, .actions) { margin: 0; }
+#main[data-page='schedule'] .actions { gap: 8px; }
+#main[data-page='schedule'] #status:empty { display: none; }
+.week-card { padding-block: 12px; }
+.weekbar { margin-bottom: 8px; }
+#view-schedule #hot:not(:empty) { margin-block: var(--gap) 0; }
+#view-schedule #termExams { margin-top: var(--gap); }
+@media (max-width: 860px) {
+  #main[data-page='schedule'] .hero { margin-block: 8px; padding: 5px 10px; }
+  #main[data-page='schedule'] .hero-copy { gap: 8px; }
+  #main[data-page='schedule'] .hero h1 { font-size: 18px; }
+  #main[data-page='schedule'] .hero .campus { display: none; }
+  .week-card { padding-block: 9px; }
+}
+@media (max-width: 650px) {
+  .week-card { padding-block: 7px; }
+  .weekbar { gap: 4px; margin-bottom: 5px; }
+  #main[data-page='schedule'] .hero-copy { width: 100%; justify-content: space-between; flex-wrap: nowrap; }
+  #main[data-page='schedule'] .hero h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  #main[data-page='schedule'] .hero .btn { font-size: 0; width: 44px; gap: 0; padding: 0; }
+  #main[data-page='schedule'] .hero .ic { width: 19px; height: 19px; }
+  #main[data-page='schedule'] #hdrMeta { gap: 4px; font-size: 12px; padding-inline: 5px; }
+  #main[data-page='schedule'] .actions { flex: none; }
+  #main[data-page='schedule'] #hdrMeta .current-week { display: none; }
+}
+@media (max-width: 410px) {
+  #main[data-page='schedule'] #hdrMeta .ic { display: none; }
+}
+@media (max-width: 650px) and (max-height: 640px) {
+  .weekbar h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  .weekbar { flex-wrap: nowrap; }
+  .weekbar .weeks { flex: 1; order: 0; width: auto; min-width: 0; }
+  .weekbar .link { width: 44px; font-size: 0; gap: 0; }
+  #weekIndicator { min-width: 0; white-space: nowrap; }
+  #btnThisWeek:disabled { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
