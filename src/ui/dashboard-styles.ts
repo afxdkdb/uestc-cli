@@ -654,9 +654,28 @@ h2 { gap: 10px; font-size: 18px; line-height: 1.4; font-weight: 720; }
 .exam-heading { display: flex; align-items: center; gap: 14px; }
 #btnExamView { background: var(--accent-soft); color: var(--accent-text); padding: 0 12px; min-height: 44px; }
 #btnExamView:hover { box-shadow: inset 0 0 0 1px currentColor; }
-.exam-month + .exam-month { margin-top: 24px; }
-.exam-month h3 { font-size: 17px; font-weight: 700; margin: 0; }
-.exam-month > .row { padding: 12px 0; }
+.exam-month-nav {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 14px;
+  text-align: center;
+}
+.exam-month-nav > div { min-width: 120px; }
+.exam-month-nav button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.exam-month-nav button:disabled { background: var(--surface-alt); color: var(--sub); }
+.exam-month-nav button:not(:disabled):hover { box-shadow: inset 0 0 0 1px currentColor; }
+.exam-month + .exam-undated { margin-top: 24px; }
+.exam-month-nav h3, .exam-undated h3 { font-size: 17px; font-weight: 700; margin: 0; }
 .exam-calendar {
   table-layout: fixed;
   background: var(--border);

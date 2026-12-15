@@ -273,6 +273,14 @@ ${staticCspMeta}
         </div>
         <button class="link" data-export="exams">${icon('download')}导出考表</button>
       </div>
+      <div id="examMonthNav" class="exam-month-nav" hidden>
+        <button type="button" id="btnPrevExamMonth" aria-label="上个月" aria-controls="allExamsList">${icon('left')}</button>
+        <div aria-live="polite" aria-atomic="true">
+          <h3 id="examMonthLabel"></h3>
+          <div id="examMonthCount" class="meta"></div>
+        </div>
+        <button type="button" id="btnNextExamMonth" aria-label="下个月" aria-controls="allExamsList">${icon('right')}</button>
+      </div>
       <div id="allExamsList"></div>
     </article>
   </section>
@@ -784,7 +792,10 @@ ${bootstrapCode}
 
   const examFilter = $('examFilter');
   const examView = $('btnExamView');
-  let termSource, termRows = [], termToday, calendarView = false;
+  const monthNav = $('examMonthNav');
+  const prevMonth = $('btnPrevExamMonth');
+  const nextMonth = $('btnNextExamMonth');
+  let termSource, termRows = [], termToday, calendarView = false, selectedExamMonth;
   function updateTermExams(today, time) {
     const exams = state.exams.length ? state.exams : state.brief.upcomingExams || [];
     const rows = exams.map(ex => termExam(ex, today, time));
@@ -803,6 +814,7 @@ ${bootstrapCode}
     const mode = examFilter.querySelector(':checked').value;
     const visible = termRows.filter(ex => mode === 'all' || ex.finished === (mode === 'finished'));
     const box = $('allExamsList');
+    if (!calendarView || !visible.length) monthNav.hidden = true;
     if (termRows.length && !visible.length) {
       clear(box);
       return empty(box, 'exam', mode === 'finished' ? '暂无已考完的考试' : '本学期考试已全部结束', '', 'yellow');
@@ -819,6 +831,14 @@ ${bootstrapCode}
     );
     renderTermExams();
   });
+
+  for (const button of [prevMonth, nextMonth]) {
+    button.addEventListener('click', () => {
+      selectedExamMonth = button.value;
+      renderTermExams();
+      if (button.disabled) (button === prevMonth ? nextMonth : prevMonth).focus({ preventScroll: true });
+    });
+  }
 
   function examEvent(ex) {
     const when = ex.start ? ex.start + '–' + ex.end : ex.timeRange || '时间待定';
@@ -844,7 +864,17 @@ ${bootstrapCode}
       if (!months.has(month)) months.set(month, []);
       months.get(month).push(ex);
     }
-    for (const month of [...months.keys()].sort()) {
+    const keys = [...months.keys()].sort();
+    monthNav.hidden = !keys.length;
+    if (keys.length) {
+      // Follow the Beijing month until the user chooses one. Filters may remove that choice.
+      if (!months.has(selectedExamMonth)) selectedExamMonth = undefined;
+      const month = selectedExamMonth || keys.find(key => key >= termToday.slice(0, 7)) || keys.at(-1);
+      const index = keys.indexOf(month);
+      prevMonth.value = keys[index - 1] || '';
+      nextMonth.value = keys[index + 1] || '';
+      prevMonth.disabled = !prevMonth.value;
+      nextMonth.disabled = !nextMonth.value;
       const exams = months.get(month);
       exams.sort((a, b) => a.day.localeCompare(b.day) || (a.start || '24:00').localeCompare(b.start || '24:00'));
       box.append(examMonth(month, exams));
@@ -852,7 +882,7 @@ ${bootstrapCode}
     if (undated.length) {
       const list = el('div');
       renderExamsList(list, undated);
-      box.append(el('section', { className: 'exam-month' }, [
+      box.append(el('section', { className: 'exam-undated' }, [
         named('h3', '', '日期待定'), list,
       ]));
     }
@@ -904,10 +934,9 @@ ${bootstrapCode}
       }
       body.append(row);
     }
-    return el('section', { className: 'exam-month' }, [
-      el('div', { className: 'row' }, [named('h3', '', label), text('meta', exams.length + ' 场考试')]),
-      table, agenda,
-    ]);
+    $('examMonthLabel').textContent = label;
+    $('examMonthCount').textContent = exams.length + ' 场考试';
+    return el('section', { className: 'exam-month' }, [table, agenda]);
   }
 
   examFilter.addEventListener('change', renderTermExams);

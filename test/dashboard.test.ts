@@ -270,22 +270,42 @@ it('switches semester exams in place across months, dates and filters', { skip: 
         byId('nav-schedule').click();
         if (box.querySelector('table') || !toggle.textContent.includes('切换为日历显示')) throw Error('initial mode');
         toggle.click();
-        const months = [...box.querySelectorAll('.exam-calendar')];
-        if (months.length !== 3 || !toggle.textContent.includes('切换为列表显示')) throw Error('calendar mode');
-        const dates = months.map(t => t.querySelectorAll('time').length);
-        if (dates.join() !== '31,31,29' || day('2028-02-29').cellIndex !== 1 || day('2028-01-01').cellIndex !== 5)
-          throw Error('wrong calendar alignment');
+        const prev = byId('btnPrevExamMonth'), next = byId('btnNextExamMonth'), nav = byId('examMonthNav');
+        const checkMonth = (label, dates, count) => {
+          if (nav.hidden || box.querySelectorAll('.exam-calendar').length !== 1 ||
+              box.querySelectorAll('.exam-calendar time').length !== dates ||
+              byId('examMonthLabel').textContent !== label || byId('examMonthCount').textContent !== count + ' 场考试')
+            throw Error('wrong month: ' + label);
+        };
+        checkMonth('2027 年 12 月', 31, 2);
+        if (!prev.disabled || next.disabled || !toggle.textContent.includes('切换为列表显示')) throw Error('first month');
+        next.click();
+        checkMonth('2028 年 1 月', 31, 1);
+        if (prev.disabled || next.disabled || day('2028-01-01').cellIndex !== 5 || day('2027-12-31'))
+          throw Error('year boundary');
+        toggle.click();
+        if (!nav.hidden || box.querySelectorAll('.exam').length !== 5) throw Error('back to list');
+        toggle.click();
+        checkMonth('2028 年 1 月', 31, 1);
+        next.click();
+        checkMonth('2028 年 2 月', 29, 1);
+        if (!next.disabled || prev.disabled || day('2028-02-29').cellIndex !== 1) throw Error('last month');
+        prev.click();
+        prev.click();
+        checkMonth('2027 年 12 月', 31, 2);
         const today = day('2027-12-31');
         const labels = [...today.querySelectorAll('.exam-event strong')].map(n => n.textContent);
         if (labels.join() !== 'Early,Late' || today.getAttribute('aria-current') !== 'date') throw Error('same day');
         if (!today.textContent.includes('A101 · 座位 7') || !today.textContent.includes('08:00–10:00'))
           throw Error('missing exam details');
         if (day('2028-02-30') || !box.lastElementChild.textContent.includes('TBD')) throw Error('undated exam');
+        next.click();
         filter('finished');
-        if (!box.textContent.includes('暂无已考完')) throw Error('empty calendar');
+        if (!nav.hidden || !box.textContent.includes('暂无已考完')) throw Error('empty calendar');
         now += 60000;
         document.dispatchEvent(new Event('visibilitychange'));
-        if (box.querySelectorAll('table').length !== 1 || !day('2027-12-31').querySelector('.exam-done'))
+        checkMonth('2027 年 12 月', 31, 1);
+        if (!prev.disabled || !next.disabled || !day('2027-12-31').querySelector('.exam-done'))
           throw Error('end time or filter');
         document.querySelector('#termExams [data-export]').click();
         if (!byId('exportScope').textContent.includes('5 场')) throw Error('export scope');
@@ -310,7 +330,10 @@ it('filters semester exams using the snapshot clock when offline', { skip: !brow
     courseName: 'A', examType: 1, examTypeName: '期末考试', date: '2026-09-07',
     timeRange: '08:00-10:00', address: '', seat: '', status: '正常',
   };
-  const exams = { semesterId: 'example', examType: '1', syncedAt: 0, exams: [exam, { ...exam, date: '待定' }] };
+  const exams = {
+    semesterId: 'example', examType: '1', syncedAt: 0,
+    exams: [exam, { ...exam, date: '2026-11-10' }, { ...exam, date: '待定' }],
+  };
   const staticSnapshot = { ...snapshot, cache: { ...snapshot.cache, exams } };
   const html = renderDashboardHtml({ nonce, staticSnapshot });
   const probe = `<script nonce="${nonce}">
@@ -321,10 +344,15 @@ it('filters semester exams using the snapshot clock when offline', { skip: !brow
       const rows = document.querySelectorAll('#allExamsList .exam').length;
       document.getElementById('nav-schedule').click();
       document.getElementById('btnExamView').click();
+      const next = document.getElementById('btnNextExamMonth'), prev = document.getElementById('btnPrevExamMonth');
+      next.click();
+      const november = document.querySelector('.exam-calendar [data-date="2026-11-10"]');
+      const moved = november && next.disabled && prev.offsetHeight >= 44 && document.activeElement === prev;
+      prev.click();
       const current = document.querySelector('.exam-calendar [aria-current="date"]');
       const jump = current?.querySelector('.exam-jump');
       jump?.click();
-      if (empty && rows === 2 && current?.dataset.date === '2026-09-07' && !current.querySelector('.exam-done')
+      if (empty && rows === 3 && moved && current?.dataset.date === '2026-09-07' && !current.querySelector('.exam-done')
           && jump.offsetHeight >= 44 && document.activeElement.id === jump.getAttribute('aria-controls')
           && document.activeElement.textContent.includes('08:00-10:00'))
         document.body.textContent = 'snapshot passed';
