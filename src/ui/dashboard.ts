@@ -17,7 +17,7 @@ const campusSites = [
   { title: '学校官网', detail: '学校概况 · 校园新闻', href: 'https://www.uestc.edu.cn/', tone: 'purple', symbol: 'university' },
   { title: '教务处', detail: '教学管理 · 办事指南', href: 'https://www.jwc.uestc.edu.cn/', tone: 'blue', symbol: 'cap' },
   { title: '学工部', detail: '学生资助 · 就业指导', href: 'https://xgb.uestc.edu.cn/', tone: 'green', symbol: 'people' },
-  { title: '一站式网上服务大厅', detail: '云中成电 · 在线办事', href: 'https://eportal.uestc.edu.cn/new/index.html?browser=no', tone: 'yellow', symbol: 'services' },
+  { title: '云中成电', detail: '在线办事 · 服务查询', href: 'https://eportal.uestc.edu.cn/new/index.html?browser=no', tone: 'yellow', symbol: 'services' },
   { title: '正版软件', detail: '软件下载 · 激活指南', href: 'https://ms.uestc.edu.cn/', tone: 'c5', symbol: 'software' },
 ] as const;
 
