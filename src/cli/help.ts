@@ -72,6 +72,7 @@ export function renderGroupHelp(group: string): string {
 
 用法：
   uestc ui [--port 3721] [--no-open]                 （启动本地 Web 控制台并自动打开浏览器）
+  uestc ui --reopen-on-stdin                         （从标准输入逐行接收 open 以重新打开控制台，输入关闭时退出）
   uestc ui --export-html campus.html [--offline]     （导出独立离线静态 HTML 简报，无需后台服务）
 `;
     case 'eams':

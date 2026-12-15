@@ -61,6 +61,7 @@ const BOOLEAN_FLAGS = new Set([
   'offline',
   'refresh',
   'no-open',
+  'reopen-on-stdin',
 ]);
 
 const SHORT_ALIASES: Record<string, string> = {

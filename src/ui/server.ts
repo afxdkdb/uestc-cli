@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { createInterface } from 'node:readline';
 import type { UestcAuth } from '../auth/idas.js';
 import { SubsystemManager } from '../auth/subsystem.js';
 import type { AcademicCacheStore } from '../core/config.js';
@@ -37,6 +38,7 @@ export interface StartedUiServer {
   token: string;
   baseUrl: string;
   launchUrl: string;
+  renewLaunchUrl: () => string;
   close: () => Promise<void>;
 }
 
@@ -322,9 +324,9 @@ export async function startUiServer(
   options: { port?: number } = {}
 ): Promise<StartedUiServer> {
   // 拆分一次性启动令牌（用于 URL 换 Cookie，短 TTL 且用后作废）与独立会话 Cookie 令牌
-  const bootstrapToken = crypto.randomBytes(24).toString('hex');
+  let bootstrapToken = '';
+  let bootstrapExpiresAt = 0;
   const sessionToken = crypto.randomBytes(24).toString('hex');
-  const bootstrapExpiresAt = Date.now() + BOOTSTRAP_TOKEN_TTL_MS;
   let bootstrapConsumed = false;
   let syncInFlight = false;
   // Different messages may be read in parallel, but a bulk update must run alone.
@@ -353,17 +355,19 @@ export async function startUiServer(
 
     // 2. 一次性入口令牌换独立 HttpOnly SameSite=Strict Cookie，立即作废入口令牌并 302 清除地址栏
     if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
+      const queryToken = url.searchParams.get('token') ?? '';
+      const tokenValid =
+        !bootstrapConsumed &&
+        Date.now() <= bootstrapExpiresAt &&
+        constantTimeTokenEquals(queryToken, bootstrapToken);
+      // A returning browser must also consume its fresh link, even if it already has a session.
+      if (tokenValid) bootstrapConsumed = true;
       if (cookieAuthed) {
         applySecurityHeaders(res);
         res.writeHead(302, { Location: '/' });
         res.end();
         return;
       }
-      const queryToken = url.searchParams.get('token') ?? '';
-      const tokenValid =
-        !bootstrapConsumed &&
-        Date.now() <= bootstrapExpiresAt &&
-        constantTimeTokenEquals(queryToken, bootstrapToken);
       if (!tokenValid) {
         sendJson(
           res,
@@ -373,7 +377,6 @@ export async function startUiServer(
         );
         return;
       }
-      bootstrapConsumed = true;
       applySecurityHeaders(res);
       res.writeHead(302, {
         'Set-Cookie': `${TOKEN_COOKIE_NAME}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/`,
@@ -610,7 +613,14 @@ export async function startUiServer(
   const addr = server.address() as AddressInfo;
   boundPort = addr.port;
   const baseUrl = `http://127.0.0.1:${boundPort}`;
-  const launchUrl = `${baseUrl}/?token=${bootstrapToken}`;
+  // Only the local owner can renew a link. No HTTP route issues tokens.
+  const renewLaunchUrl = (): string => {
+    bootstrapToken = crypto.randomBytes(24).toString('hex');
+    bootstrapExpiresAt = Date.now() + BOOTSTRAP_TOKEN_TTL_MS;
+    bootstrapConsumed = false;
+    return `${baseUrl}/?token=${bootstrapToken}`;
+  };
+  const launchUrl = renewLaunchUrl();
 
   return {
     server,
@@ -618,6 +628,7 @@ export async function startUiServer(
     token: bootstrapToken,
     baseUrl,
     launchUrl,
+    renewLaunchUrl,
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());
@@ -630,7 +641,7 @@ export async function startUiServer(
 
 export async function runUiCommand(
   deps: UiServerDeps,
-  options: { port?: number; noOpen?: boolean; exportHtmlPath?: string; offline?: boolean }
+  options: { port?: number; noOpen?: boolean; reopenOnStdin?: boolean; exportHtmlPath?: string; offline?: boolean }
 ): Promise<unknown> {
   if (options.exportHtmlPath) {
     return exportStaticDashboardHtml(deps, options.exportHtmlPath, Boolean(options.offline));
@@ -642,18 +653,25 @@ export async function runUiCommand(
 
   writeDiag(`电子科技大学本地可视化控制台已启动（仅监听 127.0.0.1，按 Ctrl+C 退出）：`);
   // 控制台一次性访问链接直接输出至 stderr 供用户本机打开（进页面后立即 302 转为 HttpOnly Cookie 并清除地址栏）
-  process.stderr.write(`[uestc] 访问地址：${started.launchUrl}\n`);
-
-  if (!options.noOpen) {
-    openUrlInDefaultBrowser(started.launchUrl);
-  }
+  const open = (url: string): void => {
+    process.stderr.write(`[uestc] 访问地址：${url}\n`);
+    if (!options.noOpen) openUrlInDefaultBrowser(url);
+  };
+  open(started.launchUrl);
 
   await new Promise<void>((resolve) => {
+    const input = options.reopenOnStdin ? createInterface({ input: process.stdin, terminal: false }) : undefined;
     const shutdown = (): void => {
+      input?.off('close', shutdown);
+      input?.close();
       process.off('SIGINT', shutdown);
       process.off('SIGTERM', shutdown);
       void started.close().then(() => resolve());
     };
+    input?.on('line', (line) => {
+      if (line.trim() === 'open') open(started.renewLaunchUrl());
+    });
+    input?.once('close', shutdown);
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
   });
