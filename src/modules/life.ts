@@ -217,6 +217,24 @@ export class CampusLifeService {
   ) {}
 
   async getPortalUserInfo(): Promise<Record<string, unknown>> {
+    const { payload, principal } = await this.readPortalUserInfo();
+    if (principal) this.auth.setPrincipal(principal);
+    return payload;
+  }
+
+  // A greeting must never switch the signed-in account or invalidate its local caches.
+  async getPortalDisplayName(): Promise<string | undefined> {
+    if (!this.auth.cookies.hasCookie('CASTGC')) return;
+    const current = this.auth.getPrincipal();
+    const { payload, principal } = await this.readPortalUserInfo();
+    if (!principal || (current && current !== principal) || this.auth.getPrincipal() !== current) return;
+    if (typeof payload.user_name !== 'string') return;
+    const name = sanitizeExternalText(payload.user_name, 64);
+    if (!name || name === principal || /^\d+$/.test(name)) return;
+    return name;
+  }
+
+  private async readPortalUserInfo() {
     return this.subsystems.withReadRetry('online', async () => {
       const resp = await this.auth.http.get(`${this.siteBase}/user_info`, {
         channel: 'campus',
@@ -237,14 +255,11 @@ export class CampusLifeService {
       const payload = (json.d && typeof json.d === 'object'
         ? json.d
         : json) as Record<string, unknown>;
-      const principalCandidate =
+      const principal =
         (typeof payload.account === 'string' && payload.account.trim()) ||
         (typeof payload.user_number === 'string' && payload.user_number.trim()) ||
         '';
-      if (principalCandidate) {
-        this.auth.setPrincipal(principalCandidate);
-      }
-      return payload;
+      return { payload, principal };
     });
   }
 

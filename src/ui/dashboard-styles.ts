@@ -268,6 +268,7 @@ h2,
 }
 .hero-copy { animation: rise 0.48s cubic-bezier(0.2, 0.8, 0.28, 1) both; }
 h1 {
+  overflow-wrap: anywhere;
   font-size: clamp(31px, 2.55vw, 39px);
   letter-spacing: 0.01em;
   font-weight: 760;

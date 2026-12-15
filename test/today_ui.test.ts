@@ -52,6 +52,41 @@ function rawHttpGet(
 }
 
 describe('modules/today + new life APIs + local UI server security', () => {
+  it('reads only a matching portal name for the greeting without changing the signed-in account', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-greeting-'));
+    try {
+      let calls = 0;
+      const d = { account: '', user_number: 'demo-a', user_name: '  林同学  ' };
+      const fetchImpl: FetchLike = async () => {
+        calls++;
+        return new Response(JSON.stringify({ e: 0, d }));
+      };
+      const auth = new UestcAuth({ store: new ConfigStore(tmp), httpConfig: { fetchImpl } });
+      const life = new CampusLifeService(auth, new SubsystemManager(auth));
+      auth.setPrincipal('demo-a');
+      assert.equal(await life.getPortalDisplayName(), undefined);
+      assert.equal(calls, 0);
+      auth.cookies.setManual({
+        name: 'CASTGC', value: 'TGT-mock', domain: 'idas.uestc.edu.cn',
+        hostOnly: true, path: '/', secure: true, httpOnly: true,
+      });
+      auth.markSubsystemReady('online');
+      assert.equal(await life.getPortalDisplayName(), '林同学');
+      for (const value of ['', '  ', 'demo-a', '123456']) {
+        d.user_name = value;
+        assert.equal(await life.getPortalDisplayName(), undefined);
+      }
+      d.user_name = '其他同学';
+      d.user_number = 'demo-b';
+      assert.equal(await life.getPortalDisplayName(), undefined);
+      assert.equal(auth.getPrincipal(), 'demo-a');
+      assert.deepEqual(await life.getPortalUserInfo(), d);
+      assert.equal(auth.getPrincipal(), 'demo-b');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('filterClassesForDay, computeUpcomingExams, and getNextBusSchedule compute accurate timelines', () => {
     const courses = [
       {
@@ -110,7 +145,8 @@ describe('modules/today + new life APIs + local UI server security', () => {
         const url = String(input);
         if (url.includes('actionCasLogin')) return new Response('ok', { status: 200 });
         if (url.includes('/site/user_info')) {
-          return new Response(JSON.stringify({ e: 0, d: { account: '2026310208026' } }), { status: 200 });
+          const d = { account: '2026310208026', user_name: '模拟姓名', depart_name: '模拟院系' };
+          return new Response(JSON.stringify({ e: 0, d }), { status: 200 });
         }
         if (url.includes('/site/bedroom')) {
           return new Response(
@@ -294,8 +330,13 @@ describe('modules/today + new life APIs + local UI server security', () => {
           Cookie: cookiePair,
         });
         assert.equal(dashRes.status, 200);
-        const dashJson = JSON.parse(dashRes.body) as { ok: boolean; data: { courses: unknown[] } };
+        const dashJson = JSON.parse(dashRes.body) as {
+          ok: boolean; data: { courses: unknown[]; brief: { displayName?: string } };
+        };
         assert.equal(dashJson.ok, true);
+        assert.equal(dashJson.data.brief.displayName, '模拟姓名');
+        assert.doesNotMatch(dashRes.body, /模拟院系/);
+        assert.ok(!('displayName' in brief));
         assert.equal(dashJson.data.courses.length, 1);
 
         const icsRes = await rawHttpGet(ui.port, '/api/ics/schedule', {
@@ -367,6 +408,7 @@ describe('modules/today + new life APIs + local UI server security', () => {
         const exportedHtml = fs.readFileSync(exported.file, 'utf8');
         assert.ok(!exportedHtml.includes('微积分</script>'), 'script breakout must be escaped in static JSON');
         assert.ok(exportedHtml.includes('\\u003c/script\\u003e'));
+        assert.ok(!exportedHtml.includes('模拟姓名'));
         assert.ok(exportedHtml.includes('http-equiv="Content-Security-Policy"'), 'static HTML must include CSP meta');
         assert.ok(!exportedHtml.includes('202600010001'), 'static HTML must mask student principal');
         assert.ok(!exportedHtml.includes('90012345'), 'static HTML must mask ecard cardNo');

@@ -425,7 +425,11 @@ export async function startUiServer(
     }
 
     if (req.method === 'GET' && url.pathname === '/api/dashboard') {
-      const brief = await deps.today.buildBrief({ offline: false });
+      // Only the authenticated live view requests a name. A portal error must not block the dashboard.
+      const [brief, displayName] = await Promise.all([
+        deps.today.buildBrief({ offline: false }),
+        deps.life.getPortalDisplayName().catch(() => undefined),
+      ]);
       const cache = loadOwnAcademicCache(deps);
       let powerTrend = null;
       let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
@@ -441,7 +445,7 @@ export async function startUiServer(
         {
           ok: true,
           data: {
-            brief,
+            brief: { ...brief, displayName },
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
             powerTrend,
