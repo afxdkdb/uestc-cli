@@ -1000,7 +1000,7 @@ export class CampusLifeService {
     });
   }
 
-  getCalendar(options: { year?: string; icsPath?: string; xlsxPath?: string; nowDate?: Date } = {}): {
+  getCalendar(options: { overrides?: CampusCalendarTerm[]; year?: string; icsPath?: string; xlsxPath?: string; nowDate?: Date } = {}): {
     today: string;
     currentTerm: CampusCalendarTerm | null;
     currentWeek: number | null;
@@ -1013,13 +1013,14 @@ export class CampusLifeService {
     const todayIso = bjNow.toISOString().slice(0, 10);
     const todayUtc = parseIsoDate(todayIso);
 
-    const terms = options.year
-      ? UESTC_CALENDAR_REFERENCE.filter((t) => t.academicYear === options.year)
-      : [...UESTC_CALENDAR_REFERENCE];
+    const calendar = [...(options.overrides ?? []), ...UESTC_CALENDAR_REFERENCE].filter(
+      (t, i, all) => all.findIndex(other => other.academicYear===t.academicYear &&
+        other.semester.slice(0,4)===t.semester.slice(0,4)) === i);
+    const terms = options.year ? calendar.filter(t=>t.academicYear===options.year) : calendar;
 
     let currentTerm: CampusCalendarTerm | null = null;
     let currentWeek: number | null = null;
-    for (const term of UESTC_CALENDAR_REFERENCE) {
+    for (const term of calendar) {
       const start = parseIsoDate(term.startDate);
       const diffDays = Math.floor((todayUtc.getTime() - start.getTime()) / (24 * 3600 * 1000));
       const week = Math.floor(diffDays / 7) + 1;

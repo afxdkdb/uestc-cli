@@ -13,7 +13,7 @@ export const preferences = String.raw`
     if (start < end ? nowTime >= start && nowTime < end : start !== end && (nowTime >= start || nowTime < end))
       return;
     const sent = read(owner + '-sent', []),
-      uid = nowDay + key;
+      uid = (key.startsWith('ev') ? '' : nowDay) + key;
     if (sent.includes(uid)) return;
     try {
       const n = new Notification('成电校园 · ' + title, {
@@ -47,6 +47,11 @@ export const preferences = String.raw`
   }
   function reminders(departures) {
     if (!prefs.reminders) return;
+    if (prefs.background && state.hasTray && trayOnline) {
+      if (state.brief.power?.live && state.brief.power.remainingEnergyKwh < (prefs.lowPower ?? 10))
+        alertOnce('power', '宿舍余电不足', '请及时查看宿舍电量');
+      return;
+    }
     for (const event of index) {
       if (event.done || !event.from) continue;
       const delta = Math.ceil((when(event.date, event.from) - Date.now()) / 60000);
@@ -54,7 +59,8 @@ export const preferences = String.raw`
       for (const k of keys) {
         const [key, , d] = times[k],
           lead = prefs[key] ?? d;
-        if (lead > 0 && delta > 0 && delta <= lead && delta > lead - 4)
+        if (k === 1 && delta <= (prefs.examSoon ?? 120)) continue;
+        if (lead > 0 && delta > 0 && delta <= lead)
           alertOnce(
             'ev' + k + event.date + event.from + event.name,
             event.kind + '提醒',
@@ -141,7 +147,7 @@ export const preferences = String.raw`
     const settings = box(
       'desk-box',
       flex(check('启用桌面提醒', 'reminders'), check('新成绩', 'newGrades'), check('新公告', 'newNews')),
-      help('在线页面保持打开时生效。提前量以分钟计，填 0 可停用该项。关闭或休眠期间可改用系统日历提醒。'),
+      help('浏览器提醒需要保留页面。提前量以分钟计，填 0 可停用该项。开启托盘后台提醒后由托盘负责定时提醒。'),
       t,
       q,
       flex(
@@ -193,13 +199,28 @@ export const preferences = String.raw`
           redraw();
         })
       ),
+      flex(
+        field(
+          '考试周首页',
+          'examMode',
+          [
+            ['auto', '考前 14 天显示'],
+            ['off', '关闭'],
+          ],
+          'auto'
+        )
+      ),
+      uiOptions(),
       node('h3', '首页摘要卡片'),
       help('可直接拖动首页卡片，或使用下方按钮排序。'),
       layoutEditor(),
       node('h3', '桌面提醒与免打扰'),
       settings,
+      trayControls(),
       node('h3', '数据更新'),
       updateList(),
+      calendarSettings(),
+      dataSettings(),
       help(
         '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
       )
@@ -295,7 +316,11 @@ export const preferences = String.raw`
     if (!document.hidden || !prefs.reminders || !state.brief) return;
     const iso = bj(),
       date = iso.slice(0, 10);
-    if (date !== state.brief.beijingDate) return;
+    if (date !== state.brief.beijingDate) {
+      nowDay = date;
+      if (!busy && !pendingMessageReads.size && !$('loginDialog').open && !noticeDialog.open)
+        void refresh('refresh');
+    }
     nowTime = iso.slice(11, 16);
     const kind = busDayType(new Date(iso).getUTCDay());
     const routes = state.brief.nextBus?.departures || [];

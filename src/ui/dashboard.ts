@@ -1,8 +1,19 @@
+import { accountView } from './accountView.js';
+import { timetableView } from './timetableView.js';
+import { messageViews } from './messageViews.js';
+import { examViews } from './examViews.js';
 import type { AcademicCacheStore, PowerSnapshot } from '../core/config.js';
 import type { PowerTrendReport } from '../modules/power.js';
 import { SHUTTLE_DEPARTURES } from '../modules/life.js';
 import type { TodayBriefReport } from '../modules/today.js';
 import { campus, campusEmblem, dashboardTemplates, icon } from './art.js';
+import { gradeAnalytics } from './gradeAnalytics.js';
+import { examFocus } from './examFocus.js';
+import { coursePlan } from './coursePlan.js';
+import { noticeExtras } from './noticeExtras.js';
+import { finance } from './finance.js';
+import { personalize } from './personalize.js';
+import { trayBridge } from './trayBridge.js';
 import { deskCore } from './deskCore.js';
 import { planner } from './planner.js';
 import { study } from './study.js';
@@ -11,6 +22,7 @@ import { preferences } from './preferences.js';
 import { mailPanel } from './mailPanel.js';
 import { inboxTools } from './inboxTools.js';
 import { syncTools } from './syncTools.js';
+import { upgradesStyle } from './upgradesStyle.js';
 import { deskStyle } from './deskStyle.js';
 import { dashboardStyles } from './dashboard-styles.js';
 
@@ -75,6 +87,7 @@ const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 
 export function renderDashboardHtml(options: {
   nonce: string;
+  progressive?: boolean;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
@@ -105,7 +118,7 @@ ${staticCspMeta}
   }
 </script>
 <title>成电校园 · UESTC Campus</title>
-<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle}</style>
+<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle}</style>
 </head>
 <body>
 <a class="skip" href="#main">跳至主要内容</a>
@@ -207,7 +220,7 @@ ${staticCspMeta}
     正在读取校园数据…
   </div>
   <section class="view active" id="view-today">
-    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="nowStrip"></div>'}
+    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="examFocus" class="desk-sensitive" hidden></div><div id="nowStrip"></div>'}
     <div class="kpis" id="kpiStrip"></div>
     ${staticSnapshot ? '' : '<div class="desk-updates" id="deskUpdates" aria-label="点击单独刷新"></div>'}
     <div class="grid-2">
@@ -292,6 +305,7 @@ ${staticCspMeta}
         </div>
         <button class="link" data-export="schedule">${icon('download')}导出课表</button>
       </div>
+      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="btnCoursePlan">管理课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
       <div class="drawer" id="courseDrawer"></div>
       <div class="tt-wrap" id="ttContainer" role="region" aria-label="每周课程，左右滚动查看各天" tabindex="0"></div>
     </article>
@@ -326,6 +340,7 @@ ${staticCspMeta}
         <label>同步考试类型<select id="deskExamType">
         <option value="all">全部考试</option><option value="1">期末</option><option value="2">期中</option>
         <option value="3">补考</option><option value="4">缓考</option></select></label>
+        <button class="desk-btn" data-desk="revision">复习计划</button>
         <button class="desk-btn" id="syncExamsOnly">更新考表</button>
         <button class="desk-btn" data-desk="grade">成绩与绩点</button>
         <button class="desk-btn" data-desk="room">查空教室</button></div>`}
@@ -482,6 +497,7 @@ ${staticSnapshot ? '' : deskModal}
     <span id="readerLabel">${icon('speaker')}校园通知</span>
     <button type="button" class="icon-btn" id="closeNotice" aria-label="关闭通知详情">${icon('close')}</button>
   </div>
+  ${staticSnapshot?'':'<aside id="readerList" aria-label="切换阅读内容"></aside>'}
   <article id="noticeArticle" tabindex="0">
     <h2 id="noticeTitle"></h2>
     <p class="meta" id="noticeDate"></p>${staticSnapshot ? '' : '<div class="desk-flex" id="noticeActions"></div>'}
@@ -538,6 +554,7 @@ ${bootstrapCode}
     ['5', '14:30'], ['6', '15:20'], ['7', '16:20'], ['8', '17:10'],
     ['9', '19:30'], ['10', '20:20'], ['11', '21:10'], ['12', '22:00'],
   ];
+  const progressive = ${!!options.progressive && !staticSnapshot};
   const DAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const state = {
     brief: null,
@@ -590,7 +607,7 @@ ${bootstrapCode}
     const resp = await fetch(path, { credentials: 'same-origin', signal });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
-      throw new Error((j.error && j.error.message) || ('HTTP ' + resp.status));
+      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind});
     }
     return j.data;
   }
@@ -604,7 +621,7 @@ ${bootstrapCode}
     });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
-      throw new Error((j.error && j.error.message) || ('HTTP ' + resp.status));
+      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind});
     }
     return j.data;
   }
@@ -674,6 +691,7 @@ ${bootstrapCode}
       text('', b.weekdayLabel || '')
     );
     if (state.currentWeek) $('hdrMeta').append(text('week current-week', '第 ' + state.currentWeek + ' 周'));
+    desk?.heroStatus();
     if (state.isStatic) $('hdrMeta').append(text('week', '离线'));
   }
 
@@ -705,7 +723,7 @@ ${bootstrapCode}
         ]),
       ]);
       box.append(alert);
-      if (a.level === 'danger' || a.level === 'warn') hot.append(alert.cloneNode(true));
+      if ((a.level === 'danger' || a.level === 'warn') && !(a.category==='exam' && $('main').dataset.page==='today' && $('examFocus') && !$('examFocus').hidden)) hot.append(alert.cloneNode(true));
     }
     if (!items.length) box.append(named('p', 'meta', '目前没有新提醒。'));
     $('libLoanBadge').textContent = b.loans ? '在借 ' + b.loans.currentLoanCount + ' 册' : '';
@@ -717,7 +735,7 @@ ${bootstrapCode}
       c = b.ecard,
       x = (b.upcomingExams || [])[0],
       i = b.inbox;
-    const missing = state.health === 'expired' ? '登录已过期' : state.health === 'signed-out' ? '请先登录'
+    const missing = state.health === 'checking'?'加载中':state.health === 'expired' ? '登录已过期' : state.health === 'signed-out' ? '请先登录'
       : state.health === 'unknown' ? '连接待确认' : state.health === 'active' ? '未能获取' : '暂无数据';
     const target = $('kpiStrip');
     clear(target);
@@ -736,8 +754,11 @@ ${bootstrapCode}
           $('art-' + art).content.firstElementChild.cloneNode(true),
         ]
       );
+      const pending=desk?.pendingModules.has(({mail:'inbox'})[art] || art);
+      if(pending) tile.classList.add('updating');
       tile.dataset.originalTitle = tile.title;
       target.append(tile);
+      desk?.tileDetail(tile,art,value);
     }
     const powerNote = p
       ? [
@@ -841,235 +862,7 @@ ${bootstrapCode}
         : '本学期课程';
   }
 
-  function examDate(raw) {
-    const date = /^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})(?!\\d)/.exec(String(raw).trim());
-    if (!date) return '';
-    const day = date[1] + '-' + date[2].padStart(2, '0') + '-' + date[3].padStart(2, '0');
-    const stamp = Date.parse(day + 'T00:00:00Z');
-    return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === day ? day : '';
-  }
-
-  function termExam(ex, today, time) {
-    const day = examDate(ex.date);
-    const raw = String(ex.timeRange || '').replace(/：/g, ':');
-    const range = /(\\d{1,2}:[0-5]\\d)\\s*[-~至–—～]\\s*(\\d{1,2}:[0-5]\\d)/.exec(raw);
-    const start = range ? range[1].padStart(5, '0') : '';
-    const end = range ? range[2].padStart(5, '0') : '';
-    // Without a known end time, keep the exam pending through the exam day.
-    const finished = Boolean(day && (day < today || (day === today && end && time >= end)));
-    return { ...ex, day, start, end, finished };
-  }
-
-  const examFilter = $('examFilter');
-  const examView = $('btnExamView');
-  const monthNav = $('examMonthNav');
-  const prevMonth = $('btnPrevExamMonth');
-  const nextMonth = $('btnNextExamMonth');
-  const thisMonth = $('btnThisExamMonth');
-  let termSource, termRows = [], termToday, calendarView = false, selectedExamMonth;
-  function updateTermExams(today, time) {
-    const exams = state.exams.length ? state.exams : state.brief.upcomingExams || [];
-    const rows = exams.map(ex => termExam(ex, today, time));
-    if (exams === termSource && today === termToday && rows.every((ex, i) => ex.finished === termRows[i].finished)) return;
-    termToday = today;
-    termSource = exams;
-    termRows = rows;
-    const done = termRows.filter(ex => ex.finished).length;
-    $('examTotal').textContent = termRows.length;
-    $('examFinished').textContent = done;
-    $('examPending').textContent = termRows.length - done;
-    renderTermExams();
-  }
-
-  function renderTermExams() {
-    const mode = examFilter.querySelector(':checked').value;
-    const visible = termRows.filter(ex => mode === 'all' || ex.finished === (mode === 'finished'));
-    const box = $('allExamsList');
-    if (!calendarView || !visible.length) monthNav.hidden = true;
-    if (termRows.length && !visible.length) {
-      clear(box);
-      return empty(box, 'exam', mode === 'finished' ? '暂无已考完的考试' : '本学期考试已全部结束', '', 'yellow');
-    }
-    if (calendarView && visible.length) return renderExamCalendar(box, visible);
-    renderExamsList(box, visible);
-  }
-
-  examView.addEventListener('click', () => {
-    calendarView = !calendarView;
-    examView.replaceChildren(
-      icon(calendarView ? 'list' : 'calendar'),
-      calendarView ? '切换为列表显示' : '切换为日历显示'
-    );
-    renderTermExams();
-  });
-
-  for (const button of [prevMonth, nextMonth, thisMonth]) {
-    button.addEventListener('click', () => {
-      selectedExamMonth = button.value;
-      renderTermExams();
-      if (button.disabled) (prevMonth.disabled ? nextMonth : prevMonth).focus({ preventScroll: true });
-    });
-  }
-
-  function examEvent(ex) {
-    const when = ex.start ? ex.start + '–' + ex.end : ex.timeRange || '时间待定';
-    const location = [ex.address, ex.seat ? '座位 ' + ex.seat : '', ex.status !== '正常' && ex.status].filter(Boolean);
-    return el('div', { className: 'exam-event ' + (ex.finished ? 'green' : 'yellow') }, [
-      named('div', 'exam-event-time', when),
-      named('strong', '', ex.courseName),
-      location.length ? named('div', '', location.join(' · ')) : null,
-      ex.finished ? named('div', 'exam-done', '已考完') : null,
-    ]);
-  }
-
-  function renderExamCalendar(box, visible) {
-    clear(box);
-    const months = new Map();
-    const undated = [];
-    for (const ex of visible) {
-      if (!ex.day) {
-        undated.push(ex);
-        continue;
-      }
-      const month = ex.day.slice(0, 7);
-      if (!months.has(month)) months.set(month, []);
-      months.get(month).push(ex);
-    }
-    const current = termToday.slice(0, 7);
-    const followCurrent = selectedExamMonth === 'current';
-    // Only an explicit jump to this month can show a month without matching exams.
-    if (followCurrent && months.size && !months.has(current)) months.set(current, []);
-    const keys = [...months.keys()].sort();
-    monthNav.hidden = !keys.length;
-    if (keys.length) {
-      if (!followCurrent && !months.has(selectedExamMonth)) selectedExamMonth = undefined;
-      const month = followCurrent ? current : selectedExamMonth || keys.find(key => key >= current) || keys.at(-1);
-      thisMonth.disabled = month === current;
-      const index = keys.indexOf(month);
-      prevMonth.value = keys[index - 1] || '';
-      nextMonth.value = keys[index + 1] || '';
-      prevMonth.disabled = !prevMonth.value;
-      nextMonth.disabled = !nextMonth.value;
-      const exams = months.get(month);
-      exams.sort((a, b) => a.day.localeCompare(b.day) || (a.start || '24:00').localeCompare(b.start || '24:00'));
-      box.append(examMonth(month, exams));
-    }
-    if (undated.length) {
-      const list = el('div');
-      renderExamsList(list, undated);
-      box.append(el('section', { className: 'exam-undated' }, [
-        named('h3', '', '日期待定'), list,
-      ]));
-    }
-  }
-
-  function examMonth(month, exams) {
-    // Calendar dates are Beijing civil dates. UTC arithmetic keeps them independent of the browser timezone.
-    const cursor = new Date(month + '-01T00:00:00Z');
-    const label = cursor.getUTCFullYear() + ' 年 ' + (cursor.getUTCMonth() + 1) + ' 月';
-    const offset = (cursor.getUTCDay() + 6) % 7;
-    cursor.setUTCMonth(cursor.getUTCMonth() + 1, 0);
-    const days = cursor.getUTCDate();
-    const body = el('tbody');
-    const agenda = el('div', { className: 'exam-agenda' });
-    const table = el('table', { className: 'exam-calendar', 'aria-label': label + '考试日历' }, [
-      el('thead', {}, [el('tr', {}, DAYS.map(day => el('th', { scope: 'col', text: day })))]),
-      body,
-    ]);
-    for (let week = 1 - offset; week <= days; week += 7) {
-      const row = el('tr');
-      for (let day = week; day < week + 7; day++) {
-        if (day < 1 || day > days) {
-          row.append(el('td', { className: 'outside' }));
-          continue;
-        }
-        const date = month + '-' + String(day).padStart(2, '0');
-        const entries = exams.filter(ex => ex.day === date);
-        const cell = el('td', { 'data-date': date, 'aria-current': date === termToday ? 'date' : null });
-        const number = el('time', { datetime: date, text: day });
-        cell.append(number);
-        if (entries.length) {
-          // Small screens keep the seven-day grid and move the full details directly below it.
-          const details = el('div', { id: 'exams-' + date, tabindex: -1 });
-          renderExamsList(details, entries);
-          agenda.append(details);
-          const jump = el('button', {
-            type: 'button',
-            className: 'exam-jump ' + (entries.every(ex => ex.finished) ? 'green' : 'yellow'),
-            'aria-label': label + day + ' 日，查看 ' + entries.length + ' 场考试',
-            'aria-controls': details.id,
-            onclick: () => {
-              details.focus({ preventScroll: true });
-              details.scrollIntoView({ block: 'nearest' });
-            },
-          }, [String(day), named('small', '', entries.length + ' 场')]);
-          cell.append(jump, ...entries.map(examEvent));
-        }
-        row.append(cell);
-      }
-      body.append(row);
-    }
-    $('examMonthLabel').textContent = label;
-    $('examMonthCount').textContent = exams.length + ' 场考试';
-    return el('section', { className: 'exam-month' }, [table, agenda]);
-  }
-
-  examFilter.addEventListener('change', renderTermExams);
-  // Capture a horizontal drag so the radio at release wins, even on touch screens.
-  let examStartX = null;
-  examFilter.addEventListener('pointerdown', e => {
-    if (e.isPrimary && e.button === 0) examStartX = e.clientX;
-  });
-  examFilter.addEventListener('pointermove', e => {
-    if (e.isPrimary && e.buttons === 1 && examStartX !== null && Math.abs(e.clientX - examStartX) > 10)
-      examFilter.setPointerCapture(e.pointerId);
-  });
-  examFilter.addEventListener('pointercancel', () => { examStartX = null; });
-  examFilter.addEventListener('pointerup', e => {
-    if (!e.isPrimary) return;
-    examStartX = null;
-    if (!examFilter.hasPointerCapture(e.pointerId)) return;
-    const label = document.elementFromPoint(e.clientX, e.clientY)?.closest('#examFilter label');
-    if (label) label.click();
-  });
-
-  function renderExamsList(box, exams) {
-    clear(box);
-    if (!exams?.length) {
-      empty(
-        box,
-        'exam',
-        hasExams() ? '暂无考试安排' : '考表尚未加载',
-        hasExams() || state.isStatic ? '' : '同步课表后可查看考试时间和地点。',
-        'yellow'
-      );
-      return;
-    }
-    for (const ex of exams) {
-      const d = ex.daysLeft,
-        dt = String(ex.day ?? ex.date ?? '').match(/^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})/);
-      const flag = d == null ? ex.status || '' : d === 0 ? '今天' : d > 0 ? d + ' 天后' : '已结束';
-      const term = ex.finished != null;
-      const extra = [
-        dt ? null : ex.date, ex.timeRange, ex.address, ex.seat ? '座位 ' + ex.seat : '',
-        term && ex.status !== '正常' ? ex.status : '',
-      ].filter(Boolean);
-      box.append(
-        el('div', { className: ex.finished ? 'exam finished' : 'exam' }, [
-          dt
-            ? el('div', { className: 'time-block', title: ex.date }, [
-                named('small', '', dt[1]),
-                text('', Number(dt[2]) + '/' + Number(dt[3])),
-              ])
-            : null,
-          el('div', {}, [named('div', 'row-title', ex.courseName), named('div', 'row-sub', extra.join(' · '))]),
-          term
-            ? chip(ex.finished ? '已考完' : '未考完', ex.finished ? 'ok' : '')
-            : flag ? chip(flag, d != null && d <= 7 && d >= 0 ? 'warn' : '') : null,
-        ])
-      );
-    }
-  }
+  ${examViews}
 
   function renderBusList(box, departures, full = false) {
     clear(box);
@@ -1257,584 +1050,11 @@ ${bootstrapCode}
     updateNoticeStatus();
   });
 
-  const noticeDialog = $('noticeDialog');
-  let pendingNotice = null;
+  ${messageViews}
 
-  let activeMessage = null;
-  const pendingMessageReads = new Set();
+  ${timetableView}
 
-  function focusMessage(index) {
-    const rows = $('inboxMessagesList').querySelectorAll('button');
-    const target = rows[Math.min(index, rows.length - 1)] || $('msgFilter').querySelector('[aria-pressed=true]');
-    target?.focus({ preventScroll: true });
-  }
-
-  function closeNotice() {
-    pendingNotice?.abort();
-    pendingNotice = null;
-    noticeDialog.close();
-    if (activeMessage) focusMessage(activeMessage.index);
-    activeMessage = null;
-    desk?.closeMailReader();
-    clear($('noticeBody'));
-    $('messageOriginal').removeAttribute('href');
-  }
-  $('closeNotice').addEventListener('click', closeNotice);
-  noticeDialog.addEventListener('cancel', closeNotice);
-
-  function showReader(title, meta, inbox) {
-    pendingNotice?.abort();
-    noticeDialog.classList.toggle('message-reader', inbox);
-    if (desk) $('noticeActions').replaceChildren();
-    $('readerLabel').replaceChildren(icon(inbox ? 'mail' : 'speaker'), inbox ? '校园收件箱' : '校园通知');
-    $('noticeTitle').textContent = title;
-    $('noticeDate').textContent = meta;
-    $('noticeBody').removeAttribute('aria-busy');
-    $('messageOriginal').hidden = true;
-    $('messageStatus').textContent = '';
-    $('retryNotice').hidden = true;
-    if (!noticeDialog.open) noticeDialog.showModal();
-    $('closeNotice').focus({ preventScroll: true });
-    $('noticeArticle').scrollTop = 0;
-  }
-
-  function renderReaderBody(parts) {
-    const content = document.createDocumentFragment();
-    for (const part of parts) {
-      content.append(isSafeCampusUrl(part.href)
-        ? el('a', { href: part.href, target: '_blank', rel: 'noopener noreferrer', text: part.text })
-        : document.createTextNode(part.text));
-    }
-    $('noticeBody').replaceChildren(content);
-  }
-
-  function noticeMeta(n, date = n.publishTime) {
-    return [n.department || (n.source === '学工部' ? n.source : n.source && '教务处 · ' + n.source), date].filter(Boolean).join(' · ');
-  }
-
-  async function openNotice(n) {
-    const body = $('noticeBody'), retry = $('retryNotice');
-    body.textContent = '正在读取通知…';
-    showReader(n.title, noticeMeta(n), false);
-    desk?.noticeActions(n);
-    if (isSafeCampusUrl(n.originalUrl)) {
-      $('messageOriginal').href = n.originalUrl;
-      $('messageOriginal').hidden = false;
-    }
-    body.setAttribute('aria-busy', 'true');
-    const request = new AbortController();
-    pendingNotice = request;
-    try {
-      const detail = await apiGet('/api/notice/detail?id=' + encodeURIComponent(n.id), request.signal);
-      if (request.signal.aborted || !noticeDialog.open) return;
-      if (detail?.id !== n.id || !detail.parts?.length) throw Error('未能读取对应的通知正文');
-      $('noticeTitle').textContent = detail.title || n.title;
-      $('noticeDate').textContent = noticeMeta(n, detail.publishTime || n.publishTime);
-      renderReaderBody(detail.parts);
-      desk?.bodies.set(n.key, detail.parts.map(p => p.text).join(' '));
-      markNoticesRead([n], false);
-    } catch (error) {
-      if (request.signal.aborted || !noticeDialog.open) return;
-      body.textContent = error instanceof TypeError ? '无法连接控制台，请检查本机服务后重试。' : '读取失败。' + error.message;
-      retry.onclick = () => openNotice(n);
-      retry.hidden = false;
-    } finally {
-      if (pendingNotice === request) {
-        pendingNotice = null;
-        body.removeAttribute('aria-busy');
-      }
-    }
-  }
-
-  function renderNotices(box, notices, brief) {
-    clear(box);
-    if (!notices.length) {
-      const missing = state.brief.jwcUnavailable?.includes(noticeSource);
-      return empty(box, 'speaker', missing ? '请稍后刷新数据重试' : '暂无' + (noticeSource || '校园通知'), '', 'green');
-    }
-    for (const n of notices) {
-      const title = named('span', 'row-title', n.title);
-      noticeRows.set(title, n.key);
-      if (desk?.flagged(n, 'saved')) title.prepend(chip('收藏', 'ok'));
-      if (n.isTop || desk?.flagged(n, 'pinned')) title.prepend(chip('置顶', 'accent'));
-      if (n.source && !noticeSource) title.prepend(chip(n.source.replace(/公告$/, ''), n.source === '学生事务公告' ? 'ok' : 'accent'));
-      const canOpen = !state.isStatic && /^(?:[1-9][0-9]{0,19}|xgb:[0-9a-f]{32}|jwc:[1-9][0-9]{3}:[1-9][0-9]{0,11})$/.test(n.id);
-      const date = String(n.publishTime || '');
-      const dt = brief ? date.match(/^\\d{4}[-/.](\\d{1,2}[-/.]\\d{1,2})/)?.[1] : null;
-      box.append(
-        el(canOpen ? 'button' : 'div', {
-          className: 'row notice',
-          ...(canOpen ? { type: 'button', 'aria-haspopup': 'dialog', 'aria-controls': 'noticeDialog', onclick: () => openNotice(n) }
-            : { title: state.isStatic ? '请在在线控制台查看正文' : '缺少有效的通知编号' }),
-        }, [
-          title,
-          el('span', { className: 'meta', title: date }, [dt || date, canOpen ? icon('right') : null]),
-        ])
-      );
-    }
-  }
-
-  function renderTodayView() {
-    const b = state.brief;
-    renderClassList($('todayClassesList'), b.todayClasses, '今天');
-    renderClassList($('tomorrowClassesList'), b.tomorrowClasses, '明天');
-    updateClassDay();
-    renderExamsList($('todayExamsList'), b.upcomingExams);
-    updateBusPanel();
-    renderNoticePanels();
-  }
-
-  function renderNoticePanels() {
-    const hasJwc = state.notices.some(n => n.source);
-    const unavailable = state.brief.jwcUnavailable || [];
-    if (!hasJwc) noticeSource = '';
-    for (const bar of document.querySelectorAll('.notice-filters')) {
-      bar.hidden = !hasJwc;
-      for (const button of bar.querySelectorAll('button')) {
-        button.setAttribute('aria-pressed', String(button.dataset.noticeSource === noticeSource));
-      }
-    }
-    for (const warning of document.querySelectorAll('.notice-warning')) {
-      warning.hidden = !unavailable.length;
-      warning.textContent = unavailable.length ? '教务处' + unavailable.join('、') + '暂时无法加载' : '';
-    }
-    const notices = currentNotices();
-    renderNotices($('todayNoticesList'), notices.slice(0, 5), true);
-    renderNotices($('inboxNoticesList'), desk ? desk.newsPage(notices) : notices, false);
-    updateNoticeStatus();
-  }
-
-  for (const button of document.querySelectorAll('[data-notice-source]')) {
-    button.addEventListener('click', () => {
-      desk?.clearSource();
-      noticeSource = button.dataset.noticeSource;
-      renderNoticePanels();
-    });
-  }
-
-  async function openInboxMessage(message, index) {
-    const { id, detail } = message;
-    const inbox = state.brief.inbox;
-    if (state.isStatic || !detail) return;
-    activeMessage = { id, index };
-    const hasOriginal = isSafeCampusUrl(detail.originalUrl);
-    const hasBody = detail.parts.length > 0;
-    showReader(detail.title || message.title, [message.sourceName, message.time].filter(Boolean).join(' · '), true);
-    if (hasBody) renderReaderBody(detail.parts);
-    else $('noticeBody').textContent = hasOriginal ? '请打开原文查看详情。' : '这条消息未附带正文。';
-    if (hasOriginal) {
-      const link = $('messageOriginal');
-      link.href = detail.originalUrl;
-      link.hidden = false;
-    }
-    if (message.hasRead || (!hasBody && !hasOriginal) || !/^[1-9][0-9]{0,19}$/.test(id)) return;
-    const status = $('messageStatus');
-    if (busy) {
-      status.textContent = '数据更新中，已读状态未同步，请稍后重新打开。';
-      return;
-    }
-    status.textContent = '正在同步已读状态…';
-    if (pendingMessageReads.has(id)) return;
-    pendingMessageReads.add(id);
-    let confirmed = false;
-    updateControls();
-    try {
-      const result = await apiPost('/api/inbox/read?id=' + encodeURIComponent(id));
-      if (result?.marked !== true) throw Error('未确认已读状态');
-      if (inbox !== state.brief.inbox) return;
-      for (const item of inbox.messages) {
-        if (item.id === id) item.hasRead = true;
-      }
-      if (inbox.unreadPreview) inbox.unreadPreview = inbox.unreadPreview.filter(m => m.id !== id);
-      confirmed = true;
-      inbox.unreadMessages = Math.max(0, inbox.unreadMessages - 1);
-      if (activeMessage?.id === id) status.textContent = '';
-      renderInboxView();
-      renderKpis();
-    } catch {
-      const warning = '已读状态未确认，请刷新后核对。';
-      if (activeMessage?.id === id) status.textContent = warning;
-      else if (!noticeDialog.open) showToast(warning);
-    } finally {
-      pendingMessageReads.delete(id);
-      updateControls();
-      if (confirmed && !pendingMessageReads.size) desk?.refillUnread();
-    }
-  }
-
-  function renderInboxView() {
-    const inbox = state.brief?.inbox,
-      box = $('inboxMessagesList');
-    const unread = state.filter === 'unread';
-    const all = inbox?.messages || [];
-    const rows = unread ? (inbox?.unreadPreview ?? all.filter(m => !m.hasRead)) : all;
-    const messages = desk ? desk.messagePage(rows, unread) : rows;
-    $('inboxScope').hidden = state.isStatic || !inbox?.unreadMessages;
-    readInbox.title = state.isStatic ? '离线快照无法修改群发消息'
-      : !inbox ? '暂未获取校园消息'
-      : inbox.unreadMessages ? '在融合门户将全部群发消息标为已读，不影响邮件和待办' : '没有未读群发消息';
-    $('inboxSummaryMeta').textContent = inbox
-      ? '未读邮件 ' + inbox.unreadEmails + ' · 待办 ' + inbox.todoCount + ' · 群发 ' + inbox.messageTotal +
-        '（未读 ' + inbox.unreadMessages + '）'
-      : '';
-    const focused = Array.from(box.querySelectorAll('button')).indexOf(document.activeElement);
-    clear(box);
-    if (!messages.length) {
-      const older = unread && inbox?.unreadMessages > 0;
-      const label = !inbox ? '暂未获取校园消息' : !unread ? '暂无群发消息'
-        : older ? '还有 ' + inbox.unreadMessages + ' 条未读群发消息' : '没有未读群发消息';
-      empty(box, 'mail', label, '', 'green');
-      if (older && !state.isStatic) {
-        box.append(el('button', { className: 'link', type: 'button', text: '刷新未读列表', onclick: () => refresh('refresh') }));
-      }
-    }
-    messages.forEach((m, index) => {
-      const canOpen = !state.isStatic && !!m.detail;
-      box.append(
-        el(canOpen ? 'button' : 'div', {
-          className: 'row inbox-message',
-          ...(canOpen ? { type: 'button', 'aria-haspopup': 'dialog', 'aria-controls': 'noticeDialog',
-            onclick: () => openInboxMessage(m, index) } : {}),
-        }, [
-          el('span', { className: 'message-info' }, [
-            named('span', 'row-title', m.title),
-            named('span', 'row-sub', [m.sourceName || '校园通知', m.time].filter(Boolean).join(' · ')),
-          ]),
-          chip(m.hasRead ? '已读' : '未读', m.hasRead ? '' : 'accent'),
-          canOpen ? icon('right') : null,
-        ])
-      );
-    });
-    if (focused !== -1) focusMessage(focused);
-  }
-
-  // Measure the controls above the table in page coordinates, independent of scroll and animations.
-  function fitTimetable() {
-    const wrap = $('ttContainer');
-    if (!wrap.offsetWidth) return;
-    let top = 0;
-    for (let node = wrap; node; node = node.offsetParent) top += node.offsetTop;
-    wrap.style.setProperty('--tt-top', top + 'px');
-  }
-  const timetableObserver = new ResizeObserver(fitTimetable);
-  for (const node of document.querySelectorAll('.topbar, .hero, #loginBar, #problem, #dayChanged, .weekbar, #courseDrawer')) {
-    timetableObserver.observe(node);
-  }
-  window.addEventListener('resize', fitTimetable);
-
-  function renderTimetable() {
-    const week = state.selectedWeek;
-    $('btnPrevWeek').disabled = week <= 1;
-    $('btnNextWeek').disabled = week >= state.maxWeek;
-    $('btnThisWeek').disabled = !state.currentWeek || week === state.currentWeek;
-    const isCurWeek = state.currentWeek !== null && week === state.currentWeek;
-    document.getElementById('weekIndicator').textContent = '第 ' + week + ' 周' + (isCurWeek ? '（本周）' : '');
-    const wrap = document.getElementById('ttContainer');
-    clear(wrap);
-    if (!state.courses || state.courses.length === 0) {
-      const loaded = hasSched();
-      empty(wrap, 'calendar', loaded ? '本学期暂无课程' : '课表尚未加载',
-        state.isStatic || loaded ? '' : '点击「同步课表」获取课程和考试安排。');
-      return;
-    }
-
-    // 按天收集本周课程并合并重叠区间，杜绝同节冲突丢课或 rowspan 错列
-    const dayRaw = Array.from({ length: 8 }, () => []);
-    for (const c of state.courses) {
-      if (!Array.isArray(c?.weeks) || !c.weeks.includes(week) || !Array.isArray(c.slots)) continue;
-      for (const slot of c.slots) {
-        if (!slot || ![slot.dayOfWeek, slot.startSection, slot.endSection].every(Number.isInteger)) continue;
-        const d = slot.dayOfWeek;
-        const s = slot.startSection;
-        const e = Math.min(12, Math.max(s, slot.endSection));
-        if (d < 1 || d > 7 || s < 1 || s > 12) continue;
-        dayRaw[d].push({ course: c, start: s, end: e });
-      }
-    }
-
-    const grid = Array.from({ length: 8 }, () => Array(13).fill(null));
-    const covered = Array.from({ length: 8 }, () => Array(13).fill(false));
-    for (let d = 1; d <= 7; d++) {
-      const list = dayRaw[d];
-      list.sort((a, b) => a.start - b.start || b.end - a.end);
-      const groups = [];
-      for (const item of list) {
-        const prev = groups.length > 0 ? groups[groups.length - 1] : null;
-        if (prev && item.start <= prev.end) {
-          prev.end = Math.max(prev.end, item.end);
-          prev.items.push(item);
-        } else {
-          groups.push({ start: item.start, end: item.end, items: [item] });
-        }
-      }
-      for (const g of groups) {
-        grid[d][g.start] = { span: g.end - g.start + 1, items: g.items };
-        for (let k = g.start; k <= g.end; k++) covered[d][k] = true;
-      }
-    }
-
-    const todayDow = state.brief ? state.brief.dayOfWeek : -1;
-    const table = el('table', { className: 'tt-table', 'aria-label': '第 ' + week + ' 周课表' });
-    const thead = el('thead');
-    const htr = el('tr');
-    htr.appendChild(el('th', { className: 'tt-period', text: '节次' }));
-    for (let d = 1; d <= 7; d++) {
-      const isTodayCol = isCurWeek && d === todayDow;
-      htr.appendChild(el('th', { className: isTodayCol ? 'today-col' : '', text: DAYS[d - 1] + (isTodayCol ? ' · 今天' : '') }));
-    }
-    thead.appendChild(htr);
-    table.appendChild(thead);
-
-    const tbody = el('tbody');
-    for (let sec = 1; sec <= 12; sec++) {
-      const tr = el('tr');
-      const p = PERIODS[sec - 1];
-      tr.appendChild(el('td', { className: 'tt-period num' }, [
-        el('div', { text: '第' + p[0] + '节' }),
-        el('div', { className: 'meta', text: p[1] }),
-      ]));
-      for (let d = 1; d <= 7; d++) {
-        const entry = grid[d][sec];
-        if (entry) {
-          const td = el('td', { className: 'tt-cell', rowspan: entry.span });
-          td.style.gridRow = 'span ' + entry.span;
-          const stack = el('div', { className: 'tt-stack' });
-          const hasConflict = entry.items.length > 1;
-          for (const item of entry.items) {
-            const c = item.course;
-            const fullTip = c.courseName + ' · 第' + item.start + '-' + item.end + '节 · ' + (c.room || '待定') + (c.teacher ? (' · ' + c.teacher) : '');
-            const block = el('button', {
-              type: 'button',
-              title: fullTip,
-              'aria-label': (hasConflict ? '课程冲突 · ' : '') + DAYS[d - 1] + ' · ' + fullTip,
-              'data-day': d, 'data-start': PERIODS[item.start-1][1].split(':').reduce((a,v)=>a*60+Number(v),0),
-              'data-end': PERIODS[item.end-1][1].split(':').reduce((a,v)=>a*60+Number(v),0)+45,
-              className: 'tt-block ' + hashColorClass(c.courseName),
-              onclick: () => showCourseDetail(c, d, item.start, item.end),
-            }, [
-              hasConflict ? el('span', { className: 'tt-conflict-badge', text: '冲突 · 第' + item.start + '-' + item.end + '节' }) : null,
-              el('div', { className: 'tt-name', text: c.courseName }),
-              el('div', { className: 'tt-meta', text: c.room || '教室待定' }),
-              el('div', { className: 'tt-meta', text: c.teacher || '' }),
-            ]);
-            // Grid lines in the merged cell are relative to its first period.
-            block.style.gridRow = (item.start - sec + 1) + ' / span ' + (item.end - item.start + 1);
-            stack.appendChild(block);
-          }
-          td.appendChild(stack);
-          tr.appendChild(td);
-        } else if (!covered[d][sec]) {
-          tr.appendChild(el('td', { className: 'tt-cell' }));
-        }
-      }
-      tbody.appendChild(tr);
-    }
-    table.appendChild(tbody);
-    wrap.appendChild(table);
-    desk?.liveTable();
-    fitTimetable();
-  }
-
-  function showCourseDetail(c, day, s, e) {
-    const drawer = document.getElementById('courseDrawer');
-    clear(drawer);
-    drawer.classList.add('show');
-    drawer.appendChild(el('div', { className: 'section-head' }, [
-      el('strong', { text: c.courseName + (c.courseId ? ('（' + c.courseId + '）') : '') }),
-      el('button', { className: 'btn', text: '关闭', onclick: () => drawer.classList.remove('show') }),
-    ]));
-    drawer.appendChild(el('div', { className: 'meta num', text: '时间：' + DAYS[day - 1] + ' 第' + s + '-' + e + '节 · 教室：' + (c.room || '待定') + ' · 教师：' + (c.teacher || '未知') + ' · 周次：' + (c.weeksText || c.weeks.join(',')) }));
-    drawer.scrollIntoView({ behavior: 'auto', block: 'nearest' });
-  }
-
-  function renderPowerView() {
-    const power = state.brief?.power;
-    const bar = $('energyReadout');
-    clear(bar);
-    if (power) {
-      const metric = (k, v, u) => el('div', {}, [text('meta', k), figures(v, u)]);
-      bar.append(
-        metric(
-          power.live === false ? '剩余电量 · 上次记录' : '剩余电量',
-          power.remainingEnergyKwh?.toFixed(1) ?? '—',
-          '度'
-        ),
-        metric('电费余额', money(power.remainingMoneyCny))
-      );
-      if (power.estimatedDaysRemaining != null) bar.append(metric('预计可用', power.estimatedDaysRemaining, '天'));
-    }
-
-    const chartBox = document.getElementById('powerChartBox');
-    const summaryEl = document.getElementById('powerTrendSummary');
-    clear(chartBox);
-
-    const trend = state.powerTrend;
-    const pts = trend && trend.dailyPoints ? trend.dailyPoints : [];
-    if (pts.length === 0) {
-      empty(chartBox, 'history', '暂无历史记录', state.isStatic ? '' : '查询电费后可在这里查看剩余电量。', 'green');
-      summaryEl.textContent = '';
-    } else {
-      const W = Math.min(640, Math.max(300, window.innerWidth - 64)), H = 240, padL = 56, padR = 28, padT = 22, padB = 34;
-      const vals = pts.map((p) => p.remainingEnergyKwh);
-      const rawMin = Math.min(...vals);
-      const rawMax = Math.max(...vals);
-      const minV = rawMin >= 0 ? Math.max(0, Math.floor(rawMin * 0.9)) : Math.floor(rawMin * 1.1 - 2);
-      const maxV = Math.ceil(Math.max(rawMax, minV + 10) * 1.05);
-      const spanV = Math.max(1, maxV - minV);
-      const plotW = W - padL - padR;
-      const plotH = H - padT - padB;
-
-      const svgNS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-
-      svg.setAttribute('role', 'img');
-      svg.setAttribute('aria-label', '近 30 天剩余电量，最高 ' + rawMax + ' 度，最低 ' + rawMin + ' 度');
-      // Horizontal grid lines (3 ticks)
-      for (let i = 0; i <= 2; i++) {
-        const y = padT + (plotH * i) / 2;
-        const val = maxV - (spanV * i) / 2;
-        const line = document.createElementNS(svgNS, 'line');
-        line.setAttribute('x1', String(padL));
-        line.setAttribute('x2', String(W - padR));
-        line.setAttribute('y1', String(y));
-        line.setAttribute('y2', String(y));
-        line.setAttribute('stroke', 'var(--border)');
-        line.setAttribute('stroke-width', '1');
-        svg.appendChild(line);
-
-        const txt = document.createElementNS(svgNS, 'text');
-        txt.setAttribute('x', String(padL - 8));
-        txt.setAttribute('y', String(y + 4));
-        txt.setAttribute('text-anchor', 'end');
-        txt.setAttribute('fill', 'var(--muted)');
-        txt.setAttribute('font-size', '12');
-        txt.textContent = val.toFixed(0);
-        svg.appendChild(txt);
-      }
-
-      const coords = pts.map((p, idx) => {
-        const x = pts.length === 1 ? padL + plotW / 2 : padL + (plotW * idx) / (pts.length - 1);
-        const y = padT + plotH - ((p.remainingEnergyKwh - minV) / spanV) * plotH;
-        return { x, y, p };
-      });
-
-      if (coords.length > 1) {
-        const area = document.createElementNS(svgNS, 'polygon');
-        area.setAttribute('fill', 'var(--accent-soft)');
-        area.setAttribute(
-          'points',
-          padL + ',' + (H - padB) + ' ' + coords.map((c) => c.x + ',' + c.y).join(' ') + ' ' + (W - padR) + ',' + (H - padB)
-        );
-        area.setAttribute('opacity', '.62');
-        svg.appendChild(area);
-
-        const poly = document.createElementNS(svgNS, 'polyline');
-        poly.setAttribute('fill', 'none');
-        poly.setAttribute('stroke', 'var(--accent)');
-        poly.setAttribute('stroke-width', '2');
-        poly.setAttribute('points', coords.map((c) => c.x.toFixed(1) + ',' + c.y.toFixed(1)).join(' '));
-        svg.appendChild(poly);
-      }
-
-      // 挑选 X 轴日期标签索引，确保相邻标签中心间距 >= 54px，杜绝尾部碰撞
-      const minLabelGap = 62;
-      const pickedIdx = [];
-      for (let idx = 0; idx < coords.length; idx++) {
-        if (pickedIdx.length === 0) {
-          pickedIdx.push(idx);
-          continue;
-        }
-        const prevIdx = pickedIdx[pickedIdx.length - 1];
-        if (idx === coords.length - 1) {
-          if (coords[idx].x - coords[prevIdx].x < minLabelGap && pickedIdx.length > 1) {
-            pickedIdx.pop();
-          }
-          if (coords[idx].x - coords[pickedIdx[pickedIdx.length - 1]].x >= 38) {
-            pickedIdx.push(idx);
-          }
-        } else if (coords[idx].x - coords[prevIdx].x >= minLabelGap) {
-          pickedIdx.push(idx);
-        }
-      }
-      const pickedSet = new Set(pickedIdx);
-
-      coords.forEach((c, idx) => {
-        const dot = document.createElementNS(svgNS, 'circle');
-        dot.setAttribute('cx', c.x.toFixed(1));
-        dot.setAttribute('cy', c.y.toFixed(1));
-        dot.setAttribute('r', coords.length > 12 ? '3' : '4');
-        dot.setAttribute('fill', c.p.recharged ? 'var(--ok)' : 'var(--accent)');
-        const title = document.createElementNS(svgNS, 'title');
-        title.textContent = c.p.date + '：' + c.p.remainingEnergyKwh + ' 度 / ¥' + c.p.remainingMoneyCny + (c.p.recharged ? '（充值）' : '');
-        dot.appendChild(title);
-        svg.appendChild(dot);
-
-        if (pickedSet.has(idx)) {
-          const xlbl = document.createElementNS(svgNS, 'text');
-          xlbl.setAttribute('x', c.x.toFixed(1));
-          xlbl.setAttribute('y', String(H - 10));
-          xlbl.setAttribute('text-anchor', 'middle');
-          xlbl.setAttribute('fill', 'var(--muted)');
-          xlbl.setAttribute('font-size', '12');
-          xlbl.textContent = c.p.date.slice(5);
-          svg.appendChild(xlbl);
-        }
-      });
-
-      chartBox.appendChild(svg);
-      summaryEl.textContent =
-        '宿舍 ' + trend.roomName +
-        ' · 采集 ' + trend.sampleCount + ' 次' +
-        ' · 日均消耗 ' + (trend.avgDailyEnergyKwh != null ? (trend.avgDailyEnergyKwh + ' 度') : '待多日数据') +
-        ' · 预计可用 ' + (trend.estimatedDaysRemaining != null ? (trend.estimatedDaysRemaining + ' 天') : '待估算');
-    }
-
-    // Ecard detail
-    const ecBox = document.getElementById('ecardDetailList');
-    clear(ecBox);
-    const ec = state.brief && state.brief.ecard;
-    if (!ec) {
-      ecBox.appendChild(el('div', { className: 'empty', text: '暂未获取到一卡通信息。' }));
-    } else {
-      const pairs = [
-        ['当前余额', ec.balanceCny !== undefined ? ('¥ ' + ec.balanceCny.toFixed(2)) : '-'],
-        ['卡状态', ec.statusText || '-'],
-        ['卡号', ec.cardNo || '—'],
-        ['有效期', ec.validUntil || '-'],
-      ];
-      for (const [k, v] of pairs) {
-        ecBox.appendChild(el('div', { className: 'row' }, [
-          el('span', { className: 'meta', text: k }),
-          el('span', { className: 'row-title num', text: v }),
-        ]));
-      }
-    }
-
-    // Power history table
-    const histBox = document.getElementById('powerHistoryTable');
-    clear(histBox);
-    const snaps = (state.powerHistory || []).slice(-8).reverse();
-    if (snaps.length === 0) {
-      histBox.appendChild(el('div', { className: 'empty', text: '暂无历史记录。' }));
-    } else {
-      const tbl = el('table', { className: 'data-table num' });
-      tbl.appendChild(el('thead', null, [
-        el('tr', null, [el('th', { text: '日期' }), el('th', { text: '剩余电量' }), el('th', { text: '余额' })]),
-      ]));
-      const tb = el('tbody');
-      for (const s of snaps) {
-        tb.appendChild(el('tr', null, [
-          el('td', { text: s.date }),
-          el('td', { text: s.remainingEnergy.toFixed(2) + ' 度' }),
-          el('td', { text: '¥ ' + s.remainingMoney.toFixed(2) }),
-        ]));
-      }
-      tbl.appendChild(tb);
-      histBox.appendChild(tbl);
-    }
-  }
-
+  ${accountView}
 
   function computeMaxWeek() {
     let m = 20;
@@ -1979,7 +1199,7 @@ ${bootstrapCode}
     switchWeek(Math.max(1, state.selectedWeek - 1));
   });
   document.getElementById('btnNextWeek').addEventListener('click', () => {
-    switchWeek(Math.min(state.maxWeek, state.selectedWeek + 1));
+    switchWeek(Math.min(desk?.weekLimit() || state.maxWeek, state.selectedWeek + 1));
   });
   document.getElementById('btnThisWeek').addEventListener('click', () => {
     if (state.currentWeek !== null) switchWeek(state.currentWeek);
@@ -2248,6 +1468,7 @@ ${bootstrapCode}
   setTheme(document.documentElement.dataset.theme);
   $('btnTheme').addEventListener('click', () => {
     const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    desk?.manualTheme();
     setTheme(theme);
     try {
       localStorage.setItem('uestc-ui-theme', theme);
@@ -2275,7 +1496,12 @@ ${bootstrapCode}
   }
 
   async function loadDashboard() {
-    const data = window.__UESTC_STATIC__ || (await apiGet('/api/dashboard'));
+    let data=window.__UESTC_STATIC__;
+    if(progressive){
+      const d=await apiGet('/api/campus/local').catch(()=>null);
+      if(d?.brief?.principal) data={...d,local:true,health:d.connected?'checking':'expired',powerHistory:d.history,powerTrend:d.trend};
+    }
+    data ||= await apiGet('/api/dashboard');
     if (!data?.brief) throw Error('未获取到校园数据');
     const initial = !state.brief,
       follow = state.selectedWeek === state.currentWeek;
@@ -2285,6 +1511,8 @@ ${bootstrapCode}
       : [];
     if (noticeDialog.open) closeNotice();
     state.brief = data.brief;
+    state.hasTray=!!data.tray;
+    state.calendar=data.calendar||[];
     state.health = data.health;
     sessionBanner(data.health);
     state.courses = data.courses || data.cache?.schedule?.courses || [];
@@ -2299,6 +1527,11 @@ ${bootstrapCode}
     renderAll();
     $('main').classList.remove('loading', 'failed');
     $('problem').hidden = true;
+    if(data.local){
+      $('loading').hidden=true;
+      await desk.hydrate(data.connected);
+    }
+    return data;
   }
   let busy = false;
   const readInbox = $('btnReadInbox');
@@ -2362,12 +1595,9 @@ ${bootstrapCode}
           ' 场' +
           (r.warnings?.length ? '。' + r.warnings[0] : '');
       }
-      if (type === 'power') {
-        const p = await apiPost('/api/power/query', {});
-        note = document.documentElement.classList.contains('private') ? '电量已更新' : '剩余 ' + p.remainingEnergyKwh + ' 度，余额 ' + p.remainingMoneyCny + ' 元';
-      }
-      await loadDashboard();
-      if (type === 'refresh') await desk?.refreshMailbox();
+      const data = await loadDashboard();
+      if (type === 'refresh' && !data.local) await desk?.refreshMailbox();
+      if(data.local && desk.moduleErrors.size) note = (note?note+'。':'')+'部分数据未更新，可单独重试';
       if (type !== 'init') showToast(note || '校园数据已更新');
     } catch (e) {
       if (!state.brief) {
@@ -2396,7 +1626,7 @@ ${bootstrapCode}
   }
   function sessionBanner(health) {
     if (state.isStatic || !health) return;
-    $('loginBar').hidden = health === 'active';
+    $('loginBar').hidden = health === 'active' || health === 'checking';
     $('loginText').textContent = health === 'expired'
       ? '校园登录已过期，余额和消息暂时无法更新。'
       : health === 'signed-out' ? '登录校园账号，查看余额、课表和消息。'
@@ -2474,7 +1704,7 @@ ${bootstrapCode}
 
   $('btnRefresh').addEventListener('click', () => refresh('refresh'));
   $('btnSync').addEventListener('click', () => refresh('sync'));
-  $('btnQueryPower').addEventListener('click', () => refresh('power'));
+  $('btnQueryPower').addEventListener('click', () => desk?.partial('power').then(()=>showToast('电量已更新')).catch(e=>showToast(e.message)));
   empty(
     $('libResults'),
     'book',
@@ -2489,7 +1719,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, inboxTools, mailPanel, syncTools].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, syncTools].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

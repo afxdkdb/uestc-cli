@@ -17,9 +17,12 @@ export const syncTools = String.raw`
     ]) {
       const button = el('button', {
         type: 'button',
-        text: title + ' · ' + fmt(stamps[key]),
-        title: '单独刷新' + title,
+        text:
+          title + ' · ' + (pendingModules.has(key) ? '加载中' : moduleErrors.has(key) ? '重试' : fmt(stamps[key])),
+        title: moduleErrors.get(key) || '单独刷新' + title,
       });
+      button.disabled = pendingModules.has(key);
+      button.classList.toggle('desk-error', moduleErrors.has(key));
       button.onclick = async () => {
         button.disabled = true;
         try {
@@ -34,80 +37,164 @@ export const syncTools = String.raw`
       updates.append(button);
     }
   }
-  async function partial(key) {
-    if (busy || pendingMessageReads.size || $('loginDialog').open) throw Error('请等待当前操作完成');
-    setBusy(true);
+
+  function refreshWarnings(b) {
+    b.alerts = (b.alerts || []).filter((a) => !['power', 'ecard', 'inbox'].includes(a.category));
+    const add = (category, level, title, detail) => b.alerts.push({ category, level, title, detail });
+    scheduleTray();
+    const p = b.power,
+      c = b.ecard,
+      i = b.inbox;
+    const low = p && (p.remainingEnergyKwh < 10 || p.remainingMoneyCny < 10);
+    if (p && (low || p.remainingEnergyKwh < 25))
+      add(
+        'power',
+        low ? 'danger' : 'warn',
+        low ? '宿舍电费告急' : '宿舍电量偏低',
+        (p.live === false ? '上次记录 · ' : '') + p.remainingEnergyKwh + ' 度 · ' + money(p.remainingMoneyCny)
+      );
+    if (c?.balanceCny < 20) add('ecard', 'warn', '一卡通余额偏低', '当前余额 ' + money(c.balanceCny));
+    if (i && (i.unreadEmails || i.todoCount))
+      add('inbox', 'info', '有待处理校园消息', '未读邮件 ' + i.unreadEmails + ' 封，待办 ' + i.todoCount + ' 项');
+    if (energyUsage([...state.powerHistory].sort((a, b) => a.ts - b.ts)).spike)
+      add('power', 'warn', '用电量异常', '最近采样日用电超过此前均值两倍，请检查用电情况');
+    renderHeaderAndAlerts();
+    renderKpis();
+  }
+  const pendingModules = new Set();
+  const moduleErrors = new Map();
+  async function moduleLoad(key) {
     const b = state.brief;
+    if (pendingModules.has(key)) return;
+    pendingModules.add(key);
+    moduleErrors.delete(key);
+    showUpdates();
     try {
-      if (key === 'schedule' || key === 'exams') {
-        await apiPost('/api/academic/' + key + '?type=' + type.value);
-        const data = await get('local');
-        state.courses = data.courses;
-        state.exams = data.exams;
-        for (const prop of ['todayClasses', 'tomorrowClasses', 'upcomingExams', 'cacheStatus', 'term'])
-          b[prop] = data.brief[prop];
-        b.alerts = [
-          ...b.alerts.filter((a) => a.category !== 'cache' && a.category !== 'exam'),
-          ...data.brief.alerts.filter((a) => a.category === 'cache' || a.category === 'exam'),
-        ];
-        state.currentWeek = b.term?.currentWeek;
-        state.maxWeek = computeMaxWeek();
-        makeIndex();
-        lastMinute = '';
-        renderAll();
-      }
-      if (key === 'inbox') {
+      if (key === 'profile' || key === 'loans') {
+        const d = await get(key);
+        if (key === 'profile') b.displayName = d.displayName;
+        else b.loans = d;
+      } else if (key === 'inbox') {
         b.inbox = await get('inbox');
         resetInbox(true);
         resetMailbox(owner);
-        if (mailData) await listLetters(1, mailLimit);
         renderInboxView();
         inboxTools();
-      }
-      if (key === 'card') {
+        if (mailData) await refreshMailbox();
+      } else if (key === 'card') {
         b.ecard = await get('card');
         renderPowerView();
-      }
-      if (key === 'power') {
+      } else if (key === 'power') {
         const p = await apiPost('/api/power/query');
         const d = await get('local');
         b.power = { ...d.brief.power, ...p, live: true };
         state.powerHistory = d.history;
         state.powerTrend = d.trend;
         renderPowerView();
-      }
-      if (key === 'news') {
-        const old = state.notices;
-        const portal = state.health === 'active' ? await get('notices').catch(() => null) : null;
-        const uni = await get('jwc');
-        if (uni.notices.length || portal) {
-          state.notices = old.filter((n) => (n.source ? uni.unavailable.includes(n.source) : !portal));
-          await joinNews([...uni.notices, ...(portal?.notices || [])]);
-          state.brief.jwcUnavailable = uni.unavailable;
+      } else if (key === 'news') {
+        const [portal, uni] = await Promise.all([
+          ['active', 'checking'].includes(state.health) ? get('notices').catch(() => null) : null,
+          get('jwc').catch(() => null),
+        ]);
+        if (uni || portal) {
+          state.notices = state.notices.filter((n) =>
+            n.source ? !uni || uni.unavailable?.includes(n.source) : !portal
+          );
+          await joinNews([...(uni?.notices || []), ...(portal?.notices || [])]);
+          b.jwcUnavailable = uni?.unavailable || [];
           if (portal) b.portalNoticeTotal = portal.total;
           noticePage = portalPage = 1;
           renderNoticePanels();
         }
         await publicNews();
+        if (!uni || (!portal && ['checking', 'active'].includes(state.health)))
+          throw Error('部分通知未能加载，请稍后重试');
       }
       stamps[key] = Date.now();
-      renderKpis();
+    } catch (e) {
+      moduleErrors.set(key, e.message);
+      throw e;
+    } finally {
+      pendingModules.delete(key);
+      refreshWarnings(b);
       showUpdates();
+    }
+  }
+  async function hydrate(connected) {
+    moduleErrors.clear();
+    const list = connected ? ['card', 'inbox', 'power', 'profile', 'loans', 'news'] : ['news'];
+    const b = state.brief;
+    const tasks = list.map((k) => moduleLoad(k));
+    renderKpis();
+    await Promise.allSettled(tasks);
+    state.health =
+      connected && (b.ecard || b.inbox)
+        ? 'active'
+        : (await apiGet('/api/session').catch(() => ({ health: 'unknown' }))).health;
+    sessionBanner(state.health);
+    renderKpis();
+    if (state.health !== 'active') expireMailbox();
+    else compareSchedule();
+    showUpdates();
+  }
+  async function partial(key) {
+    if (busy || pendingMessageReads.size || $('loginDialog').open) throw Error('请等待当前操作完成');
+    setBusy(true);
+    try {
+      if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key);
+      const b = state.brief;
+      await apiPost('/api/academic/' + key + '?type=' + type.value);
+      const data = await get('local');
+      if (data.brief.principal !== b.principal) throw Error('账号已切换，请刷新页面');
+      state.exams = data.exams;
+      for (const prop of [
+        'todayClasses',
+        'tomorrowClasses',
+        'tomorrowWeek',
+        'upcomingExams',
+        'cacheStatus',
+        'term',
+      ])
+        b[prop] = data.brief[prop];
+      b.alerts = [
+        ...b.alerts.filter((a) => a.category !== 'cache' && a.category !== 'exam'),
+        ...data.brief.alerts.filter((a) => a.category === 'cache' || a.category === 'exam'),
+      ];
+      state.currentWeek = b.term?.currentWeek;
+      if (key === 'schedule') changeNotice(comparePlans(original, data.courses));
+      applyLessons(data.courses);
+      makeIndex();
+      lastMinute = '';
+      stamps[key] = Date.now();
+      showUpdates();
+      renderAll();
     } finally {
       setBusy(false);
     }
   }
   function liveTable() {
+    const next = archive ? null : index.find((e) => e.kind === '课程' && e.date + e.from > nowDay + nowTime);
     for (const n of document.querySelectorAll('.tt-block[data-start]')) {
       const from = Number(n.dataset.start),
         end = Number(n.dataset.end),
         m = minute(nowTime);
       const on =
+        !archive &&
         state.selectedWeek === state.currentWeek &&
         +n.dataset.day === state.brief.dayOfWeek &&
         m >= from &&
         m < end;
       n.classList.toggle('live-class', on);
+      n.classList.toggle(
+        'next-class',
+        !!next &&
+          next.date ===
+            dayShift(
+              nowDay,
+              7 * (state.selectedWeek - state.currentWeek) + Number(n.dataset.day) - state.brief.dayOfWeek
+            ) &&
+          minute(next.from) === from
+      );
       if (on) n.style.setProperty('--live-pos', ((m - from) / (end - from)) * 100 + '%');
     }
   }
@@ -116,6 +203,7 @@ export const syncTools = String.raw`
   function tick(today, time, departures) {
     const b = state.brief;
     if (!b || state.isStatic) return;
+    automaticTheme();
     nowDay = today;
     nowTime = time;
     if (today !== b.beijingDate) {
@@ -165,9 +253,10 @@ export const syncTools = String.raw`
     state.clock = time;
     renderClassList($('todayClassesList'), classes, '今天');
     renderExamsList($('todayExamsList'), b.upcomingExams);
+    todayStrip();
     renderHeaderAndAlerts();
     renderKpis();
-    todayStrip();
+    scheduleTray();
     reminders(departures);
     if (view === 'plan' && !$('taskForm')) {
       const visible = index.filter(
@@ -183,9 +272,15 @@ export const syncTools = String.raw`
     const key = b.principal && crypto.subtle ? 'uestc-campus-v1-' + (await digest(String(b.principal))) : '';
     if (key !== owner) {
       owner = key;
+      lastValues.clear();
+      trayOnline = false;
       prefs = key ? read(owner, {}) : {};
       stamps = {};
       bodies.clear();
+      indexed.clear();
+      changeNotice([]);
+      gradeStatus = [];
+      newMarks.clear();
       bills = [];
       termList = [];
       if (modal.open) modal.close();
@@ -196,7 +291,8 @@ export const syncTools = String.raw`
     lastMinute = '';
     resetInbox(true);
     noticePage = portalPage = 1;
-    stopScan = true;
+    stopScan = stopPages = true;
+    state.calendarLabel = b.term ? b.term.academicYear + '-' + b.term.semester.match(/[12]/)?.[0] : '';
     const stamp = b.generatedAt || Date.now();
     Object.assign(stamps, {
       schedule: b.cacheStatus?.scheduleSyncedAt,
@@ -207,21 +303,36 @@ export const syncTools = String.raw`
       news: state.notices.length ? stamp : 0,
     });
     resetMailbox(key);
+    applyLessons(state.courses);
     makeIndex();
     inboxTools();
     showUpdates();
     todayStrip();
-    if (state.health) publicNews();
+    if (state.health && !data.local) publicNews();
   }
   appearance();
   return {
     loaded,
+    manualTheme,
+    heroStatus,
+    tileDetail,
+    hydrate,
+    partial,
+    pendingModules,
+    moduleErrors,
+    examTag,
     tick,
     tiles,
     watchGrades,
     liveTable,
+    scheduleView,
+    weekLimit,
+    adjustButton,
     filterNews,
     noticeActions,
+    captureNotice,
+    readerList,
+    noticeList,
     flagged,
     bodies,
     newsPage,

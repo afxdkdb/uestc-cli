@@ -1039,6 +1039,115 @@ it('pages notices and broadcasts and marks mail only after visible preview and s
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'mail and paging passed',['--virtual-time-budget=4000']);
 });
 
+it('visually restores the timetable after a week round trip', {skip:!browser}, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'uestc-ui-compare-'));
+  const file = path.join(dir,'dashboard.html');
+  const shot = path.join(dir,'week.png');
+  const html = renderDashboardHtml({nonce,staticSnapshot:snapshot});
+  function capture(actions:string[]) {
+    const probe='<script nonce="'+nonce+'">addEventListener("load",()=>{'+
+      ['nav-schedule', ...actions].map(id=>'document.getElementById("'+id+'").click();').join('')+
+      'document.activeElement.blur();scrollTo(0,0);});</script>';
+    // Keep the live layout, but exclude unrelated header art, buttons and focus rings.
+    const freeze = '<style nonce="' + nonce + '">' +
+      '*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}' +
+      'body{visibility:hidden!important}#ttContainer,#ttContainer *{visibility:visible!important}</style>';
+    fs.writeFileSync(file,html.replace('</head>',freeze+'</head>').replace('</body>',probe+'</body>'));
+    fs.rmSync(shot,{force:true});
+    execFileSync(browser!,['--headless=new','--disable-background-networking','--no-first-run',
+      '--disable-gpu','--hide-scrollbars','--run-all-compositor-stages-before-draw',
+      '--force-color-profile=srgb','--force-device-scale-factor=1','--window-size=1320,920',
+      '--user-data-dir='+path.join(dir,'browser'),'--virtual-time-budget=2500','--screenshot='+shot,pathToFileURL(file).href],
+      {windowsHide:true,timeout:60000,stdio:'pipe'});
+    return fs.readFileSync(shot);
+  }
+  try {
+    // Decode screenshots with the same browser that produced them. PNG encoders,
+    // compression and metadata can differ even if the rendered pixels match.
+    const screenshots = [capture([]), capture(['btnNextWeek','btnNextWeek']), capture(['btnNextWeek','btnThisWeek'])];
+    const images = screenshots.map(buffer => '<img src="data:image/png;base64,' + buffer.toString('base64') + '">');
+    const comparison = '<!doctype html><body>' + images.join('') + `<script>
+      addEventListener('load', () => {
+        const canvas=document.createElement('canvas');
+        const [first,other,back]=document.images;
+        canvas.width=first.naturalWidth;
+        canvas.height=first.naturalHeight;
+        if(canvas.width<1000||canvas.height<700)throw Error('invalid screenshot dimensions');
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});
+        const pixels=image=>{
+          if(image.naturalWidth!==canvas.width||image.naturalHeight!==canvas.height)throw Error('dimension change');
+          ctx.drawImage(image,0,0);
+          return ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        };
+        const baseline=pixels(first);
+        function differences(image){
+          const values=pixels(image);
+          let changed=0;
+          for(let i=0;i<values.length;i+=4){
+            if(Math.abs(baseline[i]-values[i])>8 || Math.abs(baseline[i+1]-values[i+1])>8 ||
+              Math.abs(baseline[i+2]-values[i+2])>8)changed++;
+          }
+          return changed/(canvas.width*canvas.height);
+        }
+        const alternate=differences(other), restored=differences(back);
+        // Require a meaningful change for an empty week, then allow at most 0.1%
+        // antialiasing noise on return. Exact course geometry is tested separately.
+        document.body.textContent=alternate>0.02 && restored<0.001
+          ? 'visual comparison passed' : 'changed='+alternate+' restored='+restored;
+      });
+    </script>`;
+    checkInBrowser(comparison,'visual comparison passed');
+  } finally {
+    fs.rmSync(dir,{recursive:true,force:true,maxRetries:5});
+  }
+});
+
+it('shows local data first and clears stale low-balance alerts on isolated refresh', {skip:!browser}, () => {
+  const html = renderDashboardHtml({nonce,progressive:true});
+  const brief={...snapshot.brief,principal:'fixture'};
+  const mock=`<script nonce="${nonce}">
+    Date.now=()=>Date.parse('2026-09-07T08:00:00+08:00');
+    window.calls=[];window.accountBalance=5;
+    const brief=${JSON.stringify(brief)};
+    window.fetch=async path=>{
+      const route=path.split('?')[0];
+      window.calls.push(route);
+      const data={
+        '/api/campus/local':{brief,connected:true,courses:${JSON.stringify(courses)},history:[]},
+        '/api/campus/profile':{displayName:'示例'},
+        '/api/campus/loans':{currentLoanCount:0},
+        '/api/campus/notices':{notices:[],total:0},
+        '/api/campus/jwc':{notices:[]},
+        '/api/campus/news':{notices:[]},
+        '/api/campus/card':{balanceCny:window.accountBalance},
+        '/api/power/query':{remainingEnergyKwh:100,remainingMoneyCny:40},
+        '/api/campus/inbox':{messages:[],unreadMessages:0,unreadEmails:0,todoCount:0}
+      }[route];
+      if(route==='/api/campus/card')await new Promise(r=>setTimeout(r,300));
+      return {ok:true,json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe=`<script nonce="${nonce}">
+   addEventListener('load',async()=>{
+     const wait=ms=>new Promise(r=>setTimeout(r,ms));
+     const warning=()=>document.body.innerText.includes('一卡通余额偏低');
+     try{
+       await wait(140);
+       if(!document.querySelector('.tt-block')||!document.querySelector('.tile.updating')) throw Error('local render');
+       await wait(450);
+       if(!warning())throw Error('no initial alert');
+       window.calls.length=0;
+       window.accountBalance=100;
+       document.querySelector('#deskUpdates [title="单独刷新校园卡"]').click();
+       await wait(600);
+       if(warning()||window.calls.join(',')!=='/api/campus/card')throw Error('isolated refresh '+window.calls);
+       document.body.textContent='progressive passed';
+     }catch(e){document.body.textContent=e.message}
+   });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'progressive passed',['--virtual-time-budget=2200']);
+});
+
 function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
   try {
