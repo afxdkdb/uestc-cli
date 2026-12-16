@@ -1,3 +1,4 @@
+import { currentAcademic } from '../modules/terms.js';
 import { AppError } from '../core/errors.js';
 import { parseIsoDate } from '../core/ics.js';
 import { isLoopbackHost } from '../core/http.js';
@@ -5,7 +6,7 @@ import { EamsService } from '../modules/eams.js';
 import { SubsystemManager } from '../auth/subsystem.js';
 import { getJwcNotices } from '../modules/jwc.js';
 import { extraNotices } from '../modules/news.js';
-import { renderGradesXlsx } from '../core/calendar-xlsx.js';
+import { renderBillsXlsx, renderGradesXlsx } from '../core/calendar-xlsx.js';
 import type { UiServerDeps } from './server.js';
 
 export function academicService(deps: UiServerDeps) {
@@ -28,17 +29,28 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       return getJwcNotices(deps.auth.http);
     case '/api/campus/local': {
       const brief = await deps.today.buildBrief({ offline: true });
-      const cache = deps.auth.store.loadAcademicCache();
+      const raw = deps.auth.store.loadAcademicCache();
+      const cache = currentAcademic(raw, brief.term, deps.auth.getCachedSemesters()?.items);
       if (cache.principal && cache.principal !== deps.auth.getPrincipal())
         throw new AppError('unauthenticated', '请先登录');
       return {
         brief,
+        connected: deps.auth.cookies.hasCookie('CASTGC'),
+        calendar: deps.life.getCalendar({ overrides: raw.calendar ?? [] }).terms,
         courses: cache.schedule?.courses ?? [],
         exams: cache.exams?.exams ?? [],
         history: brief.power ? deps.power.getHistory(brief.power.roomName, 60).snapshots : [],
         trend: brief.power ? deps.power.getTrend(brief.power.roomName, 30) : null,
       };
     }
+    case '/api/campus/profile':
+      return { displayName: await deps.life.getPortalDisplayName() };
+    case '/api/campus/loans':
+      return { currentLoanCount: (await deps.life.getLibraryLoans()).currentLoanCount };
+    case '/api/campus/compare':
+    case '/api/campus/week':
+      if (!semesterId) throw new AppError('input', '请选择学期');
+      return academic.getSchedule({ semesterId, preview: true, refresh: url.pathname.endsWith('compare') });
     case '/api/campus/terms':
       return academic.listSemesters();
     case '/api/campus/gpa':
@@ -66,12 +78,14 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       });
       return { rooms: result.classrooms, note: result.note };
     }
+    case '/api/campus/bills.xlsx':
     case '/api/campus/bills': {
       const startDate = query.get('from') ?? '',
         endDate = query.get('to') ?? '';
       const days = (+parseIsoDate(endDate) - +parseIsoDate(startDate)) / 86400000;
       if (days < 0 || days > 92) throw new AppError('input', '每次最多查询 93 天流水');
-      return deps.life.getEcardBills({ startDate, endDate });
+      const result = await deps.life.getEcardBills({ startDate, endDate });
+      return url.pathname.endsWith('.xlsx') ? renderBillsXlsx(result.bills, result.recentOnly) : result;
     }
     case '/api/campus/inbox': {
       const limit = Number(query.get('limit') ?? 6);

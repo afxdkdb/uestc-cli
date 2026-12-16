@@ -39,7 +39,18 @@ const desk = (() => {
     );
     return box('desk-scroll', out);
   }
-  const get = (route, args = {}) => apiGet('/api/campus/' + route + '?' + new URLSearchParams(args));
+  async function get(route, args = {}) {
+    const path = '/api/campus/' + route + '?' + new URLSearchParams(args);
+    try {
+      return await apiGet(path);
+    } catch (e) {
+      if (!(e instanceof TypeError || e.kind === 'service') || route === 'local') throw e;
+      const account = owner;
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      if (account !== owner) throw e;
+      return apiGet(path);
+    }
+  }
   const two = (n) => String(n).padStart(2, '0');
   const bj = () => new Date(Date.now() + 28800000).toISOString();
   const dayOf = (d) => d.toISOString().slice(0, 10);
@@ -84,14 +95,24 @@ const desk = (() => {
     period = 'day',
     anchor = '',
     fetchId = 0;
-  let inboxPage = 1, noticePage = 1, portalPage = 1, taskPage = 1,
-    newsLimit = 5, messageLimit = 6, taskLimit = 6, newsError = '';
+  let inboxPage = 1,
+    noticePage = 1,
+    portalPage = 1,
+    taskPage = 1,
+    newsLimit = 5,
+    messageLimit = 6,
+    taskLimit = 6,
+    newsError = '';
   const bodies = new Map();
   function save() {
+    scheduleTray();
     if (owner) store(owner, prefs);
     else notifyUI('当前没有可核验账号，设置只在本页有效');
   }
   function appearance() {
+    scheduleTray();
+    applyQuick();
+    automaticTheme();
     const html = document.documentElement;
     html.dataset.accent = layout.accent || 'purple';
     html.dataset.paper = layout.paper || 'default';
@@ -150,8 +171,12 @@ const desk = (() => {
     panels[key](query);
   }
   const titles = {
+    lessons: '管理课表',
+    attachments: '通知附件',
     plan: '我的日程',
     grade: '成绩与绩点',
+    revision: '考试与复习计划',
+    reviewTask: '编辑日程',
     room: '自习室查询',
     bill: '消费分析',
     find: '全局搜索',
@@ -230,12 +255,13 @@ const desk = (() => {
       ctx.strokeStyle = color('accent');
       ctx.lineWidth = 5;
       ctx.beginPath();
-      points.forEach((p, i) => ctx.lineTo(x(i), y(p[1])));
+      if (kind !== 'bar') points.forEach((p, i) => ctx.lineTo(x(i), y(p[1])));
       ctx.stroke();
       points.forEach(([name, value], i) => {
         ctx.fillStyle = color('accent');
         ctx.beginPath();
-        ctx.arc(x(i), y(value), 6, 0, Math.PI * 2);
+        if (kind === 'bar') ctx.roundRect(x(i) - 12, y(value), 24, 244 - y(value), 5);
+        else ctx.arc(x(i), y(value), 6, 0, Math.PI * 2);
         ctx.fill();
         if (i % Math.ceil(points.length / 6) === 0 || i === points.length - 1) {
           ctx.fillStyle = color('sub');

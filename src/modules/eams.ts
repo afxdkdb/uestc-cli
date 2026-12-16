@@ -832,6 +832,7 @@ export class EamsService {
   }
 
   async getSchedule(options: {
+    preview?: boolean;
     activate?: boolean;
     semesterId?: string;
     icsPath?: string;
@@ -936,7 +937,7 @@ export class EamsService {
         const semMeta = this.auth.getCachedSemesters()?.items.find((s) => s.id === semesterId);
         const principal = this.auth.getPrincipal();
         const latestCache = this.loadOwnAcademicCache();
-        this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
+        if (!options.preview) this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
           v: 1,
           ...(principal ? { principal } : {}),
           schedule: {

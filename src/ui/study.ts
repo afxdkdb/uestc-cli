@@ -69,6 +69,7 @@ export const study = String.raw`
     for (const r of rows) {
       const name = node('th', r.courseName);
       name.scope = 'row';
+      if (newMarks.has(scoreKey(r))) name.append(chip('新公布', 'ok'));
       const codes = [r.courseCode, r.courseSerial].filter(Boolean);
       if (codes.length) name.append(node('small', codes.join(' · ')));
       const tr = el('tr', {}, [name]);
@@ -76,12 +77,14 @@ export const study = String.raw`
         const value = r[key] && r[key] !== '--' ? r[key] : '—';
         const cell = el('td', { 'data-label': label });
         const final = key === 'finalScore' || key === 'usualScore';
-        cell.append(node('span', value, final && value !== '—' ? 'grade-score' : ''));
+        const n = numeric(value);
+        const tone = n === null ? '' : n < 60 ? ' low' : n >= 90 ? ' high' : n >= 80 ? ' good' : '';
+        cell.append(node('span', value, final && value !== '—' ? 'grade-score' + tone : ''));
         tr.append(cell);
       }
       body.append(tr);
     }
-    return el('table', { className: 'grade-table', 'aria-label': title }, [
+    const grid = el('table', { className: 'grade-table', 'aria-label': title }, [
       el('thead', {}, [
         el(
           'tr',
@@ -91,17 +94,39 @@ export const study = String.raw`
       ]),
       body,
     ]);
+    const original = Array.from(body.rows);
+    const headers = Array.from(grid.tHead.rows[0].cells);
+    headers.forEach((th, i) => {
+      const [field, text] = cols[i];
+      if (i === 1) return;
+      const toggle = btn(text + ' ↕', () => {
+        const up = th.getAttribute('aria-sort') === 'descending';
+        headers.forEach((h) => h.removeAttribute('aria-sort'));
+        grid.querySelectorAll('button').forEach((b) => (b.textContent = b.dataset.caption + ' ↕'));
+        th.setAttribute('aria-sort', up ? 'ascending' : 'descending');
+        toggle.textContent = text + (up ? ' ↑' : ' ↓');
+        const order = rows
+          .map((r, id) => ({ id, v: r[field] }))
+          .sort((a, b) => {
+            const na = numeric(a.v),
+              nb = numeric(b.v);
+            if ((na === null) !== (nb === null)) return na === null ? 1 : -1;
+            return (
+              (up ? 1 : -1) * (na === null ? String(a.v || '').localeCompare(String(b.v || ''), 'zh-CN') : na - nb)
+            );
+          });
+        body.replaceChildren(...order.map((x) => original[x.id]));
+      });
+      toggle.dataset.caption = text;
+      th.replaceChildren(toggle);
+    });
+    return box('grade-scroll', grid);
   }
   function gradeAnalysis(rows, summary) {
     const byCredit = (r) => r.credit;
     const all = summary
       .filter((r) => !r.isTotal && numeric(r.gpa) !== null)
       .sort((a, b) => (a.schoolYear + a.semester).localeCompare(b.schoolYear + b.semester));
-    const bins = [0, 0, 0, 0, 0];
-    for (const r of rows) {
-      const n = numeric(mark(r));
-      if (n !== null) bins[Math.max(0, Math.min(4, Math.floor((n - 50) / 10)))]++;
-    }
     return el('details', { className: 'grade-analysis' }, [
       node('summary', '成绩分析与绩点走势'),
       stats([
@@ -117,11 +142,7 @@ export const study = String.raw`
           node('strong', '历年学期 GPA'),
           plot(all.map((r) => [r.schoolYear.slice(0, 4) + '-' + r.semester.slice(-1), Number(r.gpa)]))
         ),
-        box(
-          'desk-box',
-          node('strong', '分数段 · 课程数'),
-          plot(bins.map((n, i) => [['<60', '60–69', '70–79', '80–89', '≥90'][i], n]))
-        )
+        box('desk-box', node('strong', '分数段 · 课程数'), distribution(rows))
       ),
       help('均分和分布只统计明细中的数字成绩。绩点估算只计入教务系统提供单科绩点的课程，按学分加权。'),
     ]);
@@ -296,6 +317,7 @@ export const study = String.raw`
           ])
         );
       }
+      if (args.mode !== 'usual') results.append(gradeCenter(filtered, summary));
       const sorted = [...groups.keys()].sort((a, b) => b.localeCompare(a, 'zh-CN', { numeric: true }));
       for (const key of sorted) {
         const list = groups.get(key),
@@ -341,6 +363,9 @@ export const study = String.raw`
         if (seq !== fetchId || account !== owner) return;
         rows = result.items;
         if (all) {
+          await recordMarks(rows);
+          renderTermExams();
+          if (seq !== fetchId || account !== owner) return;
           summary = result.summary || [];
           const total = summary.find((s) => s.isTotal);
           if (total) {

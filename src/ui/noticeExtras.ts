@@ -1,0 +1,179 @@
+export const noticeExtras = String.raw`
+  const indexed = new Map();
+
+  function detectDates(text, reference = nowDay) {
+    const found = [],
+      year = Number((reference || nowDay).slice(0, 4)) || Number(nowDay.slice(0, 4));
+    const pattern =
+      /(?:(20\d\d)\s*[-.年/]\s*)?(\d{1,2})\s*[-.月/]\s*(\d{1,2})(?:日|号)?(?:\s*(?:\([^)]+\)|（[^）]+）)?\s*(上午|下午|晚上)?\s*(\d{1,2})(?:[：:时点](\d{1,2})?))?/g;
+    for (const m of text.matchAll(pattern)) {
+      const ctx =
+        text
+          .slice(Math.max(0, m.index - 24), m.index)
+          .split(/[\n。；]/)
+          .pop() +
+        ' ' +
+        text.slice(m.index + m[0].length, m.index + m[0].length + 12).split(/[\n。；]/)[0];
+      const type = /截止|截至|之前|前报|最晚/.test(ctx)
+        ? '截止'
+        : /报名|活动|时间|讲座|会议|培训|举办|举行/.test(ctx)
+          ? '活动'
+          : '';
+      if (!type) continue;
+      const date = (m[1] || year) + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0');
+      const value = new Date(date + 'T00:00Z');
+      if (!Number.isFinite(+value) || value.toISOString().slice(0, 10) !== date) continue;
+      const h = m[5] ? +m[5] + (['下午', '晚上'].includes(m[4]) && +m[5] < 12 ? 12 : 0) : type === '截止' ? 23 : 9;
+      const min = m[6] ? +m[6] : m[5] || type !== '截止' ? 0 : 59;
+      if (h > 23 || min > 59) continue;
+      const from = clock(h * 60 + min);
+      if (!found.some((f) => f.date === date && f.from === from))
+        found.push({ date, from, type, guess: !m[1] || !m[5] });
+      if (found.length === 6) break;
+    }
+    return found.sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
+  }
+
+  const orderNews = select(
+    [
+      ['time', '按发布时间'],
+      ['priority', '重要优先'],
+      ['due', '截止时间优先'],
+    ],
+    'time',
+    '排序通知'
+  );
+  const keywords = () =>
+    String(prefs.words || '')
+      .split(/[,，、\s；;]+/)
+      .filter(Boolean);
+  const subscribed = (n) => keywords().some((w) => match(n.title + ' ' + (bodies.get(n.key) || ''), w));
+  const priority = (n) =>
+    Number(flagged(n, 'pinned')) * 8 +
+    Number(!!n.isTop) * 4 +
+    Number(/重要|紧急|务必|必读|最后通知/.test(n.title)) * 2 +
+    Number(subscribed(n));
+  function byNews(a, b) {
+    if (orderNews.value === 'priority') return priority(b) - priority(a);
+    if (orderNews.value === 'due') {
+      const due = (n) =>
+        (indexed.get(n.key)?.dates || detectDates(n.title, n.publishTime)).find(
+          (t) => t.type === '截止' && t.date + t.from >= nowDay + nowTime
+        );
+      const x = due(a),
+        y = due(b);
+      return (x ? x.date + x.from : 'z').localeCompare(y ? y.date + y.from : 'z');
+    }
+    return Number(flagged(b, 'pinned')) - Number(flagged(a, 'pinned'));
+  }
+  function captureNotice(n, parts, show = false) {
+    const body = parts.map((p) => p.text || '').join('');
+    bodies.set(n.key, body);
+    const links = parts.filter(
+      (p) =>
+        isSafeCampusUrl(p.href) &&
+        /附件|下载|download|attach|\.(pdf|docx?|xlsx?|pptx?|zip|rar|7z)\b/i.test(p.text + ' ' + p.href)
+    );
+    indexed.set(n.key, { n, dates: detectDates(n.title + '\n' + body, n.publishTime), links });
+    if (show) noticeActions(n);
+  }
+  function eventsFor(n, bar) {
+    for (const t of indexed.get(n.key)?.dates || detectDates(n.title, n.publishTime)) {
+      const note = t.type + ' ' + t.date + ' ' + t.from;
+      const action = btn(note + (t.guess ? ' · 请核对' : '') + ' 加入日程', () => {
+        closeNotice();
+        const start = minute(t.from);
+        open('reviewTask', {
+          name: (t.type + ' · ' + n.title).slice(0, 90),
+          date: t.date,
+          from: clock(Math.min(1438, start)),
+          to: clock(Math.min(1439, start + 60)),
+          kind: '其他',
+        });
+        notifyUI('请核对原文的年份与时间后保存。缺失时间按默认值填入。');
+      });
+      bar.append(action);
+    }
+  }
+  panels.attachments = () => {
+    const seen = new Set();
+    main.append(help('收集本次已读及已检索通知中的附件链接。点击文件名打开学校原链接，下载时可能需要登录。'));
+    for (const { n, links } of indexed.values())
+      for (const link of links) {
+        if (seen.has(link.href)) continue;
+        seen.add(link.href);
+        const a = el('a', {
+          href: link.href,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          text: link.text || '打开附件',
+          className: 'link',
+        });
+        main.append(line(n.title, noticeMeta(n), a));
+      }
+    if (!seen.size) main.append(help('暂无附件。先打开通知，或点击「检索正文」。'));
+  };
+  let scanningPages = false,
+    stopPages = false;
+  async function morePortal() {
+    if (scanningPages) {
+      stopPages = true;
+      return;
+    }
+    if (!state.brief || busy || scanning) return;
+    stopPages = false;
+    scanningPages = true;
+    const b = state.brief;
+    moreButton.textContent = '停止加载';
+    try {
+      for (let i = 0; i < 20 && !stopPages && portalPage * 5 < (b.portalNoticeTotal ?? Infinity); i++) {
+        const page = portalPage + 1;
+        const data = await get('notices', { page });
+        if (state.brief !== b || portalPage !== page - 1 || stopPages) break;
+        if (!data.notices.length) {
+          b.portalNoticeTotal = portalPage * 5;
+          break;
+        }
+        portalPage = page;
+        b.portalNoticeTotal = data.total;
+        await joinNews(data.notices);
+        indexTip.textContent = '已搜索校内通知前 ' + page + ' 页 · ' + currentNotices().length + ' 条匹配';
+        if (page * 5 < data.total) await new Promise((r) => setTimeout(r, 400));
+      }
+      if (state.brief === b)
+        indexTip.textContent =
+          '已载入校内通知前 ' +
+          portalPage +
+          ' 页 · ' +
+          currentNotices().length +
+          ' 条匹配' +
+          (portalPage * 5 < b.portalNoticeTotal ? ' · 可继续跨页搜索' : '');
+    } catch (e) {
+      indexTip.textContent = e.message;
+    } finally {
+      scanningPages = false;
+      moreButton.textContent = '跨页搜索';
+    }
+  }
+  const moreButton = btn('跨页搜索', morePortal);
+  moreButton.title = '继续搜索后续 20 页校内通知，全文需另点检索正文';
+  function readerList(items, current, selectRow) {
+    const list = $('readerList');
+    list.replaceChildren();
+    for (const [i, item] of items.entries()) {
+      const button = btn(item.title || item.subject || '查看详情', () => selectRow(item, i));
+      if (item === current) {
+        button.setAttribute('aria-current', 'true');
+        button.disabled = true;
+      }
+      list.append(button);
+    }
+    list.hidden = !items.length;
+    list.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }
+  function noticeList(n) {
+    const items = currentNotices().filter((r) => r.id);
+    const from = Math.max(0, items.indexOf(n) - 10);
+    readerList(items.slice(from, from + 22), n, openNotice);
+  }
+`;

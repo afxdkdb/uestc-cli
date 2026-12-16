@@ -183,6 +183,7 @@ export const mailPanel = String.raw`
     mailReader = id;
     activeMessage = null;
     showReader(item.subject, [item.from, item.date].filter(Boolean).join(' · '), true);
+    readerList(mailData.items,item,readLetter);
     const status = $('messageStatus');
     $('noticeBody').textContent = '正在读取正文…';
     const reading = () => view === mailView && mailReader === id && noticeDialog.open;
