@@ -114,7 +114,7 @@ export const planner = String.raw`
     const from = inp('time', e.from || '18:00'),
       to = inp('time', e.to || '19:00');
     const kind = select(
-      ['作业', '实验', '答辩', '比赛', '其他'].map((v) => [v, v]),
+      ['作业', '实验', '答辩', '比赛', '复习', '其他'].map((v) => [v, v]),
       e.kind || '作业',
       '日程类型'
     );
@@ -138,6 +138,7 @@ export const planner = String.raw`
           id: e.id || crypto.randomUUID(),
           name: name.value.trim(),
           kind: kind.value,
+          ...(e.exam ? { exam: e.exam } : {}),
           date: date.value,
           from: from.value,
           to: to.value,
@@ -149,7 +150,8 @@ export const planner = String.raw`
         save();
         makeIndex();
         todayStrip();
-        redraw();
+        if (view === 'reviewTask') open(item.exam ? 'revision' : 'plan', item.exam);
+        else redraw();
         if (item.conflict) notifyUI('日程已保存，与同一天的其他安排有冲突');
       },
       'primary'
@@ -160,7 +162,7 @@ export const planner = String.raw`
       error,
       flex(
         submit,
-        btn('取消', () => form.remove())
+        btn('取消', () => (view === 'reviewTask' ? open(e.exam ? 'revision' : 'plan', e.exam) : form.remove()))
       )
     );
     main.querySelector('#taskForm')?.remove();
@@ -291,6 +293,7 @@ export const planner = String.raw`
     main.append(help('个人日程保存在本机浏览器，作业以开始时间作为截止提醒时间。'));
   };
   function todayStrip() {
+    examBanner();
     const strip = $('nowStrip'),
       t = state.brief.term;
     const current = index.find(
@@ -320,7 +323,12 @@ export const planner = String.raw`
       )
     );
     if (current && next)
-      first.append(node('small', ['下一节 ' + next.name, next.place, next.teacher, remaining(next)].filter(Boolean).join(' · ')));
+      first.append(
+        node(
+          'small',
+          ['下一节 ' + next.name, next.place, next.teacher, remaining(next)].filter(Boolean).join(' · ')
+        )
+      );
     const progress = box('');
     if (t?.currentWeek && t.totalWeeks) {
       const rest = t.startDate

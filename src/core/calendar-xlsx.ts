@@ -95,6 +95,15 @@ export function renderCalendarXlsx(events: readonly IcsEvent[]): Buffer {
   return workbook('校园日程', heading, rows, [16, 10, 15, 15, 42, 30, 60]);
 }
 
+export function renderBillsXlsx(items: readonly Record<string, string>[], recentOnly = false) {
+  const keys = [...new Set(items.flatMap(item=>Object.keys(item)))];
+  if (keys.length > 26) throw new Error('流水列数过多');
+  const cells = (values: string[], row: number) =>
+    values.map((value,i)=>textCell(String.fromCharCode(65+i)+row,value,row===1?1:0)).join('');
+  const rows = items.map((item,i)=>'<row r="'+(i+2)+'">'+cells(keys.map(key=>item[key]??''),i+2)+'</row>');
+  return workbook(recentOnly?'仅近期流水':'校园卡流水', cells(keys.length?keys:['未返回记录'],1), rows, keys.length?keys.map(()=>24):[24]);
+}
+
 export function renderGradesXlsx(items: readonly (import('../modules/eams.js').GradeItem | import('../modules/eams.js').UsualGradeItem)[]) {
   const cells = (values: (string | undefined)[], row: number) =>
     values.map((v, i) => textCell(String.fromCharCode(65+i) + row, v, row === 1 ? 1 : 0)).join('');

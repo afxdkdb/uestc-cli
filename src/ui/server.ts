@@ -1,3 +1,5 @@
+import { trayPayload, type TraySink } from './tray.js';
+import { currentAcademic, calendarEntry, labelOf } from '../modules/terms.js';
 import { studentMailSession } from './mail-session.js';
 import { academicService, campusQuery } from './queries.js';
 import { studentNotice } from '../modules/news.js';
@@ -165,7 +167,8 @@ function loadOwnAcademicCache(deps: UiServerDeps): AcademicCacheStore {
   if (principal && raw.principal && raw.principal !== principal) {
     return { v: 1 };
   }
-  return raw;
+  const cal = deps.life.getCalendar({overrides: raw.calendar ?? []});
+  return currentAcademic(raw, cal.currentTerm, deps.auth.getCachedSemesters()?.items);
 }
 
 async function limitedRequestBody(req: http.IncomingMessage): Promise<Buffer> {
@@ -204,7 +207,7 @@ function scheduleFromCache(deps: UiServerDeps, explicitStartDate?: string) {
     const lm = /^(\d{4}-\d{4})-([12])$/.exec(label.trim());
     if (lm) {
       const termNum = lm[2] === '1' ? '第1学期' : '第2学期';
-      startDate = UESTC_CALENDAR_REFERENCE.find(
+      startDate = [...(cache.calendar || []), ...UESTC_CALENDAR_REFERENCE].find(
         (t) => t.academicYear === lm[1] && t.semester.includes(termNum)
       )?.startDate;
     }
@@ -331,7 +334,7 @@ export function openUrlInDefaultBrowser(url: string): void {
 
 export async function startUiServer(
   deps: UiServerDeps,
-  options: { port?: number } = {}
+  options: { port?: number; tray?: TraySink } = {}
 ): Promise<StartedUiServer> {
   // 拆分一次性启动令牌（用于 URL 换 Cookie，短 TTL 且用后作废）与独立会话 Cookie 令牌
   let bootstrapToken = '';
@@ -436,7 +439,7 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce });
+      const html = renderDashboardHtml({ nonce, progressive:true });
       applySecurityHeaders(res, nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
@@ -454,6 +457,7 @@ export async function startUiServer(
         return;
       }
       if (isLogin) {
+        options.tray?.({reset:true});
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
         const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined);
@@ -465,6 +469,46 @@ export async function startUiServer(
         sendJson(res, 200, { ok: true, data: { health } }, extraSecrets());
         return;
       }
+    }
+
+    if(req.method==='POST' && url.pathname==='/api/tray' && postBody && options.tray){
+      const principal=deps.auth.getPrincipal();
+      const owner=principal?'uestc-campus-v1-'+crypto.createHash('sha256').update(principal).digest('base64'):'';
+      options.tray(trayPayload(postBody,owner));
+      sendJson(res,200,{ok:true,data:{ready:true}});
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/data/clear' && postBody) {
+      const principal = deps.auth.getPrincipal();
+      let action;
+      try { action = JSON.parse(postBody.toString()); } catch { throw new AppError('input','操作无效'); }
+      if (!principal || syncInFlight || requests > 1 || action?.owner !== 'uestc-campus-v1-'+crypto.createHash('sha256').update(principal).digest('base64'))
+        throw new AppError('input','请核对登录账号并等待其他请求完成');
+      if (action.area==='academic') {
+        const cache=deps.auth.store.loadAcademicCache();
+        if (cache.principal!==principal) throw new AppError('input','当前账号没有匹配的缓存');
+        deps.auth.store.clearAcademicCache();
+      } else if (action.area==='power') deps.auth.store.clearPowerHistory();
+      else throw new AppError('input','清理范围无效');
+      sendJson(res,200,{ok:true,data:{cleared:true}});
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/calendar' && postBody) {
+      const principal=deps.auth.getPrincipal();
+      if(!principal || syncInFlight) throw new AppError('input','请先登录或等待同步结束');
+      const cache=deps.auth.store.loadAcademicCache();
+      if(cache.principal && cache.principal!==principal) throw new AppError('unauthenticated','账号已切换');
+      let data;
+      try {data=JSON.parse(postBody.toString());}catch{throw new AppError('input','无效的校历');}
+      const entry=calendarEntry(String(data?.label),String(data?.startDate),data?.weeks);
+      const calendar=(cache.calendar||[]).filter(t=>labelOf(t)!==labelOf(entry));
+      if(!data.reset) calendar.unshift(entry);
+      if(calendar.length>30) throw new AppError('input','校正的学期过多');
+      deps.auth.store.saveAcademicCache({...cache,principal,calendar});
+      sendJson(res,200,{ok:true,data:{saved:true}});
+      return;
     }
 
     if (req.method === 'GET' && url.pathname === '/api/dashboard') {
@@ -507,13 +551,14 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname.startsWith('/api/campus/')) {
       const owner = deps.auth.getPrincipal();
-      const data = await campusQuery(deps, url);
+      const result = await campusQuery(deps, url);
+      const data = options.tray && url.pathname==='/api/campus/local' ? {...result,tray:true} : result;
       if (owner && deps.auth.getPrincipal() !== owner) throw new AppError('unauthenticated', '账号已切换，请刷新页面');
       if (Buffer.isBuffer(data)) {
         applySecurityHeaders(res);
         res.writeHead(200, {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'Content-Disposition': 'attachment; filename="uestc-grades.xlsx"',
+          'Content-Disposition': url.pathname.endsWith('/bills.xlsx') ? 'attachment; filename="uestc-bills.xlsx"' : 'attachment; filename="uestc-grades.xlsx"',
         });
         res.end(data);
       } else sendJson(res, 200, { ok: true, data }, extraSecrets());
@@ -729,7 +774,10 @@ export async function runUiCommand(
     return exportStaticDashboardHtml(deps, options.exportHtmlPath, Boolean(options.offline));
   }
 
+  const tray:TraySink|undefined = options.reopenOnStdin && process.env.UESTC_CAMPUS_TRAY==='1'
+    ? payload=>{ process.stderr.write('[campus-tray]'+JSON.stringify(payload)+'\n'); } : undefined;
   const started = await startUiServer(deps, {
+    ...(tray?{tray}:{}),
     ...(options.port !== undefined ? { port: options.port } : {}),
   });
 
@@ -740,6 +788,7 @@ export async function runUiCommand(
     if (!options.noOpen) openUrlInDefaultBrowser(url);
   };
   open(started.launchUrl);
+  if(tray)void sessionHealth(deps).then(health=>tray({health}),()=>tray({health:'unknown'}));
 
   await new Promise<void>((resolve) => {
     const input = options.reopenOnStdin ? createInterface({ input: process.stdin, terminal: false }) : undefined;

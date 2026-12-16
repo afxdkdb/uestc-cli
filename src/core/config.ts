@@ -82,6 +82,7 @@ export interface PowerHistoryStore {
 }
 
 export interface AcademicCacheStore {
+  calendar?: import('../modules/life.js').CampusCalendarTerm[];
   schedules?: NonNullable<AcademicCacheStore['schedule']>[];
   papers?: NonNullable<AcademicCacheStore['exams']>[];
   v: 1;
@@ -476,6 +477,9 @@ export class ConfigStore {
       ) {
         out.exams = parsed.exams;
       }
+      if (Array.isArray(parsed.calendar)) out.calendar = parsed.calendar.filter(t =>
+        typeof t?.academicYear === 'string' && typeof t.semester === 'string' &&
+        /^\d{4}-\d\d-\d\d$/.test(t.startDate) && Number.isSafeInteger(t.totalWeeks));
       if (Array.isArray(parsed.schedules)) out.schedules = parsed.schedules.filter(s =>
         typeof s?.semesterId === 'string' && typeof s.syncedAt === 'number' && Array.isArray(s.courses));
       if (Array.isArray(parsed.papers)) out.papers = parsed.papers.filter(e =>

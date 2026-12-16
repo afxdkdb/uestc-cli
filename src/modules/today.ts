@@ -1,3 +1,4 @@
+import { currentAcademic } from './terms.js';
 import type { UestcAuth } from '../auth/idas.js';
 import type { AcademicCacheStore } from '../core/config.js';
 import { addDaysUtc, formatUtcYmd, parseIsoDate, UESTC_PERIOD_TIMES } from '../core/ics.js';
@@ -222,7 +223,12 @@ export class TodayService {
     const dayOfWeek = jsDow === 0 ? 7 : jsDow;
     const weekdayLabel = WEEKDAY_LABELS[dayOfWeek] ?? '';
 
-    const cal = this.life.getCalendar({ nowDate: now });
+    const rawCache = this.auth.store.loadAcademicCache();
+    const authPrincipal = this.auth.getPrincipal();
+    const own: AcademicCacheStore = authPrincipal && rawCache.principal && rawCache.principal !== authPrincipal
+      ? { v: 1 } : rawCache;
+    const overrides = own.calendar ?? [];
+    const cal = this.life.getCalendar({ nowDate: now, overrides });
     const term = cal.currentTerm
       ? {
           academicYear: cal.currentTerm.academicYear,
@@ -236,19 +242,16 @@ export class TodayService {
     const tomorrowUtc = addDaysUtc(parseIsoDate(beijingDate), 1);
     const tomorrowYmd = formatUtcYmd(tomorrowUtc);
     const tomorrowIso = `${tomorrowYmd.slice(0, 4)}-${tomorrowYmd.slice(4, 6)}-${tomorrowYmd.slice(6, 8)}`;
-    const tomorrowCal = this.life.getCalendar({ nowDate: new Date(Date.parse(`${tomorrowIso}T04:00:00Z`)) });
+    const tomorrowCal = this.life.getCalendar({ overrides, nowDate: new Date(Date.parse(`${tomorrowIso}T04:00:00Z`)) });
     const tomorrowDow = dayOfWeek === 7 ? 1 : dayOfWeek + 1;
 
-    const rawCache: AcademicCacheStore = this.auth.store.loadAcademicCache();
-    const authPrincipal = this.auth.getPrincipal();
-    const cache: AcademicCacheStore =
-      authPrincipal && rawCache.principal && rawCache.principal !== authPrincipal
-        ? { v: 1 }
-        : rawCache;
+    const known = this.auth.getCachedSemesters()?.items;
+    const cache = currentAcademic(own, term, known);
+    const tomorrowCache = currentAcademic(own, tomorrowCal.currentTerm, known);
     const courses = cache.schedule?.courses ?? [];
     const exams = cache.exams?.exams ?? [];
     const todayClasses = filterClassesForDay(courses, term?.currentWeek ?? null, dayOfWeek, nowMinutes);
-    const tomorrowClasses = filterClassesForDay(courses, tomorrowCal.currentWeek, tomorrowDow);
+    const tomorrowClasses = filterClassesForDay(tomorrowCache.schedule?.courses || [], tomorrowCal.currentWeek, tomorrowDow);
     const upcomingExams = computeUpcomingExams(exams, beijingDate, nowMinutes);
 
     const nextBus = this.life.getNextBusSchedule('all', now);
@@ -385,7 +388,9 @@ export class TodayService {
         detail: `未读邮件 ${inbox.unreadEmails} 封，大厅待办 ${inbox.todoCount} 项`,
       });
     }
-    if (!cache.schedule) {
+    if (!cache.schedule && own.schedule) {
+      alerts.push({level:'warn',category:'cache',title:'本学期课表尚未同步',detail:'已保留其他学期的记录，请点击同步课表。'});
+    } else if (!cache.schedule) {
       alerts.push({
         level: 'info',
         category: 'cache',

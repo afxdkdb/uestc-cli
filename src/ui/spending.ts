@@ -140,6 +140,7 @@ export const spending = String.raw`
           box('desk-box', node('strong', '每日支出 · 元'), plot(pairs(days))),
           box('desk-box', node('strong', '分项支出'), plot(pairs(cats), 'pie'))
         ),
+        spendSummary(range, spent, days, month, metric),
         node('h3', '交易记录'),
         table(
           ['日期', '商户或摘要', '交易类型', '分类', '金额（元）'],
@@ -164,6 +165,7 @@ export const spending = String.raw`
     }
     history.append(
       node('h3', '电费充值与消耗'),
+      energyDetails(samples),
       help('仅按相邻电费记录估算净增加，可能低于实际充值金额。'),
       changes.length
         ? table(['采样时间', '净增余额（元）', '净增电量（度）'], changes.reverse())

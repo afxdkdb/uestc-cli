@@ -9,6 +9,7 @@ export const inboxTools = String.raw`
       ['学工部', '学工部'],
       ['大创', '大创'],
       ['学科竞赛', '学科竞赛'],
+      ['subscribed', '关键词订阅'],
       ['saved', '我的收藏'],
       ['pinned', '我的置顶'],
     ],
@@ -35,7 +36,7 @@ export const inboxTools = String.raw`
         indexTip.textContent = '检索已载入的公告 · ' + (i + 1) + ' / ' + list.length;
         try {
           const result = await apiGet('/api/notice/detail?id=' + encodeURIComponent(n.id));
-          if (result.id === n.id) bodies.set(n.key, result.parts.map((p) => p.text).join(' '));
+          if (result.id === n.id && state.notices.includes(n)) captureNotice(n, result.parts);
           renderNoticePanels();
         } catch {
           skipped++;
@@ -44,7 +45,7 @@ export const inboxTools = String.raw`
       }
     } finally {
       indexTip.textContent =
-        '本页已索引 ' + bodies.size + ' 条正文' + (skipped ? ' · ' + skipped + ' 条暂时无法读取' : '');
+        '已索引 ' + bodies.size + ' 条正文' + (skipped ? ' · ' + skipped + ' 条暂时无法读取' : '');
       scanning = false;
       searchAll.textContent = '检索正文';
     }
@@ -55,10 +56,18 @@ export const inboxTools = String.raw`
     department,
     label('从', since),
     label('到', until),
+    orderNews,
+    moreButton,
     searchAll,
+    btn('附件中心', () => open('attachments')),
+    btn('订阅关键词', () => {
+      open('settings');
+      main.querySelector('input[placeholder*="奖学金"]')?.focus();
+    }),
     btn('清空', () => {
       term.value = department.value = since.value = until.value = '';
       origin.value = 'all';
+      orderNews.value = 'time';
       noticeSource = '';
       noticePage = 1;
       renderNoticePanels();
@@ -81,7 +90,8 @@ export const inboxTools = String.raw`
     if (v === 'saved' || v === 'pinned') {
       const map = new Map(list.map((n) => [n.key, n]));
       list = (prefs[v] || []).map((n) => map.get(n.key) || n);
-    } else if (v === '大创')
+    } else if (v === 'subscribed') list = list.filter(subscribed);
+    else if (v === '大创')
       list = list.filter((n) => n.source === v || /大创|创新创业训练|创新训练|创新计划/.test(n.title));
     else if (v === '学科竞赛') list = list.filter((n) => n.source === v || /竞赛|大赛/.test(n.title));
     else if (v !== 'all') list = list.filter((n) => n.source === v);
@@ -93,7 +103,7 @@ export const inboxTools = String.raw`
           (!since.value || n.publishTime?.slice(0, 10) >= since.value) &&
           (!until.value || n.publishTime?.slice(0, 10) <= until.value)
       )
-      .sort((a, b) => Number(flagged(b, 'pinned')) - Number(flagged(a, 'pinned')));
+      .sort(byNews);
   }
   function noticeActions(n) {
     const bar = $('noticeActions');
@@ -116,6 +126,7 @@ export const inboxTools = String.raw`
       );
       bar.append(button);
     }
+    eventsFor(n, bar);
   }
   async function joinNews(rows) {
     const current = state.brief;
@@ -196,7 +207,8 @@ export const inboxTools = String.raw`
   }
   let pagingNews = false;
   function newsPage(rows) {
-    const includesPortal = (!noticeSource || noticeSource === '校内通知') && origin.value === 'all';
+    const includesPortal =
+      (!noticeSource || noticeSource === '校内通知') && ['all', 'subscribed'].includes(origin.value);
     const unsearched = includesPortal && !term.value && !department.value && !since.value && !until.value;
     const remoteTotal = state.brief.portalNoticeTotal || 0;
     const left = includesPortal ? Math.max(0, remoteTotal - portalPage * 5) : 0;
@@ -337,7 +349,11 @@ export const inboxTools = String.raw`
       'aria-label': '全局搜索',
     });
     const out = box('');
-    const course = () => q.value.trim().replace(/^成绩[：:\s]+|的?成绩$/g, '').trim();
+    const course = () =>
+      q.value
+        .trim()
+        .replace(/^成绩[：:\s]+|的?成绩$/g, '')
+        .trim();
     const lookup = btn('查成绩', () => open('grade', course()), 'selected');
     lookup.title = '按课程名称、代码或课程序号查询全部学期';
     main.append(flex(q, lookup), out);
@@ -385,7 +401,8 @@ export const inboxTools = String.raw`
           });
         }
       }
-      if (!out.childElementCount) out.append(help('没有本地匹配结果。可点「查成绩」跨学期查询，或在消息页检索公告正文。'));
+      if (!out.childElementCount)
+        out.append(help('没有本地匹配结果。可点「查成绩」跨学期查询，或在消息页检索公告正文。'));
     }
     q.oninput = paint;
     q.onkeydown = (e) => {
