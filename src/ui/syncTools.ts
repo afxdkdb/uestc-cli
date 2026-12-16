@@ -132,18 +132,28 @@ export const syncTools = String.raw`
         ? 'active'
         : (await apiGet('/api/session').catch(() => ({ health: 'unknown' }))).health;
     sessionBanner(state.health);
+    scheduleTray();
     renderKpis();
     if (state.health !== 'active') expireMailbox();
-    else compareSchedule();
+    else {
+      compareSchedule();
+      checkExams();
+    }
     showUpdates();
   }
-  async function partial(key) {
+  async function partial(key, requestedType = type.value, semesterId) {
     if (busy || pendingMessageReads.size || $('loginDialog').open) throw Error('请等待当前操作完成');
     setBusy(true);
     try {
       if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key);
       const b = state.brief;
-      await apiPost('/api/academic/' + key + '?type=' + type.value);
+      await apiPost(
+        '/api/academic/' +
+          key +
+          '?type=' +
+          requestedType +
+          (semesterId ? '&term=' + encodeURIComponent(semesterId) : '')
+      );
       const data = await get('local');
       if (data.brief.principal !== b.principal) throw Error('账号已切换，请刷新页面');
       state.exams = data.exams;
@@ -161,6 +171,7 @@ export const syncTools = String.raw`
         ...data.brief.alerts.filter((a) => a.category === 'cache' || a.category === 'exam'),
       ];
       state.currentWeek = b.term?.currentWeek;
+      resetExamCheck(data.examScope);
       if (key === 'schedule') changeNotice(comparePlans(original, data.courses));
       applyLessons(data.courses);
       makeIndex();
@@ -227,6 +238,10 @@ export const syncTools = String.raw`
     liveTable();
     if (lastMinute === today + time) return;
     lastMinute = today + time;
+    if (!busy) {
+      checkExams();
+      shiftReviews();
+    }
     const classes = b.todayClasses || [];
     for (const c of classes)
       c.status = time >= c.endTime ? 'finished' : time >= c.startTime ? 'ongoing' : 'upcoming';
@@ -293,6 +308,7 @@ export const syncTools = String.raw`
     noticePage = portalPage = 1;
     stopScan = stopPages = true;
     state.calendarLabel = b.term ? b.term.academicYear + '-' + b.term.semester.match(/[12]/)?.[0] : '';
+    resetExamCheck(data.examScope);
     const stamp = b.generatedAt || Date.now();
     Object.assign(stamps, {
       schedule: b.cacheStatus?.scheduleSyncedAt,
@@ -302,6 +318,7 @@ export const syncTools = String.raw`
       inbox: b.inbox ? stamp : 0,
       news: state.notices.length ? stamp : 0,
     });
+    startFocusClock();
     resetMailbox(key);
     applyLessons(state.courses);
     makeIndex();

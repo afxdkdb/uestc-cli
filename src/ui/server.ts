@@ -540,6 +540,8 @@ export async function startUiServer(
             brief: { ...brief, displayName },
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
+            examScope: cache.exams ? { term: cache.exams.semesterId, type: cache.exams.examType } : null,
+            tray: !!options.tray,
             powerTrend,
             powerHistory,
           },
@@ -647,8 +649,10 @@ export async function startUiServer(
         if (examType !== 'all' && examType !== '1' && examType !== '2' && examType !== '3' && examType !== '4') {
           throw new AppError('input', '考试类型无效');
         }
+        const semesterId = url.searchParams.get('term');
+        if (semesterId && !/^\d{1,10}$/.test(semesterId)) throw new AppError('input', '学期编号无效');
         const result = url.pathname.endsWith('/exams')
-          ? await service.getExams({ examType, refresh: true })
+          ? await service.getExams({ examType, refresh: true, ...(semesterId ? { semesterId, requireResults: true } : {}) })
           : await service.getSchedule({ refresh: true });
         sendJson(res, 200, { ok: true, data: { count: result.count } }, extraSecrets());
       } finally { syncInFlight = false; }
@@ -775,7 +779,13 @@ export async function runUiCommand(
   }
 
   const tray:TraySink|undefined = options.reopenOnStdin && process.env.UESTC_CAMPUS_TRAY==='1'
-    ? payload=>{ process.stderr.write('[campus-tray]'+JSON.stringify(payload)+'\n'); } : undefined;
+    ? payload => {
+        // The launcher can remain on 0.3 while npm upgrades only the CLI.
+        if (process.env.UESTC_CAMPUS_TRAY_VERSION !== '2' && 'events' in payload && Array.isArray(payload.events)) {
+          payload = { ...payload, events: payload.events.map(row => row.slice(0, 4)) };
+        }
+        process.stderr.write('[campus-tray]' + JSON.stringify(payload) + '\n');
+      } : undefined;
   const started = await startUiServer(deps, {
     ...(tray?{tray}:{}),
     ...(options.port !== undefined ? { port: options.port } : {}),
@@ -788,7 +798,14 @@ export async function runUiCommand(
     if (!options.noOpen) openUrlInDefaultBrowser(url);
   };
   open(started.launchUrl);
-  if(tray)void sessionHealth(deps).then(health=>tray({health}),()=>tray({health:'unknown'}));
+  if (tray) {
+    const principal = deps.auth.getPrincipal();
+    void sessionHealth(deps).then(health => {
+      if (principal !== deps.auth.getPrincipal()) return;
+      const owner = principal ? 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64') : '';
+      tray({startup:true,health,owner});
+    }, () => tray({startup:true,health:'unknown'}));
+  }
 
   await new Promise<void>((resolve) => {
     const input = options.reopenOnStdin ? createInterface({ input: process.stdin, terminal: false }) : undefined;

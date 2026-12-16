@@ -1,4 +1,4 @@
-"""Optional Windows tray companion. No account data or launch links are written to disk."""
+"""Optional Windows tray companion. Opt-in reminders use Windows per-user encryption."""
 import ctypes
 import datetime
 import hashlib
@@ -193,35 +193,128 @@ def settings_path(workspace):
 
 
 class Agenda:
-    def __init__(self):
+    def __init__(self, path=None):
         self.health = '登录检查中'
         self.events = []
         self.balance = ''
         self.quiet = ('22:30', '07:30')
         self.seen = set()
+        self.path = path
+        self.owner = ''
+        self.details = self.persist = self.received = False
+        self.saved = None
+        self.warning = ''
+
+    def forget(self):
+        self.saved = None
+        if self.path:
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError:
+                self.warning = '未能清除本机提醒副本'
+
+    def save(self):
+        if not self.path or not self.persist:
+            return
+        raw = json.dumps(dict(owner=self.owner, events=self.events, quiet=self.quiet,
+                              details=self.details, seen=sorted(self.seen))).encode()
+        if raw == self.saved:
+            return
+        temp = None
+        try:
+            import win32crypt
+            sealed = win32crypt.CryptProtectData(raw, 'Campus reminders', None, None, None, 1)
+            with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as f:
+                temp = Path(f.name)
+                f.write(sealed)
+            os.replace(temp, self.path)
+            self.saved = raw
+            self.warning = ''
+        except Exception:
+            self.forget()
+            self.warning = '提醒未能加密保存，仅本次运行有效'
+        finally:
+            if temp:
+                try:
+                    temp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def restore(self, owner):
+        if not self.path or not self.path.is_file():
+            return
+        try:
+            import win32crypt
+            if self.path.stat().st_size > 128 * 1024:
+                raise ValueError()
+            raw = win32crypt.CryptUnprotectData(self.path.read_bytes(), None, None, None, 1)[1]
+            data = json.loads(raw)
+            if not owner or data['owner'] != owner:
+                self.forget()
+                return
+            now = time.time()*1000
+            data['events'] = [r for r in data['events'] if r[-1] > now]
+            self.owner = owner
+            self.seen = {tuple(k) for k in data['seen']}
+            self.receive(dict(data, balance='', persist=True, health='active'))
+        except Exception:
+            self.forget()
+            self.warning = '无法恢复提醒，请打开控制台同步'
 
     def receive(self, payload):
-        if payload.get('reset'):
-            self.__init__()
-        if 'health' in payload:
+        if payload.get('startup') and self.received:
+            return
+        health = payload.get('health')
+        if payload.get('reset') or health in ('expired', 'signed-out'):
+            self.__init__(self.path)
+            self.received = True
+            self.forget()
+        if health:
             self.health = {'active': '校园账号已登录', 'expired': '登录已过期，打开控制台扫码',
-                           'signed-out': '尚未登录'}.get(payload['health'], '登录状态待确认')
-        if 'events' in payload:
-            self.events = payload['events']
-            self.quiet = payload['quiet']
-            self.balance = payload['balance']
-            self.seen.intersection_update((kind, ts, lead) for kind, ts, _, lead in self.events)
+                           'signed-out': '尚未登录'}.get(health, '登录状态待确认')
+        if payload.get('startup') and health == 'active':
+            self.restore(payload.get('owner'))
+        if 'events' not in payload or health in ('expired', 'signed-out'):
+            return
+        self.received = True
+        if self.owner != payload.get('owner', ''):
+            self.seen.clear()
+        self.owner = payload.get('owner', '')
+        self.details = payload.get('details', True)
+        self.persist = bool(self.owner and payload.get('persist') and health == 'active')
+        # Legacy senders have four columns. Keep duplicate notices for distinct titles.
+        self.events = [r if len(r) == 6 else [*r, r[2], r[1]] for r in payload['events']]
+        self.quiet = payload['quiet']
+        self.balance = payload['balance']
+        self.seen.intersection_update((k, ts, lead, uid) for k, ts, _, lead, uid, _ in self.events)
+        if self.persist:
+            self.save()
+        else:
+            self.forget()
+
+    def upcoming(self, now):
+        if not self.details:
+            return []
+        items = {}
+        for k, ts, text, _, uid, end in self.events:
+            if k in ('上课', '考试') and text and end > now:
+                items[k, ts, uid] = (ts, end, k, text)
+        return sorted(items.values())
 
     def labels(self):
         yield self.health
+        if self.warning:
+            yield self.warning
+        now = time.time()*1000
+        rows = self.upcoming(now)
         for kind in ('上课', '考试'):
-            upcoming = sorted((ts, name) for k, ts, name, _ in self.events
-                              if k == kind and name and ts > time.time() * 1000)
-            if upcoming:
-                ts, name = upcoming[0]
-                when = datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
-                yield f'{kind}  {when}  {name}'
-        if self.balance:
+            for ts, _, k, name in rows:
+                if kind == k:
+                    when = datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
+                    left = '进行中' if ts <= now else f'还有 {math.ceil((ts-now)/60000)} 分钟'
+                    yield f'{kind}  {when}  {name} · {left}'
+                    break
+        if self.balance and self.details:
             yield '一卡通余额 ¥' + self.balance + ' · 上次刷新'
 
     def due(self, now):
@@ -230,12 +323,70 @@ class Agenda:
         if (start <= clock < end) if start <= end else (clock >= start or clock < end):
             return []
         rows = {}
-        for kind, ts, text, lead in self.events:
-            key = (kind, ts, lead)
+        for kind, ts, text, lead, uid, _ in self.events:
+            key = (kind, ts, lead, uid)
             if 0 < ts-now <= lead*60000 and key not in self.seen:
                 self.seen.add(key)
-                rows[(kind, ts, text)] = f'{kind} · {math.ceil((ts-now)/60000)} 分钟后 {text}'
+                label = text if self.details else ''
+                rows[kind, ts, uid] = f'{kind} · {math.ceil((ts-now)/60000)} 分钟后 {label}'
+        if rows:
+            self.save()
         return list(rows.values())
+
+
+def reminder_text(rows):
+    for count in range(min(len(rows), 5), 0, -1):
+        tail = [f'另有 {len(rows)-count} 项，请打开控制台查看'] if count < len(rows) else []
+        text = '\n'.join(rows[:count] + tail)
+        if len(text.encode('utf-16-le')) <= 490:
+            return text
+    return f'共 {len(rows)} 项提醒，请打开控制台查看'
+
+
+class Timetable:
+    """Non-blocking window, updated on the tray's message thread."""
+    def __init__(self, campus):
+        import tkinter as tk
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.root.title('成电校园 · 桌面课表')
+        self.root.configure(bg='#f5f6fe')
+        self.root.resizable(False, False)
+        self.root.protocol('WM_DELETE_WINDOW', self.root.withdraw)
+        self.root.bind('<Escape>', lambda _: self.root.withdraw())
+        self.root.bind('<Double-Button-1>', lambda _: campus.command(1))
+        self.heading = tk.Label(self.root, bg='#f5f6fe', fg='#242950', font=('Microsoft YaHei UI', 12, 'bold'))
+        self.heading.pack(anchor='w', padx=16, pady=12)
+        self.content = tk.Frame(self.root, bg='#f5f6fe')
+        self.content.pack(fill='x', padx=12)
+        tk.Button(self.root, text='打开成电校园', bg='#e9e6ff', fg='#4839b9',
+                  relief='flat', command=lambda: campus.command(1)).pack(padx=12, pady=12, fill='x', ipady=5)
+        self.previous = None
+
+    def refresh(self, agenda, now):
+        import tkinter as tk
+        rows = agenda.upcoming(now)[:4]
+        current = (int(now//60000), rows, agenda.details)
+        if self.previous == current:
+            return
+        self.previous = current
+        self.heading.config(text=datetime.datetime.fromtimestamp(now/1000, BEIJING).strftime('%m 月 %d 日 · 近期课表'))
+        for child in self.content.winfo_children():
+            child.destroy()
+        def row(text, bg):
+            tk.Label(self.content, text=text, bg=bg, fg='#222d50', font=('Microsoft YaHei UI', 10),
+                     width=34, wraplength=320, padx=12, pady=10, justify='left', anchor='w').pack(fill='x', pady=3)
+        for ts, end, kind, text in rows:
+            start = datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
+            stop = datetime.datetime.fromtimestamp(end/1000, BEIJING).strftime('–%H:%M') if end > ts else ''
+            mins = math.ceil((ts-now)/60000)
+            left = '进行中' if mins <= 0 else f'{mins//60} 时 {mins%60} 分后' if mins >= 60 else f'{mins} 分后'
+            color = '#ddf7ec' if mins <= 0 else '#fff2ce' if kind == '考试' else '#e2f1ff'
+            row(f'{kind} · {start}{stop} · {left}\n{text}', color)
+        if not rows:
+            row('最近同步的课表中暂无待上课程或考试' if agenda.details else
+                '打开控制台，在偏好中开启托盘详情。\n隐私模式下不显示课程和考试。', '#ffffff')
+
 
 class Campus:
     def __init__(self):
@@ -249,7 +400,8 @@ class Campus:
         self.browser = None
         self.closing = False
         self.messages = queue.Queue()
-        self.agenda = Agenda()
+        self.widget = None
+        self.agenda = Agenda(HOME / 'agenda.bin')
         self.installing = False
         self.checking = False
         self.release = None
@@ -271,7 +423,7 @@ class Campus:
             str(bash), '--noprofile', '--norc', '-c',
             'exec "$1" "$2" ui --no-open --port "$3" --reopen-on-stdin',
             'campus', node.as_posix(), cli.as_posix(), str(PORT)],
-            env=dict(os.environ, UESTC_CAMPUS_TRAY='1'), cwd=str(HOME), creationflags=subprocess.CREATE_NO_WINDOW,
+            env=dict(os.environ, UESTC_CAMPUS_TRAY='1', UESTC_CAMPUS_TRAY_VERSION='2'), cwd=str(HOME), creationflags=subprocess.CREATE_NO_WINDOW,
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=0)
         threading.Thread(target=self.listen, args=(self.proc,), daemon=True).start()
 
@@ -293,7 +445,7 @@ class Campus:
     def stop(self):
         proc, self.proc = self.proc, None
         self.link = None
-        self.agenda = Agenda()
+        self.agenda = Agenda(HOME / 'agenda.bin')
         if proc:
             if proc.stdin:
                 proc.stdin.close()
@@ -381,6 +533,9 @@ class Campus:
             if self.previous and (not self.proc or self.proc.poll() is not None or time.monotonic() > self.deadline):
                 self.finish_update(False)
             return
+        if self.widget:
+            self.widget.refresh(self.agenda, time.time()*1000)
+            self.widget.root.update()
         if not self.last_check or time.monotonic() - self.last_check > 86400:
             self.check_release()
         if time.monotonic() - self.last_notice > 10:
@@ -388,7 +543,7 @@ class Campus:
             due = self.agenda.due(time.time() * 1000)
             if due:
                 gui.Shell_NotifyIcon(gui.NIM_MODIFY, (self.hwnd, 0, gui.NIF_INFO, WM_ICON, self.icon,
-                                                     NAME, '\n'.join(due)[:245], 10000, NAME, 1))
+                                                     NAME, reminder_text(due), 10000, NAME, 1))
         for event, cmd in [(self.open, 1), (self.reset, 3), (self.shutdown, 4)]:
             if win32event.WaitForSingleObject(event, 0) == win32event.WAIT_OBJECT_0:
                 self.command(cmd)
@@ -407,6 +562,15 @@ class Campus:
             if time.monotonic() - self.last_open > 1:
                 self.proc.stdin.write(b'open\n')
                 self.last_open = time.monotonic()
+        elif cmd == 6:
+            if self.widget is None:
+                self.widget = Timetable(self)
+            if self.widget.root.state() == 'normal':
+                self.widget.root.withdraw()
+            else:
+                self.widget.refresh(self.agenda, time.time()*1000)
+                self.widget.root.deiconify()
+                self.widget.root.lift()
         elif cmd == 2:
             toggle_startup()
         elif cmd == 3:
@@ -425,8 +589,9 @@ class Campus:
                 for line in self.agenda.labels():
                     gui.AppendMenu(menu, wc.MF_STRING | wc.MF_GRAYED, 0, line)
                 gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, '')
-                for key, text in enumerate(['打开成电校园', '开机自动启动', '重新启动控制台', '退出', '正在更新…' if self.installing else self.release_label], 1):
-                    flag = wc.MF_CHECKED if key == 2 and startup().exists() else 0
+                for key, text in enumerate(['打开成电校园', '开机自动启动', '重新启动控制台', '退出', '正在更新…' if self.installing else self.release_label, '桌面课表'], 1):
+                    checked = key == 2 and startup().exists() or key == 6 and self.widget and self.widget.root.state() == 'normal'
+                    flag = wc.MF_CHECKED if checked else 0
                     gui.AppendMenu(menu, wc.MF_STRING | flag, key, text)
                 x, y = gui.GetCursorPos()
                 gui.SetForegroundWindow(hwnd)
@@ -481,6 +646,8 @@ class Campus:
                 time.sleep(0.15)
         finally:
             self.stop()
+            if self.widget:
+                self.widget.root.destroy()
             gui.Shell_NotifyIcon(gui.NIM_DELETE, (self.hwnd, 0))
 
 

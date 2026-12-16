@@ -39,6 +39,7 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
         calendar: deps.life.getCalendar({ overrides: raw.calendar ?? [] }).terms,
         courses: cache.schedule?.courses ?? [],
         exams: cache.exams?.exams ?? [],
+        examScope: cache.exams ? { term: cache.exams.semesterId, type: cache.exams.examType } : null,
         history: brief.power ? deps.power.getHistory(brief.power.roomName, 60).snapshots : [],
         trend: brief.power ? deps.power.getTrend(brief.power.roomName, 30) : null,
       };
@@ -47,6 +48,15 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       return { displayName: await deps.life.getPortalDisplayName() };
     case '/api/campus/loans':
       return { currentLoanCount: (await deps.life.getLibraryLoans()).currentLoanCount };
+    case '/api/campus/exam-check': {
+      const examType = query.get('type');
+      if (
+        !semesterId ||
+        !(examType === '1' || examType === '2' || examType === '3' || examType === '4' || examType === 'all')
+      )
+        throw new AppError('input', '请选择学期和考试类型');
+      return academic.getExams({ semesterId, examType, refresh: true, preview: true });
+    }
     case '/api/campus/compare':
     case '/api/campus/week':
       if (!semesterId) throw new AppError('input', '请选择学期');

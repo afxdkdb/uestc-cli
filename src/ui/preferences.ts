@@ -62,7 +62,11 @@ export const preferences = String.raw`
         if (k === 1 && delta <= (prefs.examSoon ?? 120)) continue;
         if (lead > 0 && delta > 0 && delta <= lead)
           alertOnce(
-            'ev' + k + event.date + event.from + event.name,
+            'ev' +
+              k +
+              event.date +
+              event.from +
+              (event.id || [event.kind, event.name, event.place, event.to].join('|')),
             event.kind + '提醒',
             event.name + ' · ' + delta + ' 分钟后 ' + (event.place || '')
           );
@@ -105,6 +109,7 @@ export const preferences = String.raw`
       if (key === 'newNews' || key === 'reminders') prefs.seen = state.notices.map((n) => n.key);
       if (key === 'newGrades') delete prefs.gradeIds;
       save();
+      if (key === 'watchExams' && input.checked) checkExams();
       if (prefs.reminders && prefs.newGrades) watchGrades();
     };
     return label(title, input);
