@@ -389,4 +389,90 @@ export const upgradesStyle = String.raw`
     }
   }
 }
+#nowStrip .todo-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#nowStrip small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#examUpdate:not([hidden]),
+#termUpdate:not([hidden]),
+#focusControls {
+  background: linear-gradient(110deg, var(--accent-soft), var(--sky));
+  border-radius: 16px;
+  padding: 12px 18px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+#examUpdate .desk-flex,
+#termUpdate .desk-flex {
+  margin: 0;
+  justify-content: space-between;
+}
+#focusClock {
+  font-size: 18px;
+  color: var(--accent-text);
+}
+#focusLog {
+  flex: 1 1 auto;
+  color: var(--sub);
+}
+.todo-filter {
+  gap: 6px;
+}
+.todo-filter button {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 960px) {
+  #nowStrip .todo-actions {
+    flex-direction: column;
+  }
+}
+@media (max-width: 760px) {
+  #nowStrip .todo-actions {
+    flex-direction: row;
+  }
+  #focusControls small {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+.study-day,
+.study-day div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.study-day {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.study-day b {
+  min-width: 105px;
+}
+.study-day div {
+  flex: 1 1 150px;
+}
+.study-day span {
+  background: var(--sky);
+  color: var(--text);
+  border-radius: 9px;
+  padding: 4px 10px;
+}
+.study-day span:nth-child(2n) {
+  background: var(--mint);
+}
+.study-day span:nth-child(3n) {
+  background: var(--accent-soft);
+}
+.study-day + button {
+  margin-top: 12px;
+}
 `;

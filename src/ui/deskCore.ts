@@ -171,11 +171,13 @@ const desk = (() => {
     panels[key](query);
   }
   const titles = {
+    todos: '待办中心',
     lessons: '管理课表',
     attachments: '通知附件',
     plan: '我的日程',
     grade: '成绩与绩点',
     revision: '考试与复习计划',
+    studyPlan: '智能复习排期',
     reviewTask: '编辑日程',
     room: '自习室查询',
     bill: '消费分析',
@@ -191,6 +193,7 @@ const desk = (() => {
   $('deskPrivate').onclick = () => {
     layout.private = !layout.private;
     saveAppearance();
+    if (state.brief) todayStrip();
   };
   window.addEventListener('keydown', (e) => {
     if (

@@ -33,6 +33,38 @@ print('Tray checks passed.')
 # Install and roll back only inside a temporary fake prefix. Never touch a user's npm installation.
 import hashlib
 import tempfile
+import time
+
+# Two distinct events at the same instant must survive privacy mode and restarts.
+with tempfile.TemporaryDirectory() as temp:
+    path = pathlib.Path(temp) / 'agenda.bin'
+    clock = int(time.time()*1000)
+    events = [['日程', clock+300000, '示例任务', 10, key*16, clock+300000] for key in ['a', 'b']]
+    events.extend([['考试', clock+600000, '示例考试', lead, 'c'*16, clock+7800000] for lead in [120,1440]])
+    config = dict(owner='fixture', health='active', details=True, persist=True,
+                  quiet=['00:00','00:00'], balance='10.00', events=events)
+    a = app['Agenda'](path)
+    a.receive(config)
+    assert path.exists() and b'fixture' not in path.read_bytes()
+    b = app['Agenda'](path)
+    b.receive(dict(startup=True, health='active', owner='fixture'))
+    assert len(b.upcoming(clock+610000)) == 1 and not b.balance
+    assert len(b.due(clock)) == 3
+    c = app['Agenda'](path)
+    c.receive(dict(startup=True, health='active', owner='fixture'))
+    assert not c.due(clock)
+    c.receive(dict(config, persist=False))
+    assert not path.exists()
+    c.receive(dict(config, owner='other', details=False))
+    assert not c.upcoming(clock) and all('示例' not in x for x in c.due(clock))
+    d = app['Agenda'](path)
+    d.receive(dict(startup=True, health='active', owner='fixture'))
+    assert not d.events and not path.exists()
+    path.write_bytes(b'broken')
+    d.receive(dict(startup=True, health='active', owner='fixture'))
+    assert not d.events and not path.exists()
+    assert '另有' in app['reminder_text'](['示例提醒'*10]*10)
+print('Encrypted queue, privacy and parallel reminders passed.')
 
 with tempfile.TemporaryDirectory() as temp:
     root = pathlib.Path(temp).resolve() / 'node_modules'

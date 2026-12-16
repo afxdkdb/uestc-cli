@@ -1047,6 +1047,8 @@ export class EamsService {
   }
 
   async getExams(options: {
+    preview?: boolean;
+    requireResults?: boolean;
     activate?: boolean;
     semesterId?: string;
     examType?: '1' | '2' | '3' | '4' | 'all';
@@ -1136,10 +1138,11 @@ export class EamsService {
           }
           return all;
         });
+        if (options.requireResults && !exams.length) throw new AppError('service', '未返回考试，已保留本地考表');
         syncedAt = Date.now();
         const principal = this.auth.getPrincipal();
         const latestCache = this.loadOwnAcademicCache();
-        this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
+        if (!options.preview) this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
           v: 1,
           ...(principal ? { principal } : {}),
           exams: {

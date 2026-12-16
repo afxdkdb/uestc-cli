@@ -27,7 +27,13 @@ export function trayPayload(body: Buffer, owner: string) {
   const events = data.events.map((r: unknown) => {
     if (
       !Array.isArray(r) ||
-      r.length !== 4 ||
+      (r.length !== 4 && r.length !== 6) ||
+      (r.length === 6 &&
+        (typeof r[4] !== 'string' ||
+          !/^[A-Za-z0-9+/]{16}$/.test(r[4]) ||
+          !Number.isSafeInteger(r[5]) ||
+          r[5] < r[1] ||
+          r[5] > r[1] + 86400000)) ||
       !['上课', '考试', '日程', '班车'].includes(r[0]) ||
       !Number.isSafeInteger(r[1]) ||
       r[1] < 0 ||
@@ -39,8 +45,16 @@ export function trayPayload(body: Buffer, owner: string) {
       r[3] > 10080
     )
       throw invalid;
-    return [r[0], r[1], r[2].replace(/[\x00-\x1f&]/g, ' '), r[3]];
+    return [r[0], r[1], r[2].replace(/[\x00-\x1f&]/g, ' '), r[3], ...r.slice(4)];
   });
   const health = ['active', 'expired', 'signed-out', 'unknown'].includes(data.health) ? data.health : undefined;
-  return { events, quiet: data.quiet, balance: data.balance, ...(health ? { health } : {}) };
+  return {
+    owner,
+    persist: data.persist === true && health === 'active',
+    details: data.details === true,
+    events,
+    quiet: data.quiet,
+    balance: data.balance,
+    ...(health ? { health } : {}),
+  };
 }

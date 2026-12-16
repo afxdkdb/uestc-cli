@@ -26,6 +26,7 @@ export const planner = String.raw`
       if (row.day)
         index.push({
           kind: '考试',
+          examId: examKey(row),
           name: e.courseName,
           date: row.day,
           from: row.start,
@@ -139,6 +140,7 @@ export const planner = String.raw`
           name: name.value.trim(),
           kind: kind.value,
           ...(e.exam ? { exam: e.exam } : {}),
+          ...(e.notice ? { notice: e.notice } : {}),
           date: date.value,
           from: from.value,
           to: to.value,
@@ -171,6 +173,7 @@ export const planner = String.raw`
     name.focus();
   }
   panels.plan = () => {
+    main.append(btn('待办中心', () => open('todos')));
     anchor = anchor || nowDay;
     const start =
       period === 'day'
@@ -347,9 +350,14 @@ export const planner = String.raw`
       box(
         '',
         node('b', '今日任务 ' + tasks.filter((e) => e.done).length + '/' + tasks.length),
-        node('small', task ? task.name + ' · ' + remaining(task) : '暂无待办截止提醒')
+        node('small', todoSummary()),
+        node('small', task && !layout.private ? task.name + ' · ' + remaining(task) : '')
       ),
-      btn('查看日程', () => open('plan'))
+      box(
+        'todo-actions',
+        btn('待办中心', () => open('todos')),
+        btn('查看日程', () => open('plan'))
+      )
     );
   }
 `;

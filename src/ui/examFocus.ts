@@ -2,27 +2,6 @@ export const examFocus = String.raw`
   function toExam(e) {
     return termExam(e, nowDay, nowTime);
   }
-  function studyTime(end) {
-    const slots = [];
-    // Clip overlapping activities to the daily study window before summing.
-    for (let d = nowDay; d <= end.slice(0, 10); d = dayShift(d, 1)) {
-      const start = Math.max(Date.now(), when(d, '08:00'));
-      const stop = Math.min(when(end.slice(0, 10), end.slice(11)), when(d, '22:00'));
-      if (stop <= start) continue;
-      let cursor = start;
-      for (const e of index) {
-        if (e.date !== d || e.done || !e.from || !e.to) continue;
-        const a = when(d, e.from),
-          b = when(d, e.to);
-        if (a > cursor) slots.push(Math.min(a, stop) - cursor);
-        cursor = Math.max(b, cursor);
-        if (cursor >= stop) break;
-      }
-      if (cursor < stop) slots.push(stop - cursor);
-    }
-    return (slots.reduce((n, x) => n + x, 0) / 3600000).toFixed(1);
-  }
-  const examKey = (e) => [e.courseCode, e.courseName, e.examTypeName, e.day, e.start].join('|');
   function examBanner() {
     const bar = $('examFocus');
     if (!bar) return;
@@ -40,8 +19,8 @@ export const examFocus = String.raw`
       e.address,
       e.seat ? '座位 ' + e.seat : '',
     ].filter(Boolean);
-    const hint = [];
-    if (!active) hint.push('预计可复习 ' + studyTime(e.day + ' ' + e.start) + ' 小时');
+    const hint = active ? [] : [leaveTime(e)];
+    if (!active) hint.push('预计可复习 ' + studyTime(e) + ' 小时');
     if (tasks.length) hint.push('复习进度 ' + tasks.filter((t) => t.done).length + '/' + tasks.length);
     const hours = Math.floor(mins / 60);
     bar.replaceChildren(
@@ -68,12 +47,15 @@ export const examFocus = String.raw`
     const exams = state.exams.map(toExam).sort((a, b) => (a.day + a.start).localeCompare(b.day + b.start));
     main.append(
       help(
-        '可用复习时间按每天 08:00 到 22:00 估算，扣除课表、考试和未完成日程的重叠时间。出分按本学期同名课程匹配。'
+        '可复习时间扣除了课程、考试、未完成日程、午休、晚餐和出发时间。默认提前 30 分钟出发，可在智能排期中调整。'
       ),
+      focusControls(),
+      examControls(),
       btn('核对课程成绩', async (ev) => {
         const current = owner,
           seq = fetchId;
-        ev.currentTarget.disabled = true;
+        const control = ev.currentTarget;
+        control.disabled = true;
         try {
           const grades = await get('grades', { mode: 'all' });
           if (current !== owner || seq !== fetchId) return;
@@ -83,10 +65,11 @@ export const examFocus = String.raw`
         } catch (e) {
           notifyUI(e.message);
         } finally {
-          if (seq === fetchId) main.querySelector('button').disabled = false;
+          if (seq === fetchId) control.disabled = false;
         }
       })
     );
+    focusTick();
     if (!exams.length) main.append(help('同步考表后可为每门考试安排复习。'));
     for (const e of exams.sort(
       (a, b) =>
@@ -123,6 +106,13 @@ export const examFocus = String.raw`
         item.append(
           btn('添加复习任务', () =>
             open('reviewTask', { kind: '复习', name: '复习 · ' + e.courseName, date: nowDay, exam: id })
+          )
+        );
+      if (e.day && e.start && when(e.day, e.start) > Date.now())
+        item.append(
+          flex(
+            btn('智能排期', () => open('studyPlan', id), 'primary'),
+            help(leaveTime(e))
           )
         );
       main.append(item);

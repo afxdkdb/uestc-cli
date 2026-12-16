@@ -14,6 +14,9 @@ import { noticeExtras } from './noticeExtras.js';
 import { finance } from './finance.js';
 import { personalize } from './personalize.js';
 import { trayBridge } from './trayBridge.js';
+import { examWatch } from './examWatch.js';
+import { studyPlanner } from './studyPlanner.js';
+import { todoCenter } from './todoCenter.js';
 import { deskCore } from './deskCore.js';
 import { planner } from './planner.js';
 import { study } from './study.js';
@@ -220,7 +223,7 @@ ${staticCspMeta}
     正在读取校园数据…
   </div>
   <section class="view active" id="view-today">
-    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="examFocus" class="desk-sensitive" hidden></div><div id="nowStrip"></div>'}
+    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="examUpdate" hidden></div><div id="examFocus" class="desk-sensitive" hidden></div><div id="nowStrip"></div>'}
     <div class="kpis" id="kpiStrip"></div>
     ${staticSnapshot ? '' : '<div class="desk-updates" id="deskUpdates" aria-label="点击单独刷新"></div>'}
     <div class="grid-2">
@@ -343,7 +346,7 @@ ${staticCspMeta}
         <button class="desk-btn" data-desk="revision">复习计划</button>
         <button class="desk-btn" id="syncExamsOnly">更新考表</button>
         <button class="desk-btn" data-desk="grade">成绩与绩点</button>
-        <button class="desk-btn" data-desk="room">查空教室</button></div>`}
+        <button class="desk-btn" data-desk="room">查空教室</button></div><div id="termUpdate" hidden></div>`}
       <div id="allExamsList"></div>
     </article>
   </section>
@@ -1719,7 +1722,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, syncTools].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, syncTools].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

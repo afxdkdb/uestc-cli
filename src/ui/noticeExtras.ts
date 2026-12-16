@@ -20,7 +20,20 @@ export const noticeExtras = String.raw`
           ? '活动'
           : '';
       if (!type) continue;
-      const date = (m[1] || year) + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0');
+      const prefix = text.slice(Math.max(0, m.index - 8), m.index).trimEnd();
+      const suffix = '-' + two(+m[2]) + '-' + two(+m[3]);
+      const published = examDate(reference) || nowDay;
+      let inferred = year;
+      if (/(明年|次年|翌年)$/.test(prefix)) inferred++;
+      else if (/(去年|上年)$/.test(prefix)) inferred--;
+      else if (
+        !/今年$/.test(prefix) &&
+        published.slice(5, 7) >= '11' &&
+        +m[2] <= 2 &&
+        year + 1 + suffix <= dayShift(published, 90)
+      )
+        inferred++;
+      const date = (m[1] || inferred) + suffix;
       const value = new Date(date + 'T00:00Z');
       if (!Number.isFinite(+value) || value.toISOString().slice(0, 10) !== date) continue;
       const h = m[5] ? +m[5] + (['下午', '晚上'].includes(m[4]) && +m[5] < 12 ? 12 : 0) : type === '截止' ? 23 : 9;
@@ -77,20 +90,24 @@ export const noticeExtras = String.raw`
     indexed.set(n.key, { n, dates: detectDates(n.title + '\n' + body, n.publishTime), links });
     if (show) noticeActions(n);
   }
+  function addNoticeTask(n, t) {
+    const start = minute(t.from);
+    open('reviewTask', {
+      name: (t.type + ' · ' + n.title).slice(0, 90),
+      notice: n.key,
+      date: t.date,
+      from: clock(Math.min(1438, start)),
+      to: clock(Math.min(1439, start + 60)),
+      kind: '其他',
+    });
+    notifyUI('请核对原文的年份与时间后保存。缺失时间按默认值填入。');
+  }
   function eventsFor(n, bar) {
     for (const t of indexed.get(n.key)?.dates || detectDates(n.title, n.publishTime)) {
       const note = t.type + ' ' + t.date + ' ' + t.from;
       const action = btn(note + (t.guess ? ' · 请核对' : '') + ' 加入日程', () => {
         closeNotice();
-        const start = minute(t.from);
-        open('reviewTask', {
-          name: (t.type + ' · ' + n.title).slice(0, 90),
-          date: t.date,
-          from: clock(Math.min(1438, start)),
-          to: clock(Math.min(1439, start + 60)),
-          kind: '其他',
-        });
-        notifyUI('请核对原文的年份与时间后保存。缺失时间按默认值填入。');
+        addNoticeTask(n, t);
       });
       bar.append(action);
     }

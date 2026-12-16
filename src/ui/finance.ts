@@ -119,6 +119,7 @@ export const finance = String.raw`
   }
   function energyUsage(samples) {
     const daily = new Map(),
+      coverage = new Map(),
       topups = new Map();
     let used = 0,
       cost = 0,
@@ -139,13 +140,24 @@ export const finance = String.raw`
       used += kwh;
       cost += delta;
       hours += elapsed;
-      daily.set(day, (daily.get(day) || 0) + kwh);
+      // Allocate the interval once, in proportion to its overlap with each Beijing date.
+      for (let t = a.ts; t < b.ts; ) {
+        const d = dayOf(new Date(t + 28800000));
+        const stop = Math.min(b.ts, Date.parse(d + 'T00:00:00+08:00') + 86400000);
+        const h = (stop - t) / 3600000;
+        daily.set(d, (daily.get(d) || 0) + (kwh * h) / elapsed);
+        coverage.set(d, (coverage.get(d) || 0) + h);
+        t = stop;
+      }
     }
     const bars = [...daily.entries()].slice(-14);
     const avg = hours >= 24 && used > 0 ? (used * 24) / hours : 0;
-    const base = bars.slice(0, -1);
+    const rates = bars.map(([date, v]) => (coverage.get(date) >= 18 ? (v * 24) / coverage.get(date) : null));
+    const base = rates.slice(0, -1).filter((v) => v !== null);
     const spike =
-      base.length >= 3 && bars.at(-1)[1] > Math.max(1, (2 * base.reduce((s, r) => s + r[1], 0)) / base.length);
+      base.length >= 3 &&
+      rates.at(-1) !== null &&
+      rates.at(-1) > Math.max(1, (2 * base.reduce((a, v) => a + v, 0)) / base.length);
     return { latest, topups, bars, avg, spike, price: avg ? (cost * 24) / hours : 0 };
   }
   function energyDetails(samples) {
@@ -156,7 +168,7 @@ export const finance = String.raw`
       'desk-box',
       node('strong', '每日用电 · 度'),
       help(
-        '按采样结束日累计两次读数间的净消耗。间隔超过 36 小时或余额增加时跳过，空缺不计为零。至少 24 小时有效记录后按日均用量估算。'
+        '按北京时间跨日分摊，假设两次读数间均匀用电。间隔超过 36 小时或余额增加时跳过，空缺不计为零。至少 24 小时有效记录后按日均用量估算。'
       )
     );
     if (bars.length)
@@ -166,7 +178,10 @@ export const finance = String.raw`
           'bar'
         )
       );
-    if (spike) panel.append(node('strong', '最近采样日用电超过此前均值两倍，请核对电器与采样时间。', 'desk-error'));
+    if (spike)
+      panel.append(
+        node('strong', '最近采样日用电速率超过此前均值两倍（仅比较覆盖至少 18 小时的日期）。', 'desk-error')
+      );
     panel.append(
       stats([
         [
