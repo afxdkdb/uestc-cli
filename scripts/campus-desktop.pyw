@@ -399,6 +399,14 @@ class Timetable:
 
 
 def verify_bundle():
+    # Verify the frozen GUI resources as well as Node before replacing an installation.
+    import tkinter as tk
+    root = tk.Tk()
+    try:
+        root.withdraw()
+        root.update_idletasks()
+    finally:
+        root.destroy()
     _, node, cli, _ = settings()
     expected = package_version(cli.parents[2])
     probe = subprocess.run([str(node), str(cli), '--version'], timeout=15, check=True,
