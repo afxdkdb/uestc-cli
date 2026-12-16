@@ -7,6 +7,7 @@ export interface ParsedCliArgs {
 }
 
 const VALUE_FLAGS = new Set([
+  'profile',
   'config-dir',
   'timeout',
   'u',
@@ -56,6 +57,7 @@ const BOOLEAN_FLAGS = new Set([
   'forget-device',
   'all',
   'usual',
+  'demo',
   'dry-run',
   'confirm',
   'offline',

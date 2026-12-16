@@ -833,6 +833,7 @@ export class EamsService {
 
   async getSchedule(options: {
     preview?: boolean;
+    requireResults?: boolean;
     activate?: boolean;
     semesterId?: string;
     icsPath?: string;
@@ -933,6 +934,7 @@ export class EamsService {
           assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
           return parseEamsSchedule(resp.body);
         });
+        if (options.requireResults && !courses.length) throw new AppError('service', '未返回课程，已保留本地课表');
         syncedAt = Date.now();
         const semMeta = this.auth.getCachedSemesters()?.items.find((s) => s.id === semesterId);
         const principal = this.auth.getPrincipal();

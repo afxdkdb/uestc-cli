@@ -112,6 +112,7 @@ const desk = (() => {
   function appearance() {
     scheduleTray();
     applyQuick();
+    drawDeck();
     automaticTheme();
     const html = document.documentElement;
     html.dataset.accent = layout.accent || 'purple';
@@ -159,6 +160,11 @@ const desk = (() => {
   const panels = {};
   function open(key, query) {
     if (!state.brief) return;
+    if (activeTool) {
+      if (key === activeTool && !query) return toolPage(key);
+      modal.append(main);
+      activeTool = '';
+    }
     view = key;
     fetchId++;
     closeMenus();
@@ -172,10 +178,13 @@ const desk = (() => {
   }
   const titles = {
     todos: '待办中心',
+    diagnostics: '校园服务诊断',
     lessons: '管理课表',
     attachments: '通知附件',
     plan: '我的日程',
+    collections: '通知收藏与标签',
     grade: '成绩与绩点',
+    grad: '研究生教务',
     revision: '考试与复习计划',
     studyPlan: '智能复习排期',
     reviewTask: '编辑日程',
@@ -187,8 +196,10 @@ const desk = (() => {
   for (const b of document.querySelectorAll('[data-desk]')) b.onclick = () => open(b.dataset.desk);
   $('deskClose').onclick = () => modal.close();
   modal.onclose = () => {
+    if (modal.open || activeTool) return;
     view = '';
     fetchId++;
+    toolPage($('main').dataset.page);
   };
   $('deskPrivate').onclick = () => {
     layout.private = !layout.private;
@@ -208,7 +219,8 @@ const desk = (() => {
     }
   });
   function redraw() {
-    if (modal.open && view) open(view);
+    if (activeTool) toolPage(activeTool);
+    else if (modal.open && view) open(view);
   }
   function plot(points, kind = 'line') {
     if (!points.length) return help('暂无可用数据');

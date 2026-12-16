@@ -475,4 +475,221 @@ export const upgradesStyle = String.raw`
 .study-day + button {
   margin-top: 12px;
 }
+
+@media (min-width: 861px) {
+  #mainNav {
+    gap: clamp(0px, 0.4vw, 10px);
+    min-width: 0;
+  }
+  #mainNav button {
+    font-size: 14px;
+    padding: 0 clamp(5px, 0.6vw, 12px);
+    gap: 5px;
+  }
+}
+@media (min-width: 861px) and (max-width: 1380px) {
+  #mainNav span {
+    display: none;
+  }
+  #mainNav b {
+    display: block !important;
+    font-weight: inherit;
+  }
+}
+@media (min-width: 861px) and (max-width: 1100px) {
+  #mainNav .ic {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  #mainNav button {
+    min-width: 0;
+    font-size: 12px;
+    gap: 6px;
+  }
+  #mainNav button:after {
+    width: 86%;
+  }
+  #mainNav .ic {
+    width: 19px;
+    height: 19px;
+  }
+}
+.tool-page #deskContent {
+  padding: 0;
+  overflow: visible;
+  min-width: 0;
+}
+.tool-page #deskContent > h2:first-child {
+  display: none;
+}
+.tool-page {
+  min-width: 0;
+}
+#view-today .custom-deck {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.custom-deck > .stack {
+  display: contents;
+}
+.custom-deck article {
+  min-width: 0;
+}
+.custom-deck article.span-two {
+  grid-column: 1/-1;
+}
+#view-today .grid-2 h2[draggable] {
+  cursor: grab;
+}
+.custom-hero .campus {
+  display: none;
+}
+.hero.custom-hero {
+  background:
+    linear-gradient(
+      90deg,
+      var(--accent-soft),
+      color-mix(in srgb, var(--surface) 88%, transparent) 32%,
+      transparent 90%
+    ),
+    var(--campus-art) center/cover;
+}
+.hero.custom-hero:before {
+  display: none;
+}
+.score-radar {
+  max-width: 100%;
+  width: 420px;
+  display: block;
+  margin: auto;
+}
+.deep-grades select {
+  max-width: 100%;
+}
+.room-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 6px;
+  margin-block: 12px;
+}
+.room-track .available {
+  background: var(--mint);
+  color: var(--text);
+}
+.day-plan,
+.compare-weeks {
+  padding: 15px;
+  display: grid;
+  gap: 10px;
+}
+.compare-weeks {
+  grid-template-columns: max-content repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.slot-day {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.slot-day .desk-btn,
+.month-task.desk-btn {
+  background: var(--sky);
+  color: var(--text);
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: start;
+  text-align: left;
+}
+.slot-day .desk-btn:nth-child(2n),
+.month-task.desk-btn {
+  background: var(--mint);
+}
+.month-task.desk-btn {
+  display: block;
+  width: 100%;
+  font-size: 12px;
+  padding: 5px;
+  margin-top: 4px;
+}
+.plan-actions select {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  padding: 5px;
+}
+#allNotices > .section-head {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+#deskContent details > summary {
+  cursor: pointer;
+}
+#deskContent details[open] > :not(summary) {
+  animation: rise 0.2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  #deskContent details[open] > :not(summary) {
+    animation: none;
+  }
+}
+@media (max-width: 860px) {
+  #view-today .custom-deck {
+    grid-template-columns: 100%;
+  }
+  .month-task.desk-btn {
+    font-size: 10px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .compare-weeks {
+    padding: 6px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .slot-day .desk-btn {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .deep-grades label {
+    max-width: 100%;
+  }
+}
+.print-record {
+  display: none;
+}
+@media print {
+  .printing-scores > :not(.print-record) {
+    display: none !important;
+  }
+  .printing-scores .print-record {
+    display: block !important;
+    color: #151d37;
+    background: white;
+    font: 12px sans-serif;
+  }
+  .print-record .desk-scroll {
+    overflow: visible;
+    max-height: none;
+  }
+  .print-record .desk-table {
+    min-width: 0;
+    width: 100%;
+    font-size: 11px;
+  }
+  .print-record .desk-table tr {
+    break-inside: avoid;
+  }
+  .print-record .desk-table :is(td, th) {
+    color: #152648;
+    white-space: normal;
+    position: static;
+    border-bottom: 1px solid #ccd1dd;
+  }
+  .print-record .desk-table th {
+    background: #e7edff;
+  }
+}
 `;

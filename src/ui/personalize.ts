@@ -270,18 +270,7 @@ export const personalize = String.raw`
         btn('导入设置', () => file.click()),
         btn('恢复默认', () => {
           if (!confirm('重置外观和偏好并停用提醒？保留日程、收藏与手动课程。')) return;
-          const keep = [
-            'tasks',
-            'studyConfig',
-            'focusLog',
-            'lessons',
-            'saved',
-            'pinned',
-            'kinds',
-            'viewedScores',
-            'gradeIds',
-            'seen',
-          ];
+          const keep = [...backupKeys, 'lessons', 'saved', 'pinned', 'viewedScores', 'gradeIds', 'seen'];
           apply({}, Object.fromEntries(keep.filter((k) => k in prefs).map((k) => [k, prefs[k]])));
         })
       ),

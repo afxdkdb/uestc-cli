@@ -1,3 +1,5 @@
+import { beginDesktopChecks } from './desktopSync.js';
+import { demoQuery } from './demo.js';
 import { trayPayload, type TraySink } from './tray.js';
 import { currentAcademic, calendarEntry, labelOf } from '../modules/terms.js';
 import { studentMailSession } from './mail-session.js';
@@ -33,6 +35,7 @@ import { renderDashboardHtml, type StaticDashboardSnapshot } from './dashboard.j
 export interface UiServerDeps {
   auth: UestcAuth;
   eams: EamsService;
+  grad?: import('../modules/grad.js').GradService;
   power: PowerService;
   life: CampusLifeService;
   today: TodayService;
@@ -334,7 +337,7 @@ export function openUrlInDefaultBrowser(url: string): void {
 
 export async function startUiServer(
   deps: UiServerDeps,
-  options: { port?: number; tray?: TraySink } = {}
+  options: { port?: number; tray?: TraySink; mode?: 'demo' | 'offline' } = {}
 ): Promise<StartedUiServer> {
   // 拆分一次性启动令牌（用于 URL 换 Cookie，短 TTL 且用后作废）与独立会话 Cookie 令牌
   let bootstrapToken = '';
@@ -342,6 +345,7 @@ export async function startUiServer(
   const sessionToken = crypto.randomBytes(24).toString('hex');
   let bootstrapConsumed = false;
   let syncInFlight = false;
+  let backgroundBusy = false;
   const login = dashboardLogin(deps);
   const mailbox = studentMailSession(deps.auth);
   let requests = 0;
@@ -439,16 +443,33 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce, progressive:true });
+      const html = renderDashboardHtml({ nonce, progressive: !options.mode });
       applySecurityHeaders(res, nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
       return;
     }
 
+    if (options.mode && url.pathname.startsWith('/api/')) {
+      if (req.method !== 'GET') throw new AppError('input', '当前模式仅可查看本地数据');
+      if (options.mode === 'demo') {
+        sendJson(res, 200, { ok: true, data: demoQuery(url, deps) }, extraSecrets());
+      } else if (url.pathname === '/api/dashboard') {
+        const local = await campusQuery(deps, new URL('/api/campus/local', url));
+        if (!('brief' in local)) throw new AppError('service', '本地缓存不可用');
+        const data = { ...local, mode: 'offline', health: 'offline', powerHistory: local.history, powerTrend: local.trend };
+        sendJson(res, 200, { ok: true, data }, extraSecrets());
+      } else if (url.pathname === '/api/session') {
+        sendJson(res, 200, { ok: true, data: { health: 'offline' } }, extraSecrets());
+      } else {
+        throw new AppError('input', '离线模式仅显示本地课表、考试、电量和日程');
+      }
+      return;
+    }
+
     if (url.pathname.startsWith('/api/')) {
       const isLogin = req.method === 'POST' && ['/api/login/start', '/api/login/poll'].includes(url.pathname);
-      if (login.busy() || (isLogin && requests > 1)) {
+      if ((backgroundBusy && isLogin) || login.busy() || (isLogin && requests > 1)) {
         throw new AppError('service', '有请求尚未完成，请稍后重试');
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/mail/') && postBody) {
@@ -751,6 +772,12 @@ export async function startUiServer(
     return `${baseUrl}/?token=${bootstrapToken}`;
   };
   const launchUrl = renewLaunchUrl();
+  const stopChecks = !options.mode && options.tray && process.env.UESTC_DESKTOP_SYNC === '1'
+    ? beginDesktopChecks(deps, options.tray, () => !requests && !syncInFlight && !login.busy(), (busy) => {
+        backgroundBusy = busy;
+        syncInFlight = busy;
+      })
+    : undefined;
 
   return {
     server,
@@ -761,6 +788,7 @@ export async function startUiServer(
     renewLaunchUrl,
     close: () =>
       new Promise<void>((resolve) => {
+        stopChecks?.();
         mailbox.close();
         server.close(() => resolve());
         if (typeof server.closeAllConnections === 'function') {
@@ -772,13 +800,14 @@ export async function startUiServer(
 
 export async function runUiCommand(
   deps: UiServerDeps,
-  options: { port?: number; noOpen?: boolean; reopenOnStdin?: boolean; exportHtmlPath?: string; offline?: boolean }
+  options: { port?: number; noOpen?: boolean; reopenOnStdin?: boolean; exportHtmlPath?: string; offline?: boolean; demo?: boolean }
 ): Promise<unknown> {
   if (options.exportHtmlPath) {
     return exportStaticDashboardHtml(deps, options.exportHtmlPath, Boolean(options.offline));
   }
 
-  const tray:TraySink|undefined = options.reopenOnStdin && process.env.UESTC_CAMPUS_TRAY==='1'
+  const mode = options.demo ? 'demo' : options.offline ? 'offline' : undefined;
+  const tray: TraySink | undefined = !mode && options.reopenOnStdin && process.env.UESTC_CAMPUS_TRAY === '1'
     ? payload => {
         // The launcher can remain on 0.3 while npm upgrades only the CLI.
         if (process.env.UESTC_CAMPUS_TRAY_VERSION !== '2' && 'events' in payload && Array.isArray(payload.events)) {
@@ -788,6 +817,7 @@ export async function runUiCommand(
       } : undefined;
   const started = await startUiServer(deps, {
     ...(tray?{tray}:{}),
+    ...(mode ? { mode } : {}),
     ...(options.port !== undefined ? { port: options.port } : {}),
   });
 

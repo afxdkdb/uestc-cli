@@ -28,7 +28,7 @@ export const spending = String.raw`
               : /打印|图书|复印/.test(text)
                 ? '学习'
                 : '其他';
-      return { desc, type, date, amt, expense, incoming, cat, record };
+      return { desc, type, date, amt, expense, incoming, cat: prefs.merchantRules?.['m:' + desc] || cat, record };
     });
   }
   panels.bill = () => {
@@ -50,7 +50,10 @@ export const spending = String.raw`
         out.replaceChildren();
         try {
           const args = { from: from.value, to: to.value };
+          const account = owner,
+            seq = fetchId;
           const data = await get('bills', args);
+          if (seq !== fetchId || account !== owner) return;
           range = { ...args, recentOnly: !!data.recentOnly };
           bills = billRows(data.bills);
           stamps.bill = Date.now();
@@ -79,7 +82,7 @@ export const spending = String.raw`
           ? sum(d).toFixed(2)
           : '—';
       const days = {},
-        cats = {};
+        cats = Object.create(null);
       for (const b of spent) {
         days[b.date] = (days[b.date] || 0) + b.amt;
         cats[b.cat] = (cats[b.cat] || 0) + b.amt;
@@ -140,6 +143,10 @@ export const spending = String.raw`
           box('desk-box', node('strong', '每日支出 · 元'), plot(pairs(days))),
           box('desk-box', node('strong', '分项支出'), plot(pairs(cats), 'pie'))
         ),
+        expenseReport(spent, range, () => {
+          bills = billRows(bills.map((b) => b.record));
+          paint(start, end);
+        }),
         spendSummary(range, spent, days, month, metric),
         node('h3', '交易记录'),
         table(
@@ -166,6 +173,7 @@ export const spending = String.raw`
     history.append(
       node('h3', '电费充值与消耗'),
       energyDetails(samples),
+      powerTools(samples),
       help('仅按相邻电费记录估算净增加，可能低于实际充值金额。'),
       changes.length
         ? table(['采样时间', '净增余额（元）', '净增电量（度）'], changes.reverse())

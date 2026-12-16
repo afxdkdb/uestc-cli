@@ -100,3 +100,25 @@ with tempfile.TemporaryDirectory() as temp:
         app['restore_release'](backup)
         assert app['package_version'](package) == '0.1.0'
 print('Update rollback passed.')
+
+# A fake shell avoids changing the actual desktop and Startup folder.
+from types import SimpleNamespace
+with tempfile.TemporaryDirectory() as temp:
+    root = pathlib.Path(temp)
+    source = root / 'setup.exe'
+    source.write_bytes(b'fixture')
+    home = root / 'program'
+    link = root / '成电校园（独立版）.lnk'
+    shortcut = SimpleNamespace(Save=lambda: link.touch())
+    shell = SimpleNamespace(SpecialFolders=lambda _: str(root), CreateShortcut=lambda _: shortcut)
+    result = iter([app['wc'].IDYES, app['wc'].IDOK, app['wc'].IDNO, app['wc'].IDYES])
+    with patch.dict(app['install_bundle'].__globals__, HOME=home, FROZEN=True, Dispatch=lambda _: shell,
+                    verify_bundle=lambda: None, gui=SimpleNamespace(MessageBox=lambda *_: next(result)),
+                    startup=lambda: root/'startup.lnk', sys=SimpleNamespace(executable=str(source))):
+        app['install_bundle']()
+        assert link.exists() and shortcut.Arguments == '--run'
+        target = home / 'Campus.exe'
+        assert pathlib.Path(shortcut.TargetPath) == target and target.read_bytes() == source.read_bytes()
+        app['install_bundle']()
+        assert not target.exists() and not link.exists() and source.exists()
+print('Isolated standalone setup and uninstall passed.')

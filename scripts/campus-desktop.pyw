@@ -22,7 +22,8 @@ import win32event
 import win32gui as gui
 from win32com.client import Dispatch
 
-HOME = Path(__file__).resolve().parent
+FROZEN = bool(getattr(sys, 'frozen', False))
+HOME = Path(os.environ['LOCALAPPDATA']) / 'Programs' / 'UestcCampus' if FROZEN else Path(__file__).resolve().parent
 NAME = '成电校园'
 PORT = 3721
 EVENT = rf'Local\UestcCampusDesktop{PORT}'
@@ -31,6 +32,9 @@ WM_BOOT = wc.WM_USER + 21
 
 
 def settings():
+    if FROZEN:
+        runtime = Path(sys._MEIPASS) / 'runtime'
+        return None, runtime / 'node.exe', runtime / 'dist/bin/uestc.js', None
     file = HOME / 'desktop.json'
     config = json.loads(file.read_text(encoding='utf-8')) if file.is_file() else {}
     git = Path(shutil.which('git.exe') or 'git')
@@ -61,16 +65,17 @@ def startup():
 def toggle_startup():
     shell = Dispatch('WScript.Shell')
     link = startup()
-    target = Path(sys.executable).with_name('pythonw.exe')
+    target = Path(sys.executable) if FROZEN else Path(sys.executable).with_name('pythonw.exe')
+    arguments = '--run' if FROZEN else '-I "' + str(Path(__file__).resolve()) + '"'
     if link.exists():
         current = shell.CreateShortcut(str(link))
-        if Path(current.TargetPath) != target or str(Path(__file__).resolve()) not in current.Arguments:
+        if Path(current.TargetPath) != target or current.Arguments != arguments:
             raise RuntimeError('启动目录存在同名快捷方式，未更改。')
         link.unlink()
         return
     shortcut = shell.CreateShortcut(str(link))
     shortcut.TargetPath = str(target)
-    shortcut.Arguments = '-I "' + str(Path(__file__).resolve()) + '"'
+    shortcut.Arguments = arguments
     shortcut.WorkingDirectory = str(HOME)
     shortcut.Description = NAME
     shortcut.Save()
@@ -365,7 +370,11 @@ class Timetable:
 
     def refresh(self, agenda, now):
         import tkinter as tk
-        rows = agenda.upcoming(now)[:4]
+        entries = agenda.upcoming(now)
+        rows = entries[:4]
+        exam = next((r for r in entries if r[2] == '考试'), None)
+        if exam and exam not in rows:
+            rows[-1] = exam
         current = (int(now//60000), rows, agenda.details)
         if self.previous == current:
             return
@@ -388,6 +397,77 @@ class Timetable:
                 '打开控制台，在偏好中开启托盘详情。\n隐私模式下不显示课程和考试。', '#ffffff')
 
 
+
+def verify_bundle():
+    _, node, cli, _ = settings()
+    expected = package_version(cli.parents[2])
+    probe = subprocess.run([str(node), str(cli), '--version'], timeout=15, check=True,
+                           encoding='utf-8', capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    if probe.stdout.strip() != 'uestc-cli ' + expected:
+        raise RuntimeError('version mismatch')
+
+
+def install_bundle():
+    """Keep the installed tray separate from the npm and script-based launchers."""
+    shell = Dispatch('WScript.Shell')
+    target = HOME / 'Campus.exe'
+    link = Path(shell.SpecialFolders('Desktop')) / '成电校园（独立版）.lnk'
+    if Path(sys.executable).resolve() == target.resolve():
+        Campus().run()
+        return
+    if link.exists() and Path(shell.CreateShortcut(str(link)).TargetPath) != target:
+        raise RuntimeError('unmanaged shortcut')
+    if target.exists() and not (HOME / 'managed.txt').exists():
+        raise RuntimeError('unmanaged installation')
+    prompt = '安装成电校园到当前用户并创建桌面快捷方式？\n无需管理员权限。'
+    if target.exists():
+        prompt = '更新成电校园？\n选择“否”可卸载独立版，保留校园账号与个人数据。'
+    action = gui.MessageBox(0, prompt, NAME, wc.MB_YESNOCANCEL | wc.MB_ICONQUESTION)
+    if action == wc.IDNO and target.exists():
+        if gui.MessageBox(0, '确认卸载独立版？请先退出系统托盘。', NAME, wc.MB_YESNO) == wc.IDYES:
+            target.unlink()
+            link.unlink(missing_ok=True)
+            if startup().exists() and Path(shell.CreateShortcut(str(startup())).TargetPath) == target:
+                startup().unlink()
+            (HOME / 'managed.txt').unlink(missing_ok=True)
+        return
+    if action != wc.IDYES:
+        return
+    verify_bundle()
+    HOME.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=HOME,delete=False) as f:
+        temp = Path(f.name)
+    try:
+        shutil.copyfile(sys.executable, temp)
+        os.replace(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
+    (HOME / 'managed.txt').write_text('uestc-cli',encoding='ascii')
+    shortcut = shell.CreateShortcut(str(link))
+    shortcut.TargetPath = str(target)
+    shortcut.Arguments = '--run'
+    shortcut.WorkingDirectory = str(HOME)
+    shortcut.Description = NAME
+    shortcut.Save()
+    gui.MessageBox(0, '已安装。双击桌面的“成电校园（独立版）”打开。', NAME, wc.MB_OK)
+
+
+def persist_option(file, value):
+    temp = file.with_suffix('.new')
+    temp.write_text(value,encoding='ascii')
+    os.replace(temp,file)
+
+
+def record_update(status):
+    try:
+        entry = datetime.datetime.now(BEIJING).strftime('%Y-%m-%d %H:%M') + ' ' + status
+        log = HOME / 'update-history.log'
+        history = log.read_text(encoding='utf-8').splitlines() if log.exists() else []
+        log.write_text('\n'.join(history[-29:] + [entry]) + '\n',encoding='utf-8')
+    except OSError:
+        pass
+
+
 class Campus:
     def __init__(self):
         self.open = win32event.CreateEvent(None, False, False, EVENT + 'Open')
@@ -401,7 +481,13 @@ class Campus:
         self.closing = False
         self.messages = queue.Queue()
         self.widget = None
-        self.agenda = Agenda(HOME / 'agenda.bin')
+        self.mode = ''
+        self.hotkey = False
+        selected = HOME / 'active-profile.txt'
+        code = selected.read_text('ascii').strip() if selected.exists() else '0'
+        self.profile = int(code) if code in ('0','1','2') else 0
+        self.sync_label = ''
+        self.agenda = Agenda(self.queue_path())
         self.installing = False
         self.checking = False
         self.release = None
@@ -409,6 +495,12 @@ class Campus:
         self.release_label = '检查更新'
         self.last_check = 0
         self.last_notice = 0
+
+    def queue_path(self):
+        return HOME / ('agenda.bin' if not self.profile else f'agenda-{self.profile}.bin')
+
+    def sync_option(self):
+        return HOME / f'background-{self.profile}.enabled'
 
     def show_icon(self):
         path = HOME / 'uestc.ico'
@@ -419,15 +511,26 @@ class Campus:
 
     def launch(self):
         bash, node, cli, self.browser = settings()
-        self.proc = subprocess.Popen([
-            str(bash), '--noprofile', '--norc', '-c',
-            'exec "$1" "$2" ui --no-open --port "$3" --reopen-on-stdin',
-            'campus', node.as_posix(), cli.as_posix(), str(PORT)],
-            env=dict(os.environ, UESTC_CAMPUS_TRAY='1', UESTC_CAMPUS_TRAY_VERSION='2'), cwd=str(HOME), creationflags=subprocess.CREATE_NO_WINDOW,
+        self.port = PORT + self.profile + (10 if self.mode == '--demo' else 0)
+        args = ['ui', '--no-open', '--port', str(self.port), '--reopen-on-stdin']
+        if self.profile:
+            args.extend(['--profile', 'campus' + str(self.profile+1)])
+        if self.mode:
+            args.append(self.mode)
+        if FROZEN:
+            launch = [str(node),str(cli),*args]
+        else:
+            launch = [str(bash), '--noprofile', '--norc', '-c', 'exec "$@"',
+                      'campus',node.as_posix(),cli.as_posix(),*args]
+        self.proc = subprocess.Popen(launch,
+            env=dict(os.environ, UESTC_CAMPUS_TRAY='1', UESTC_CAMPUS_TRAY_VERSION='2',
+                     UESTC_DESKTOP_SYNC='1' if self.sync_option().is_file() else '0'),
+            cwd=str(HOME), creationflags=subprocess.CREATE_NO_WINDOW,
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=0)
         threading.Thread(target=self.listen, args=(self.proc,), daemon=True).start()
 
     def listen(self, proc):
+        pattern = rb'http://127\.0\.0\.1:' + str(self.port).encode('ascii') + rb'/\?token=[0-9a-f]{48}$'
         for data in proc.stderr:
             if proc is not self.proc:
                 break
@@ -437,7 +540,7 @@ class Campus:
                 except (ValueError, UnicodeError):
                     pass
                 continue
-            match = re.search(rb'http://127\.0\.0\.1:3721/\?token=[0-9a-f]{48}$', data.rstrip())
+            match = re.search(pattern, data.rstrip())
             if match:
                 self.link = match.group().decode('ascii')
                 gui.PostMessage(self.hwnd, WM_BOOT, 0, 0)
@@ -445,7 +548,7 @@ class Campus:
     def stop(self):
         proc, self.proc = self.proc, None
         self.link = None
-        self.agenda = Agenda(HOME / 'agenda.bin')
+        self.agenda = Agenda(self.queue_path())
         if proc:
             if proc.stdin:
                 proc.stdin.close()
@@ -473,6 +576,9 @@ class Campus:
         threading.Thread(target=lookup, daemon=True).start()
 
     def update(self):
+        if FROZEN and self.release:
+            os.startfile('https://github.com/itknow666/uestc-cli/releases/latest')
+            return
         if not self.release:
             self.check_release(True)
             return
@@ -500,6 +606,7 @@ class Campus:
         else:
             self.release = None
             self.release_label = '检查更新'
+        record_update('更新成功' if success else '已回退至原版本')
         self.installing = False
         if workspace:
             shutil.rmtree(workspace, ignore_errors=True)
@@ -510,7 +617,17 @@ class Campus:
             key, data = self.messages.get()
             if key == 'event':
                 if data[0] is self.proc:
-                    self.agenda.receive(data[1])
+                    payload = data[1]
+                    self.agenda.receive(payload)
+                    if 'synced' in payload:
+                        self.sync_label = '已同步课表与考试' if payload['synced'] else '教务同步不完整，请在控制台核对'
+                    if payload.get('change') in ('成绩', '通知'):
+                        start, end = self.agenda.quiet
+                        now = datetime.datetime.now(BEIJING).strftime('%H:%M')
+                        silent = start <= now < end if start <= end else now >= start or now < end
+                        if not silent:
+                            msg = f"{payload['count']} 条{payload['change']}更新，请打开控制台查看"
+                            gui.Shell_NotifyIcon(gui.NIM_MODIFY, (self.hwnd, 0, gui.NIF_INFO, WM_ICON, self.icon, NAME, msg, 10000, NAME, 1))
             elif key == 'release':
                 self.checking = False
                 self.release_label, self.release, show = data
@@ -536,7 +653,7 @@ class Campus:
         if self.widget:
             self.widget.refresh(self.agenda, time.time()*1000)
             self.widget.root.update()
-        if not self.last_check or time.monotonic() - self.last_check > 86400:
+        if not self.mode and (not self.last_check or time.monotonic() - self.last_check > 86400):
             self.check_release()
         if time.monotonic() - self.last_notice > 10:
             self.last_notice = time.monotonic()
@@ -549,7 +666,7 @@ class Campus:
                 self.command(cmd)
                 return
         if self.proc and self.proc.poll() is not None:
-            gui.MessageBox(self.hwnd, '控制台未能启动或已退出。请检查端口 3721 是否被占用。', NAME, wc.MB_ICONERROR)
+            gui.MessageBox(self.hwnd, f'控制台未能启动或已退出。请检查端口 {self.port} 是否被占用。', NAME, wc.MB_ICONERROR)
             self.command(4)
 
     def command(self, cmd):
@@ -562,6 +679,33 @@ class Campus:
             if time.monotonic() - self.last_open > 1:
                 self.proc.stdin.write(b'open\n')
                 self.last_open = time.monotonic()
+        elif cmd in (7,8,9,10,11,12):
+            if cmd == 12:
+                option = self.sync_option()
+                if option.is_file():
+                    option.unlink()
+                else:
+                    if gui.MessageBox(self.hwnd, '启用后，托盘启动时自动同步课表和考表，运行中每 30 分钟检查成绩和校园通知。此设置仅对当前账号配置生效。', NAME, wc.MB_YESNO) != wc.IDYES:
+                        return
+                    persist_option(option, '1')
+            self.stop()
+            self.sync_label = ''
+            if cmd in (7,8,9):
+                self.profile = cmd-7
+                persist_option(HOME / 'active-profile.txt', str(self.profile))
+            self.mode = {10:'--offline',11:'--demo'}.get(cmd, '')
+            self.agenda = Agenda(self.queue_path())
+            self.launch()
+        elif cmd == 13:
+            history = HOME / 'update-history.log'
+            gui.MessageBox(self.hwnd, history.read_text('utf-8') if history.exists() else '暂无本地更新记录', NAME, wc.MB_OK)
+        elif cmd == 14:
+            if not self.widget:
+                self.command(6)
+            if self.widget:
+                root = self.widget.root
+                root.deiconify()
+                root.attributes('-topmost', not root.attributes('-topmost'))
         elif cmd == 6:
             if self.widget is None:
                 self.widget = Timetable(self)
@@ -586,13 +730,25 @@ class Campus:
         if lparam == wc.WM_RBUTTONUP:
             menu = gui.CreatePopupMenu()
             try:
-                for line in self.agenda.labels():
+                if self.sync_label:
+                    gui.AppendMenu(menu,wc.MF_STRING | wc.MF_GRAYED,0,self.sync_label)
+                if self.mode:
+                    gui.AppendMenu(menu,wc.MF_STRING | wc.MF_GRAYED,0,'演示模式' if self.mode=='--demo' else '离线模式')
+                for line in ([] if self.mode else self.agenda.labels()):
                     gui.AppendMenu(menu, wc.MF_STRING | wc.MF_GRAYED, 0, line)
                 gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, '')
                 for key, text in enumerate(['打开成电校园', '开机自动启动', '重新启动控制台', '退出', '正在更新…' if self.installing else self.release_label, '桌面课表'], 1):
                     checked = key == 2 and startup().exists() or key == 6 and self.widget and self.widget.root.state() == 'normal'
                     flag = wc.MF_CHECKED if checked else 0
                     gui.AppendMenu(menu, wc.MF_STRING | flag, key, text)
+                gui.AppendMenu(menu,wc.MF_SEPARATOR,0,'')
+                options = ['主账号','账号 2','账号 3','离线查看','演示模式','启动同步与后台检查','更新与回退记录','课表和考试倒计时置顶']
+                for code, title in enumerate(options,7):
+                    enabled = ((code==7+self.profile and not self.mode) or
+                               (code==10 and self.mode=='--offline') or (code==11 and self.mode=='--demo') or
+                               (code==12 and self.sync_option().is_file()) or
+                               (code==14 and self.widget and self.widget.root.attributes('-topmost')))
+                    gui.AppendMenu(menu,wc.MF_STRING | (wc.MF_CHECKED if enabled else 0),code,title)
                 x, y = gui.GetCursorPos()
                 gui.SetForegroundWindow(hwnd)
                 cmd = gui.TrackPopupMenu(menu, wc.TPM_RETURNCMD | wc.TPM_RIGHTBUTTON, x, y, 0, hwnd, None)
@@ -604,6 +760,9 @@ class Campus:
 
     def on_message(self, hwnd, msg, wparam, lparam):
         try:
+            if msg == wc.WM_HOTKEY and wparam == 31:
+                self.command(1)
+                return 0
             if msg == WM_ICON:
                 return self.tray(hwnd, msg, wparam, lparam)
             if msg == WM_BOOT:
@@ -640,11 +799,14 @@ class Campus:
         self.hwnd = gui.CreateWindow(atom, NAME, 0, 0, 0, 0, 0, 0, 0, cls.hInstance, None)
         try:
             self.show_icon()
+            self.hotkey = ctypes.windll.user32.RegisterHotKey(ctypes.c_void_p(self.hwnd),31,0x4003,ord('U'))
             self.launch()
             while not self.closing and not gui.PumpWaitingMessages():
                 self.tick()
                 time.sleep(0.15)
         finally:
+            if self.hotkey:
+                ctypes.windll.user32.UnregisterHotKey(ctypes.c_void_p(self.hwnd),31)
             self.stop()
             if self.widget:
                 self.widget.root.destroy()
@@ -653,6 +815,13 @@ class Campus:
 
 if __name__ == '__main__':
     try:
-        Campus().run()
+        if FROZEN and '--verify' in sys.argv:
+            verify_bundle()
+        elif FROZEN and '--run' not in sys.argv:
+            install_bundle()
+        else:
+            Campus().run()
     except Exception as exc:
+        if '--verify' in sys.argv:
+            sys.exit(1)
         ctypes.windll.user32.MessageBoxW(None, '无法启动校园控制台，请检查配置。' + type(exc).__name__, NAME, 16)

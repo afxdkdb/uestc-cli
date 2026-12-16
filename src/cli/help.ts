@@ -1,4 +1,4 @@
-export const CLI_VERSION = '0.4.0';
+export const CLI_VERSION = '1.0.0';
 
 export function renderMainHelp(): string {
   return `uestc-cli v${CLI_VERSION} — 电子科技大学（UESTC）校园服务 CLI & AI Agent Skill
@@ -10,6 +10,7 @@ export function renderMainHelp(): string {
   --compact               输出单行紧凑 JSON（等价 UESTC_CLI_COMPACT=1）
   --webvpn                启用学校 WebVPN 透明代理（等价 UESTC_CLI_WEBVPN=1）
   --timeout <秒>          单次 HTTP 请求超时（3–120，默认 30）
+  --profile <名称>        在独立账号目录内使用命令，例如 --profile study
   --config-dir <路径>     覆盖加密会话与快照配置目录（等价 UESTC_CLI_CONFIG_DIR）
   -v, --version           查看版本
   -h, --help              查看帮助
@@ -72,6 +73,8 @@ export function renderGroupHelp(group: string): string {
 
 用法：
   uestc ui [--port 3721] [--no-open]                 （启动本地 Web 控制台并自动打开浏览器）
+  uestc ui --demo                                    （本地模拟数据，无须校园登录）
+  uestc ui --offline                                 （仅查看本地缓存，不请求校园服务）
   uestc ui --reopen-on-stdin                         （从标准输入逐行接收 open 以重新打开控制台，输入关闭时退出）
   uestc ui --export-html campus.html [--offline]     （导出独立离线静态 HTML 简报，无需后台服务）
 `;

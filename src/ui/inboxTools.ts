@@ -98,7 +98,7 @@ export const inboxTools = String.raw`
     return list
       .filter(
         (n) =>
-          match([n.title, sourceOf(n), bodies.get(n.key)].join(' '), term.value) &&
+          match([n.title, sourceOf(n), bodies.get(n.key), prefs.tags?.[n.key]].join(' '), term.value) &&
           match(sourceOf(n), department.value) &&
           (!since.value || n.publishTime?.slice(0, 10) >= since.value) &&
           (!until.value || n.publishTime?.slice(0, 10) <= until.value)
@@ -391,6 +391,14 @@ export const inboxTools = String.raw`
             openNotice(n);
           });
         }
+        for (const r of gradeStatus
+          .filter((r) => match([r.courseName, r.courseCode].join(' '), q.value))
+          .slice(0, 20))
+          add(r.courseName, '成绩 · ' + r.semester + ' · ' + (layout.private ? '已隐藏' : mark(r)), () =>
+            open('grade', r.courseName)
+          );
+        for (const room of (prefs.rooms || []).filter((r) => match(r, q.value)))
+          add(room, '收藏教室', () => open('room', room));
         for (const c of state.courses.filter((c) =>
           match(c.courseName + ' ' + c.teacher + ' ' + c.room, q.value)
         )) {

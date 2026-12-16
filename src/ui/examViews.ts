@@ -48,7 +48,7 @@ export const examViews = `
       clear(box);
       return empty(box, 'exam', mode === 'finished' ? '暂无已考完的考试' : '本学期考试已全部结束', '', 'yellow');
     }
-    if (calendarView && visible.length) return renderExamCalendar(box, visible);
+    if (calendarView && (visible.length || (mode==='all' && desk?.hasCalendarTasks()))) return renderExamCalendar(box, visible);
     renderExamsList(box, visible);
   }
 
@@ -93,6 +93,7 @@ export const examViews = `
       if (!months.has(month)) months.set(month, []);
       months.get(month).push(ex);
     }
+    if(examFilter.querySelector(':checked').value==='all')desk?.extraMonths(months);
     const current = termToday.slice(0, 7);
     const followCurrent = selectedExamMonth === 'current';
     // Only an explicit jump to this month can show a month without matching exams.
@@ -163,6 +164,7 @@ export const examViews = `
           }, [String(day), named('small', '', entries.length + ' 场')]);
           cell.append(jump, ...entries.map(examEvent));
         }
+        if(examFilter.querySelector(':checked').value==='all')desk?.calendarTasks(date,cell);
         row.append(cell);
       }
       body.append(row);
