@@ -175,6 +175,7 @@ export const syncTools = String.raw`
       if (key === 'schedule') changeNotice(comparePlans(original, data.courses));
       applyLessons(data.courses);
       makeIndex();
+      updateTrips();
       lastMinute = '';
       stamps[key] = Date.now();
       showUpdates();
@@ -322,6 +323,7 @@ export const syncTools = String.raw`
     resetMailbox(key);
     applyLessons(state.courses);
     makeIndex();
+    updateTrips();
     inboxTools();
     showUpdates();
     todayStrip();
@@ -331,6 +333,11 @@ export const syncTools = String.raw`
   return {
     loaded,
     manualTheme,
+    toolPage,
+    calendarTasks,
+    extraMonths,
+    alternateTable,
+    hasCalendarTasks: () => prefs.tasks?.some((t) => !t.done),
     heroStatus,
     tileDetail,
     hydrate,

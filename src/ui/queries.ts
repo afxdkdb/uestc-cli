@@ -22,7 +22,8 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
   const page = Number(query.get('page') ?? 1);
   if (!Number.isSafeInteger(page) || page < 1 || page > 999) throw new AppError('input', '页码无效');
   const semesterId = query.get('term') || '';
-  if (semesterId && !/^\d{1,10}$/.test(semesterId)) throw new AppError('input', '学期编号无效');
+  if (url.pathname !== '/api/campus/graduate' && semesterId && !/^\d{1,10}$/.test(semesterId))
+    throw new AppError('input', '学期编号无效');
   const academic = academicService(deps);
   switch (url.pathname) {
     case '/api/campus/jwc':
@@ -63,6 +64,14 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       return academic.getSchedule({ semesterId, preview: true, refresh: url.pathname.endsWith('compare') });
     case '/api/campus/terms':
       return academic.listSemesters();
+    case '/api/campus/graduate': {
+      if (!deps.grad) throw new AppError('service', '未启用研究生教务');
+      const mode = query.get('mode');
+      if (mode === 'grades') return deps.grad.getGrades();
+      if (mode === 'exams') return deps.grad.getExams();
+      if (mode !== 'schedule' || semesterId.length > 40) throw new AppError('input', '不支持的查询');
+      return deps.grad.getSchedule(semesterId ? { term: semesterId } : {});
+    }
     case '/api/campus/gpa':
       return academic.getGpa();
     case '/api/campus/grades':

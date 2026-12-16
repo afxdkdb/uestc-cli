@@ -297,6 +297,7 @@ export const planner = String.raw`
   };
   function todayStrip() {
     examBanner();
+    if (calendarView && termToday) renderTermExams();
     const strip = $('nowStrip'),
       t = state.brief.term;
     const current = index.find(

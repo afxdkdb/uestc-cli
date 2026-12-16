@@ -17,6 +17,10 @@ import { trayBridge } from './trayBridge.js';
 import { examWatch } from './examWatch.js';
 import { studyPlanner } from './studyPlanner.js';
 import { todoCenter } from './todoCenter.js';
+import { academicHub } from './academicHub.js';
+import { workbench } from './workbench.js';
+import { lifeInsights } from './lifeInsights.js';
+import { dataTools } from './dataTools.js';
 import { deskCore } from './deskCore.js';
 import { planner } from './planner.js';
 import { study } from './study.js';
@@ -146,6 +150,9 @@ ${staticCspMeta}
         <span>课表与考试</span>
         <b>课表</b>
       </button>
+      ${staticSnapshot ? '' : `<button role="tab" data-view="grade">${icon('exam')}<span>成绩</span><b>成绩</b></button>
+      <button role="tab" data-view="plan">${icon('calendar')}<span>日程</span><b>日程</b></button>
+      <button role="tab" data-view="bill">${icon('card')}<span>消费</span><b>消费</b></button>`}
       <button role="tab" data-view="power">
         ${icon('bolt')}
         <span>电费与一卡通</span>
@@ -350,6 +357,7 @@ ${staticCspMeta}
       <div id="allExamsList"></div>
     </article>
   </section>
+  ${staticSnapshot?'':'<section class="view tool-page card" id="view-grade"></section><section class="view tool-page card" id="view-plan"></section><section class="view tool-page card" id="view-bill"></section>'}
   <section class="view" id="view-power">
     <div class="grid-2">
       <div class="stack">
@@ -1380,6 +1388,7 @@ ${bootstrapCode}
     });
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + key));
     updateHero();
+    desk?.toolPage(key);
     if (key === 'schedule') fitTimetable();
     if (scroll) {
       if (anchor && $(anchor)) {
@@ -1516,6 +1525,7 @@ ${bootstrapCode}
     state.brief = data.brief;
     state.hasTray=!!data.tray;
     state.calendar=data.calendar||[];
+    state.mode = data.mode;
     state.health = data.health;
     sessionBanner(data.health);
     state.courses = data.courses || data.cache?.schedule?.courses || [];
@@ -1526,7 +1536,10 @@ ${bootstrapCode}
     state.maxWeek = computeMaxWeek();
     state.selectedWeek = initial || follow ? state.currentWeek || 1 : Math.min(state.maxWeek, state.selectedWeek);
     $('courseDrawer').classList.remove('show');
-    if (desk) await desk.loaded(data);
+    if (desk) {
+      await desk.loaded(data);
+      desk.toolPage($('main').dataset.page);
+    }
     renderAll();
     $('main').classList.remove('loading', 'failed');
     $('problem').hidden = true;
@@ -1629,6 +1642,14 @@ ${bootstrapCode}
   }
   function sessionBanner(health) {
     if (state.isStatic || !health) return;
+    if (state.mode) {
+      $('loginBar').hidden = false;
+      $('loginText').textContent = state.mode === 'demo'
+        ? '演示模式 · 全部为模拟数据，不连接学校系统'
+        : '离线模式 · 仅显示本机缓存，数据可能已过期';
+      $('loginButton').hidden = $('btnSync').hidden = true;
+      return;
+    }
     $('loginBar').hidden = health === 'active' || health === 'checking';
     $('loginText').textContent = health === 'expired'
       ? '校园登录已过期，余额和消息暂时无法更新。'
@@ -1722,7 +1743,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, syncTools].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, syncTools].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

@@ -1,6 +1,8 @@
 import { UestcAuth } from '../auth/idas.js';
 import { SubsystemManager } from '../auth/subsystem.js';
-import { ConfigStore } from '../core/config.js';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { ConfigStore, resolveConfigDir } from '../core/config.js';
 import { AppError, isAppError } from '../core/errors.js';
 import type { FetchLike } from '../core/http.js';
 import { writeError, writeSuccess } from '../core/output.js';
@@ -94,7 +96,16 @@ export async function runCli(
     const webVpnFlag = getOptionalBoolFlag(flags, 'webvpn');
     const useWebVpn = webVpnFlag !== undefined ? webVpnFlag : process.env.UESTC_CLI_WEBVPN === '1';
 
-    const store = new ConfigStore(configDir);
+    const demo = getBoolFlag(flags, 'demo');
+    const profile = getStringFlag(flags, 'profile');
+    if (profile !== undefined && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(profile)) {
+      throw new AppError('input', '账号配置名仅支持 1 至 32 位小写字母、数字、下划线或短横线，首位为字母或数字');
+    }
+    if (demo && (!['ui', 'dashboard'].includes(group || '') || getBoolFlag(flags, 'offline') || flags['export-html'] !== undefined)) {
+      throw new AppError('input', '演示模式仅支持独立运行 ui --demo');
+    }
+    const subdir = demo ? 'demo-' + randomUUID() : profile ? 'account-' + profile : '';
+    const store = new ConfigStore(subdir ? path.join(resolveConfigDir(configDir), subdir) : configDir);
     const auth = new UestcAuth({
       store,
       ...(testOverrides.authBase ? { authBase: testOverrides.authBase } : {}),
@@ -146,6 +157,7 @@ export async function runCli(
           {
             auth,
             eams,
+            grad,
             power,
             life,
             today,
@@ -155,6 +167,7 @@ export async function runCli(
             ...(port !== undefined ? { port } : {}),
             noOpen: getBoolFlag(flags, 'no-open'),
             reopenOnStdin: getBoolFlag(flags, 'reopen-on-stdin'),
+            demo,
             ...(exportHtmlPath ? { exportHtmlPath } : {}),
             offline: getBoolFlag(flags, 'offline'),
           }

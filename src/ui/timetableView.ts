@@ -27,6 +27,7 @@ export const timetableView = `
     document.getElementById('weekIndicator').textContent = (archive ? archive.label + ' · ' : '') + '第 ' + week + ' 周' + (isCurWeek ? '（本周）' : '');
     const wrap = document.getElementById('ttContainer');
     clear(wrap);
+    if(desk?.alternateTable(courses,week))return;
     if (!courses?.length) {
       const loaded = archive || hasSched();
       empty(wrap, 'calendar', loaded ? '该学期暂无课程' : '课表尚未加载',

@@ -180,6 +180,7 @@ export const study = String.raw`
         'primary'
       ),
       excel = btn('导出 Excel', download);
+    main.append(btn('研究生教务', () => open('grad')));
     const search = box('grade-search', icon('search'), query);
     action.prepend(icon('refresh'));
     excel.prepend(icon('download'));
@@ -317,7 +318,7 @@ export const study = String.raw`
           ])
         );
       }
-      if (args.mode !== 'usual') results.append(gradeCenter(filtered, summary));
+      if (args.mode !== 'usual') results.append(gradeCenter(filtered, summary), advancedGrades(filtered, summary));
       const sorted = [...groups.keys()].sort((a, b) => b.localeCompare(a, 'zh-CN', { numeric: true }));
       for (const key of sorted) {
         const list = groups.get(key),
@@ -387,7 +388,7 @@ export const study = String.raw`
     fetchTerms();
     load();
   };
-  panels.room = () => {
+  panels.room = (keyword = '') => {
     const campus = select(
       [
         ['', '全部校区'],
@@ -398,7 +399,7 @@ export const study = String.raw`
       '校区'
     );
     const date = inp('date', nowDay),
-      building = inp('search', '', { placeholder: '楼名或教室，如 立人楼' });
+      building = inp('search', keyword, { placeholder: '楼名或教室，如 立人楼' });
     const choices = PERIODS.map(([i, s]) => [i, '第 ' + i + ' 节 · ' + s]);
     const first = select(choices, '1', '开始节次'),
       last = select(choices, '2', '结束节次');
@@ -417,10 +418,48 @@ export const study = String.raw`
         msg.textContent = '今天的课程时段已结束。';
         return;
       }
+      session = null;
+      hints.replaceChildren();
       date.value = nowDay;
       first.value = last.value = String(n + 1);
       load();
     });
+    const duration = select(
+      [
+        ['2', '2 小时'],
+        ['3', '3 小时'],
+        ['4', '4 小时'],
+      ],
+      '2',
+      '自习时长'
+    );
+    const hints = box('desk-flex');
+    let session, requested;
+    const recommend = btn('按课表推荐', () => {
+      const slots = freeSessions(date.value, Number(duration.value));
+      hints.replaceChildren();
+      if (!slots.length) hints.append(help('当天没有符合要求的空档，试试其他日期或时长。'));
+      for (const slot of slots)
+        hints.append(
+          btn(slot.from + '–' + slot.to + (slot.near ? ' · 靠近' + slot.near : ''), () => {
+            if (search.disabled) return;
+            first.value = slot.first;
+            last.value = slot.last;
+            session = slot;
+            load();
+          })
+        );
+    });
+    duration.onchange = () => {
+      session = null;
+      hints.replaceChildren();
+      invalidate();
+    };
+    main.append(
+      flex(duration, recommend),
+      hints,
+      help('选择空档后查询覆盖该时段的教学节次，优先显示下一节课附近的教室。午休和课间开放情况需现场核实。')
+    );
     main.append(flex(campus, label('日期', date), first, '至', last), flex(building, search, now), ids, msg, out);
     let rooms = [],
       queried = false;
@@ -430,6 +469,8 @@ export const study = String.raw`
         (r) =>
           (!campus.value || !r.campus || r.campus.includes(campus.value)) && r.text.includes(building.value.trim())
       );
+      if (session?.near)
+        list.sort((a, b) => Number(b.name.includes(session.near)) - Number(a.name.includes(session.near)));
       const favs = box('desk-flex');
       for (const name of fav)
         favs.append(
@@ -458,6 +499,20 @@ export const study = String.raw`
               taken ? '占用' : unknown ? '校区或状态待核实' : '空闲',
               'desk-room ' + (taken ? 'taken' : unknown ? 'unknown' : '')
             ),
+            ...(!taken && !unknown
+              ? [
+                  btn('加入自习日程', () =>
+                    open('reviewTask', {
+                      name: '自习 · ' + r.name,
+                      kind: '其他',
+                      date: requested.date,
+                      place: r.name,
+                      from: session?.from || periodStart(+first.value),
+                      to: session?.to || clock(minute(periodStart(+last.value)) + 45),
+                    })
+                  ),
+                ]
+              : []),
             btn(fav.includes(r.name) ? '★ 取消' : '☆ 收藏', () => {
               prefs.rooms = fav.includes(r.name) ? fav.filter((v) => v !== r.name) : [...fav, r.name];
               save();
@@ -465,10 +520,14 @@ export const study = String.raw`
             })
           )
         );
+        if (!taken && !unknown) out.append(roomTimeline(r.name, requested, first.value, last.value));
       }
     };
     campus.onchange = building.oninput = render;
     const invalidate = () => {
+      session = null;
+      requested = null;
+      hints.replaceChildren();
       queried = false;
       render();
     };
@@ -495,7 +554,9 @@ export const study = String.raw`
         building: buildingId.value,
       };
       try {
+        requested = query;
         const res = await get('rooms', query);
+        if (requested !== query) return;
         rooms = res.rooms.map((r) => {
           const pick = (pat) => Object.entries(r).find(([k]) => pat.test(k))?.[1] || '';
           const text = Object.values(r).join(' · ');
