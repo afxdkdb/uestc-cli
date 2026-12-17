@@ -890,7 +890,11 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
       '/api/campus/grades':{items:[{courseName:'A',credit:'4',finalScore:'80',gpa:'3'},{courseName:'B',credit:'2',finalScore:'95',gpa:'4'}]},
       '/api/campus/gpa':{items:[]},
       '/api/campus/bills':{bills:[{'交易日期':'2026-09-07','交易金额':'-15.20','交易类型':'消费'},{'交易日期':'2026-09-07','交易金额':'120','交易类型':'充值'}]},
-      '/api/campus/rooms':{rooms:[{'教室名称':'A102','校区':'清水河'},{'教室名称':'B103','校区':'沙河'}]}
+      '/api/campus/rooms':{note:'全校开课表 · 请现场核实',rooms:[
+        {'教室名称':'A102','校区':'清水河','状态':'未排课','有课节次':'3,4'},
+        {'教室名称':'B103','校区':'沙河','状态':'未排课','有课节次':''},
+        ...Array.from({length:9},(_,i)=>({'教室名称':'C20'+i,'校区':'清水河','状态':'未排课','有课节次':''}))
+      ]}
     };
     window.fetch=async u=>({ok:true,json:async()=>({ok:true,data:replies[u.split('?')[0]]})});
   </script>`;
@@ -907,9 +911,15 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
         find('#taskForm input').value='模拟作业';click('保存日程');check('模拟作业');
         click('完成');check('已完成');click('月');check('模拟作业');
         tab('grade');await wait();check('85.00');check('87.50');check('3.33');
-        tab('room');click('现在可用');await wait();check('A102');check('B103');
-        const campus=root.querySelector('select');campus.value='沙河';campus.dispatchEvent(new Event('change'));
-        if(root.textContent.includes('A102'))throw Error('campus mismatch');
+        tab('room');click('查当前或下一节');await wait();check('A102');check('B103');check('请现场核实');
+        if(root.querySelectorAll('.desk-room').length!==10||root.querySelector('.desk-room').textContent!=='未排课')
+          throw Error('room status');
+        const track=root.querySelector('.room-track');
+        if(track.children.length!==12||track.querySelectorAll('.occupied').length!==2||!track.querySelector('.selected'))
+          throw Error('room timeline');
+        click('下一页');check('C208');
+        const campus=root.querySelector('select[aria-label="校区"]');campus.value='沙河';campus.dispatchEvent(new Event('change'));
+        check('B103');if(root.textContent.includes('A102'))throw Error('campus mismatch');
         tab('bill');click('查询流水');await wait();
         if(!root.querySelector('.desk-stats').textContent.includes('15.20'))throw Error('expense mismatch');
         tab('settings');click('开启隐私模式');

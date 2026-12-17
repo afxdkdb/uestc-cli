@@ -152,9 +152,10 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()) {
       return { courses };
     case '/api/campus/rooms':
       return {
+        note: '演示排课数据，实际开放情况请现场核实。',
         rooms: [
-          { 教室名称: '教学楼 A301', 校区: '清水河', 容量: 85 },
-          { 教室名称: '实验楼 A203', 校区: '沙河', 容量: 40 },
+          { 教室名称: '教学楼 A301', 校区: '清水河', 状态: '未排课', 有课节次: '' },
+          { 教室名称: '教学楼 A203', 校区: '沙河', 状态: '未排课', 有课节次: '' },
         ],
       };
     case '/api/campus/bills':

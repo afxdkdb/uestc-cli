@@ -332,8 +332,21 @@ export const academicHub = String.raw`
     }
     return result;
   }
-  function roomTimeline(name, query, first, last) {
+  function roomTimeline(name, query, first, last, busy) {
     const group = box('room-track');
+    if (busy) {
+      for (const [i, start] of PERIODS) {
+        const taken = busy.includes(Number(i));
+        const selected = i >= +first && i <= +last;
+        group.append(node('span', i + ' ' + start + ' · ' + (taken ? '有课' : '未排课'),
+          'room-slot' + (taken ? ' occupied' : '') + (selected ? ' selected' : '')));
+      }
+      return el('details', {}, [
+        node('summary', name + ' · 全天节次'),
+        group,
+        help('描边为所选节次。仅显示本科排课，开放情况以现场为准。'),
+      ]);
+    }
     for (const [i, start] of PERIODS) {
       const selected = i >= +first && i <= +last;
       const button = btn(

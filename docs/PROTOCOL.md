@@ -87,8 +87,10 @@
   - 平时成绩：`POST https://eams.uestc.edu.cn/eams/teach/grade/usual/usual-grade-std!search.action`（`semester.id=<id>`）
 - 考试安排：
   - `GET https://eams.uestc.edu.cn/eams/stdExamTable!examTable.action?examType.id=<1..4>&semester.id=<id>`（1 期末 / 2 期中 / 3 补考 / 4 缓考），支持导出 `.ics`。
-- 空闲教室与全校开课查询：
-  - EAMS 教室占用查询入口 `classroom/apply/free.action` / `stdFreeClassroom.action`（保留参数发现链与真机校准钩子，同时支持 `--raw-html` 诊断模式方便用户真机校准）。
+- 自习室查询
+  - 默认读取 `GET publicSearch.action` 中与校历匹配的学期，再通过 `POST publicSearch!search.action` 按星期分页查询该学期的本科开课表。逐行配对时间、周次和地点，仅保留当日对应星期有排课记录的普通教学楼教室。同一账号最近一次查询在内存复用 5 分钟。
+  - 「未排课」只表示所选教学周和节次没有查到本科排课。考试、临时借用和实际开放情况不在数据范围内。分页不完整时不生成候选列表。
+  - 仅显式指定楼栋编号时使用 `POST classroom/apply/free!search.action`，此查询需要相应权限。收到 403 后停止，不自动换线路、重放请求或忽略楼栋限制。
 
 ## 4. 研究生培养系统（yjsjy.uestc.edu.cn / GMIS）
 

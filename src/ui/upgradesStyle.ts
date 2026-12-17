@@ -572,6 +572,22 @@ export const upgradesStyle = String.raw`
   gap: 6px;
   margin-block: 12px;
 }
+.room-slot {
+  padding: 8px 4px;
+  text-align: center;
+  border-radius: 10px;
+  background: var(--mint);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.room-slot.occupied {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.room-track .room-slot.selected {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
 .room-track .available {
   background: var(--mint);
   color: var(--text);

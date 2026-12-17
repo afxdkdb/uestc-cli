@@ -44,7 +44,7 @@ const desk = (() => {
     try {
       return await apiGet(path);
     } catch (e) {
-      if (!(e instanceof TypeError || e.kind === 'service') || route === 'local') throw e;
+      if (!(e instanceof TypeError || e.kind === 'service') || route === 'local' || route === 'rooms') throw e;
       const account = owner;
       await new Promise((resolve) => setTimeout(resolve, 650));
       if (account !== owner) throw e;
