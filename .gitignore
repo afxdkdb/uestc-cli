@@ -11,3 +11,5 @@ uestc_cookies.json
 *.tgz
 campus-*.html
 coverage/
+scripts/windows/CampusLauncher.exe
+scripts/windows/node-path.txt

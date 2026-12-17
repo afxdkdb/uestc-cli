@@ -510,3 +510,18 @@ npm pack --dry-run
 ### 离线验证与本地档案
 
 运行 `uestc ui --offline`，进入「本地选课规划」。使用独立档案名和至少 8 位的本地口令，不要填写学校密码。档案使用 scrypt 和 AES-256-GCM 在本机加密。锁定或关闭规划面板后需要重新解锁，遗失口令无法恢复。首次可手动添加课程或导入 JSON。只有点击「保存到本机」才更新档案，导出的 JSON 仍是明文。本地档案与校园账号草稿相互独立，不会迁移个人文件。离线模式不登录学校，不查询实时数据，也不提交选课。档案锁只保护选课草稿，控制台已有的其他教务缓存仍遵循原账号配置。
+
+### Windows 内嵌窗口
+
+在 Windows x64 上安装 Node.js 20+、.NET Framework 4.x 和 Edge WebView2 Runtime。在仓库根目录执行以下命令。
+
+```powershell
+npm ci
+npm run build
+.\scripts\windows\build.ps1
+.\scripts\windows\CampusLauncher.exe
+```
+
+启动器依赖当前仓库的 dist 目录。可为生成的 EXE 创建桌面快捷方式。默认从 Office 16 的 Power Query 目录加载 WebView2 组件。其他安装方式请设置环境变量 `UESTC_WEBVIEW2_LIB`，指向同时包含 Microsoft.Web.WebView2.Core.dll、Microsoft.Web.WebView2.WinForms.dll 和 x64 WebView2Loader.dll 的目录。
+
+使用控制台微信登录。学校独立网页的登录状态与控制台分开。此入口默认仅将本科教务请求经学校 WebVPN 发送。电费、校园卡等服务保持直连。校徽用于识别学校，项目由学生维护。
