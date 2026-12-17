@@ -208,3 +208,4 @@ export function planCourses(raw: unknown) {
   );
   return { ...baseline, alternatives: ranked };
 }
+export type PlannerInput = Input & { alternatives?: Pick<Course, 'id' | 'teacher' | 'slots' | 'exam'>[] };

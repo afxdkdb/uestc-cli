@@ -1530,3 +1530,11 @@ function checkInBrowser(html: string, expected: string, extraArgs: string[] = []
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
+
+it('escapes the local selection draft and provides a live planner entry', () => {
+  const marker = '</script><script>alert("local-draft")</script>';
+  const html = renderDashboardHtml({ nonce, selectionPlan: { courses: [{ name: marker }] } });
+  assert.ok(html.includes('id="openSelection"'));
+  assert.ok(html.includes('local-draft'));
+  assert.ok(!html.includes(marker));
+});

@@ -97,6 +97,7 @@ const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 export function renderDashboardHtml(options: {
   nonce: string;
   progressive?: boolean;
+  selectionPlan?: unknown;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
@@ -127,7 +128,25 @@ ${staticCspMeta}
   }
 </script>
 <title>成电校园 · UESTC Campus</title>
-<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle}</style>
+<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle}
+#selectionDialog{width:min(1080px,96vw);max-height:92dvh;border:1px solid var(--border);border-radius:20px;background:var(--surface);color:var(--text);padding:20px;margin:auto;overflow:auto}
+#selectionDialog::backdrop{background:rgba(11,22,48,.5)}
+#selectionDialog header{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#selectionDialog h2{margin-right:auto}
+#selectionDialog h3{margin:22px 0 8px}
+#selectionDialog p{margin:12px 0;line-height:1.7}
+#selectionDialog .desk-sensitive>div{overflow-x:auto}
+#selectionDialog strong{display:inline-block;margin:0 8px 10px 0;padding:10px 14px;border-radius:12px;color:var(--accent);background:var(--bg)}
+#selectionDialog table{width:100%;min-width:700px;border-collapse:collapse;font-size:14px}
+#selectionDialog td,#selectionDialog th{padding:8px;text-align:left;border-bottom:1px solid var(--border)}
+#selectionDialog th,#selectionDialog small{color:var(--muted)}
+#selectionDialog input[type=number],#selectionDialog select{font:inherit;padding:6px;border-radius:8px;color:var(--text);background:var(--bg);border:1px solid var(--border)}
+#selectionDialog input[type=number]{width:76px}
+#selectionDialog summary{cursor:pointer}
+#selectionDialog .lesson,#selectionDialog .clash{display:block;padding:6px;border-radius:7px;background:var(--bg);color:var(--accent)}
+#selectionDialog .clash{color:#b73818;background:#ffebd5}
+#selectionDialog button:disabled{opacity:.5}
+</style>
 </head>
 <body>
 <a class="skip" href="#main">跳至主要内容</a>
@@ -216,6 +235,7 @@ ${staticCspMeta}
       <div id="hdrMeta" class="meta">${icon('calendar')}正在读取校园数据…</div>
       <div class="actions">
         <button class="btn btn-primary" id="btnSync" title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
+        ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button">选课规划</button>'}
         <button class="btn glass" id="btnRefresh">${icon('refresh')}刷新数据</button>
         <span id="status" role="status"></span>
       </div>
@@ -1774,7 +1794,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(JSON.parse(' + safeJsonForScript(JSON.stringify(options.selectionPlan ?? null)) + '));', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

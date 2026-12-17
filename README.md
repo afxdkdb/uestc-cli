@@ -502,3 +502,7 @@ npm pack --dry-run
 本项目基于公开 HTTP 协议，以 TypeScript 独立实现。协议研究参考了 `The-Brotherhood-of-SCU/SCU-CLI`、`kasuha07/uestc-client`、`kasuha07/uestc-power-monitor`、`fumiama/go-nd-portal`、`H3CoF6/uestc-login`、`Saafo/uestc-coursetable-parser`、`Vizards/uestc-api` 等社区项目的公开文档与接口约定。
 
 本项目按 [MIT 许可证](LICENSE) 开源。请仅使用本人获授权的账号，遵守学校相关规定。严禁用于高频刷课、绕过安全验证、密码爆破或其他违规行为。
+
+### 控制台内试排
+
+启动 `uestc ui`，在顶部打开「选课规划」，导入本地方案。锁定分留空时自动分配。可按周查看课表、试换班级、还原或导出 JSON。刷新前请导出修改，页面不会提交选课。需要自动加载时，仅为当前启动进程设置 `UESTC_SELECTION_FILE` 为本人方案的绝对路径（JSON，最多 1 MiB）。该草稿与本机启动进程关联，切换校园账号不会切换草稿。共享电脑请手动导入。演示模式和静态导出不会自动加载个人文件。

@@ -1,3 +1,4 @@
+import { readFile, stat } from 'node:fs/promises';
 import { createAcademicSync } from './academicSync.js';
 import { beginDesktopChecks } from './desktopSync.js';
 import { demoQuery } from './demo.js';
@@ -454,7 +455,19 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce, progressive: !options.mode });
+      let selectionPlan: unknown;
+      const file = process.env.UESTC_SELECTION_FILE;
+      if (file && !options.mode) {
+        try {
+          const info = await stat(file);
+          if (info.isFile() && info.size <= 1048576 && file.endsWith('.json')) {
+            selectionPlan = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+          }
+        } catch {
+          // Missing or invalid optional draft must not prevent dashboard startup.
+        }
+      }
+      const html = renderDashboardHtml({ nonce, progressive: !options.mode, selectionPlan });
       applySecurityHeaders(res, nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
