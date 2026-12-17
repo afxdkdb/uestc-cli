@@ -120,6 +120,32 @@ export const preferences = String.raw`
     ['green', '浅绿'],
     ['gold', '暖黄'],
   ];
+  function academicConnection() {
+    const options = [['auto', '自动选择'], ['direct', '校园直连'], ['webvpn', '学校 WebVPN']];
+    const choice = select(options, 'auto', '本科教务连接');
+    const status = help('正在读取教务连接设置…');
+    const render = (data) => {
+      choice.value = data.mode;
+      choice.disabled = data.fixed;
+      const route = options.find(([k]) => k === data.selected)?.[1];
+      status.textContent = data.fixed ? '启动参数已指定连接方式。' :
+        (data.selected === 'auto' ? '优先直连，网络不可达时使用学校 WebVPN。' : '当前使用' + route + '。') +
+        '仅对本次控制台生效，切换后请重新查询。';
+    };
+    choice.disabled = true;
+    apiGet('/api/academic/route').then(render).catch(() => status.textContent = '暂时无法读取教务连接设置。');
+    choice.onchange = async () => {
+      choice.disabled = true;
+      try {
+        render(await apiPost('/api/academic/route?mode=' + choice.value));
+      } catch (e) {
+        const data = await apiGet('/api/academic/route').catch(() => null);
+        if (data) render(data);
+        status.textContent = e.message;
+      }
+    };
+    return box('desk-box', flex(label('本科教务连接', choice)), status);
+  }
   panels.settings = () => {
     const t = flex();
     for (const [key, name, d] of [...times, ['lowPower', '低电量（度）', 10]]) {
@@ -215,6 +241,7 @@ export const preferences = String.raw`
           'auto'
         )
       ),
+      ...(!state.mode ? [academicConnection()] : []),
       uiOptions(),
       node('h3', '首页摘要卡片'),
       help('可直接拖动首页卡片，或使用下方按钮排序。'),

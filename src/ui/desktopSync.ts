@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { UiServerDeps } from './server.js';
 import type { TraySink } from './tray.js';
-import { academicService } from './queries.js';
+import { academicService } from './academicAccess.js';
+import { AppError } from '../core/errors.js';
 import { sessionHealth } from './login.js';
 
 // A check holds only hashed baselines in memory. Switching accounts starts a fresh baseline.
@@ -27,25 +28,34 @@ export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: 
     };
     const health = await sessionHealth(deps);
     if (!active() || health !== 'active') return;
-    const service = academicService(deps);
-    if (warm) {
-      warm = false;
-      let synced = true;
-      try {
-        await service.getSchedule({ refresh: true, requireResults: true });
-      } catch {
-        synced = false;
-      }
-      if (!active()) return;
-      try {
-        await service.getExams({ refresh: true, examType: 'all', requireResults: true });
-      } catch {
-        synced = false;
-      }
-      if (active()) send({ synced });
-    }
-    if (!active()) return;
+    const initial = warm;
+    warm = false;
+    let reported = false;
     try {
+      const service = await academicService(deps);
+      if (!active()) return;
+      if (initial) {
+        let synced = true;
+        const tasks = [
+          () => service.getSchedule({ refresh: true, requireResults: true }),
+          () => service.getExams({ refresh: true, examType: 'all', requireResults: true }),
+        ];
+        for (const task of tasks) {
+          try {
+            await task();
+          } catch (error) {
+            if (
+              error instanceof AppError &&
+              ['captcha', 'unauthenticated', 'mfa_required', 'security'].includes(error.kind)
+            )
+              throw error;
+            synced = false;
+          }
+          if (!active()) return;
+        }
+        reported = true;
+        send({ synced });
+      }
       const grades = await service.getGrades({ all: true });
       compare(
         '成绩',
@@ -56,7 +66,8 @@ export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: 
         )
       );
     } catch {
-      /* Keep the baseline when the service is unavailable. */
+      if (initial && !reported && active()) send({ synced: false });
+      // Keep the grade baseline and still check the independent portal.
     }
     if (!active()) return;
     try {

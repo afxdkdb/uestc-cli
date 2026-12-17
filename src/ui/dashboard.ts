@@ -213,7 +213,7 @@ ${staticCspMeta}
       <h1 id="heroTitle">成电校园</h1>
       <div id="hdrMeta" class="meta">${icon('calendar')}正在读取校园数据…</div>
       <div class="actions">
-        <button class="btn btn-primary" id="btnSync" title="通过 WebVPN 同步本学期课表与考表">${icon('cloud')}同步课表</button>
+        <button class="btn btn-primary" id="btnSync" title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
         <button class="btn glass" id="btnRefresh">${icon('refresh')}刷新数据</button>
         <span id="status" role="status"></span>
       </div>
@@ -612,6 +612,23 @@ ${bootstrapCode}
     t.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+
+  function academicHelp(box, e) {
+    if (state.mode || state.isStatic) return;
+    if (e.kind === 'unauthenticated') {
+      box.append(' ', el('button', { type:'button', className:'link', text:'重新登录', onclick:() => {
+        if ($('campusDesk').open) $('campusDesk').close();
+        $('loginButton').click();
+      }}));
+    } else if (e.kind === 'captcha') {
+      const vpn = e.message.includes('WebVPN');
+      box.append(' ', el('a', {
+        href: vpn ? 'https://webvpn.uestc.edu.cn/' : 'https://eams.uestc.edu.cn/eams/login.action',
+        text: vpn ? '打开学校 WebVPN' : '打开本科教务系统',
+        target:'_blank', rel:'noopener noreferrer', className:'link'
+      }));
+    }
   }
 
   async function apiGet(path, signal) {
@@ -1600,18 +1617,22 @@ ${bootstrapCode}
       $('loading').hidden = false;
     }
     let note = '';
+    let warning = '';
     try {
       if (type === 'sync') {
         const r = await apiPost('/api/eams/sync?type=' + $('deskExamType').value, {});
-        note =
-          '课程 ' +
-          r.coursesSynced +
-          ' 条，考试 ' +
-          r.examsSynced +
-          ' 场' +
-          (r.warnings?.length ? '。' + r.warnings[0] : '');
+        if (r.warnings?.length) {
+          warning = '教务同步未全部完成。' + r.warnings.join('。') + '。未更新的项目保留原缓存。';
+          note = '部分教务数据未更新，请查看页面提示';
+        } else {
+          note = '课程 ' + r.coursesSynced + ' 条，考试 ' + r.examsSynced + ' 场';
+        }
       }
       const data = await loadDashboard();
+      if (warning) {
+        $('problem').textContent = warning;
+        $('problem').hidden = false;
+      }
       if (type === 'refresh' && !data.local) await desk?.refreshMailbox();
       if(data.local && desk.moduleErrors.size) note = (note?note+'。':'')+'部分数据未更新，可单独重试';
       if (type !== 'init') showToast(note || '校园数据已更新');
@@ -1631,6 +1652,7 @@ ${bootstrapCode}
               : '读取失败') +
         '。' +
         e.message;
+      if (type === 'sync') academicHelp($('problem'), e);
       if (state.brief) showToast('更新未完成，仍显示上次数据。');
     } finally {
       setBusy(false);

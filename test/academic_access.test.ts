@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import { AppError } from '../src/core/errors.js';
+import { SafeHttpClient, type FetchLike } from '../src/core/http.js';
+import { EamsService } from '../src/modules/eams.js';
+import { SubsystemManager } from '../src/auth/subsystem.js';
+import { createAcademicAccess } from '../src/ui/academicAccess.js';
+import { campusQuery } from '../src/ui/queries.js';
+import { startUiServer, type UiServerDeps } from '../src/ui/server.js';
+
+function fixture(fetchImpl: FetchLike, useWebVpn = false) {
+  const http = new SafeHttpClient({ fetchImpl, useWebVpn });
+  const writes: unknown[] = [];
+  const auth = {
+    http,
+    cookies: http.cookies,
+    getPrincipal: () => 'fixture',
+    getState: () => ({}),
+    getCachedSemesters: () => ({ items: [{ id: '12', label: '2025-2026-1' }] }),
+    isSubsystemRecentlyReady: () => true,
+    setCachedSemesters: () => {},
+    store: {
+      loadAcademicCache: () => ({ principal: 'fixture', v: 1 }),
+      saveAcademicCache: (v: unknown) => writes.push(v),
+    },
+  } as unknown as UiServerDeps['auth'];
+  const eams = new EamsService(auth, new SubsystemManager(auth));
+  const deps = { auth, eams } as UiServerDeps;
+  return { deps, writes };
+}
+const challenge = (e: unknown) => e instanceof AppError && e.kind === 'captcha' && e.details?.status === 202;
+
+it('uses one anonymous reachability check for concurrent academic reads and shares the direct service', async () => {
+  let probes = 0;
+  const { deps } = fixture(async (url, options) => {
+    assert.equal(new URL(url).hostname, 'eams.uestc.edu.cn');
+    assert.equal(new Headers(options?.headers).has('cookie'), false);
+    probes++;
+    return new Response(null, { status: 302, headers: { location: 'https://idas.uestc.edu.cn/authserver/login' } });
+  });
+  deps.auth.cookies.setManual({
+    name: 'fixture',
+    value: 'local',
+    domain: 'eams.uestc.edu.cn',
+    hostOnly: true,
+    path: '/',
+    secure: true,
+    httpOnly: true,
+  });
+  const access = createAcademicAccess(deps);
+  const [first, second] = await Promise.all([access.service(), access.service()]);
+  assert.equal(first, deps.eams);
+  assert.equal(second, first);
+  assert.equal(probes, 1);
+  assert.deepEqual(access.info(), { mode: 'auto', selected: 'direct', fixed: false });
+  access.set('webvpn');
+  assert.notEqual(await access.service(), first);
+  access.set('direct');
+  assert.equal(await access.service(), first);
+  assert.equal(probes, 1);
+});
+
+it('selects WebVPN for a network timeout only, never for a TLS error or a gateway response', async () => {
+  const offline = fixture(async () => {
+    throw new DOMException('timeout', 'AbortError');
+  });
+  const auto = createAcademicAccess(offline.deps);
+  const vpn = await auto.service();
+  assert.notEqual(vpn, offline.deps.eams);
+  assert.equal(vpn, await auto.service());
+  assert.equal(auto.info().selected, 'webvpn');
+  const tls = fixture(async () => {
+    throw new TypeError('fetch failed', { cause: { code: 'CERT_HAS_EXPIRED' } });
+  });
+  await assert.rejects(
+    createAcademicAccess(tls.deps).service(),
+    (e) => e instanceof AppError && e.kind === 'service'
+  );
+  let probes = 0;
+  const blocked = fixture(async () => {
+    probes++;
+    return new Response('verification', { status: 202 });
+  });
+  const access = createAcademicAccess(blocked.deps);
+  await assert.rejects(access.service(), challenge);
+  await assert.rejects(access.service(), challenge);
+  assert.equal(probes, 1);
+});
+
+it('respects explicit routes and never probes from a non-academic query', async () => {
+  let calls = 0;
+  for (const useVpn of [false, true]) {
+    const { deps } = fixture(async () => {
+      calls++;
+      throw Error('unexpected network');
+    }, useVpn);
+    deps.directEams = !useVpn;
+    const access = createAcademicAccess(deps);
+    assert.equal(await access.service(), deps.eams);
+    assert.equal(access.info().selected, useVpn ? 'webvpn' : 'direct');
+    assert.throws(() => access.set('auto'), /不可用/);
+  }
+  const { deps } = fixture(async () => {
+    calls++;
+    throw Error('unexpected network');
+  });
+  deps.academicAccess = createAcademicAccess(deps);
+  await assert.rejects(campusQuery(deps, new URL('http://localhost/api/campus/unknown')), /未知查询/);
+  assert.equal(calls, 0);
+});
+
+it('stops a batch on a 202 at a login URL, preserves the cache and suppresses repeat reads', async () => {
+  let calls = 0;
+  const { deps, writes } = fixture(async (url) => {
+    calls++;
+    if (new URL(url).hostname === 'eams.uestc.edu.cn') {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://idas.uestc.edu.cn/authserver/login' },
+      });
+    }
+    return new Response('authserver pwdEncryptSalt', { status: 202 });
+  });
+  await assert.rejects(deps.eams.syncAcademicCache(), challenge);
+  await assert.rejects(deps.eams.getGrades({ all: true }), challenge);
+  assert.equal(calls, 2);
+  assert.equal(writes.length, 0);
+});
+
+it('requires an authenticated same-origin route change and reports a blocked WebVPN sync as a failure', async () => {
+  let count = 0;
+  const { deps, writes } = fixture(async (url) => {
+    count++;
+    assert.equal(new URL(url).hostname, 'webvpn.uestc.edu.cn');
+    return new Response('gateway', { status: 202 });
+  });
+  deps.auth.cookies.setManual({
+    name: 'wengine_vpn_ticketwebvpn_uestc_edu_cn',
+    value: 'fixture',
+    domain: 'webvpn.uestc.edu.cn',
+    hostOnly: true,
+    path: '/',
+    secure: true,
+    httpOnly: true,
+  });
+  const ui = await startUiServer(deps, { port: 0 });
+  try {
+    const route = ui.baseUrl + '/api/academic/route?mode=webvpn';
+    assert.equal((await fetch(route)).status, 401);
+    const entry = await fetch(ui.launchUrl, { redirect: 'manual' });
+    const cookie = entry.headers.get('set-cookie')!.split(';')[0]!;
+    const options = { method: 'POST', headers: { cookie, origin: ui.baseUrl, 'x-uestc-ui': '1' } };
+    assert.equal((await fetch(route, { method: 'POST', headers: { cookie } })).status, 403);
+    assert.equal((await fetch(route + 'x', options)).status, 400);
+    assert.equal((await fetch(route, options)).status, 200);
+    const resp = await fetch(ui.baseUrl + '/api/eams/sync', options);
+    const data = (await resp.json()) as { ok: boolean; error: { kind: string; message: string } };
+    assert.equal(data.ok, false);
+    assert.equal(data.error.kind, 'captcha');
+    assert.match(data.error.message, /WebVPN.*202/);
+    assert.equal(count, 1);
+    assert.equal(writes.length, 0);
+  } finally {
+    await ui.close();
+  }
+});

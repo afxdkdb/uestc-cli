@@ -206,6 +206,7 @@ export class UestcAuth {
     if (this.cookies.size() === 0) return false;
     try {
       const resp = await this.http.get(`${this.authBase}/login`, { channel: 'campus' });
+      if (resp.status === 202) return false;
       const active =
         resp.url.startsWith(this.personCenterUrl) ||
         (resp.status >= 200 &&

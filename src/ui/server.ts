@@ -3,7 +3,8 @@ import { demoQuery } from './demo.js';
 import { trayPayload, type TraySink } from './tray.js';
 import { currentAcademic, calendarEntry, labelOf } from '../modules/terms.js';
 import { studentMailSession } from './mail-session.js';
-import { academicService, campusQuery } from './queries.js';
+import { academicService, createAcademicAccess } from './academicAccess.js';
+import { campusQuery } from './queries.js';
 import { studentNotice } from '../modules/news.js';
 import { dashboardLogin, sessionHealth } from './login.js';
 import { renderCalendarCsv } from '../core/calendar-table.js';
@@ -14,17 +15,15 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createInterface } from 'node:readline';
 import type { UestcAuth } from '../auth/idas.js';
-import { SubsystemManager } from '../auth/subsystem.js';
 import type { AcademicCacheStore } from '../core/config.js';
 import { AppError, isAppError } from '../core/errors.js';
-import { isLoopbackHost } from '../core/http.js';
 import { parseIsoDate, renderIcs, writeIcsFile } from '../core/ics.js';
 import { sanitizeJsonValue, writeDiag } from '../core/output.js';
 import { maskIdentifier } from '../core/redact.js';
 import {
   buildExamIcsEvents,
   buildScheduleIcsEvents,
-  EamsService,
+  type EamsService,
 } from '../modules/eams.js';
 import { getJwcNoticeDetail } from '../modules/jwc.js';
 import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from '../modules/life.js';
@@ -40,6 +39,8 @@ export interface UiServerDeps {
   life: CampusLifeService;
   today: TodayService;
   eamsBase?: string;
+  directEams?: boolean;
+  academicAccess?: ReturnType<typeof createAcademicAccess>;
 }
 
 export interface StartedUiServer {
@@ -346,6 +347,8 @@ export async function startUiServer(
   let bootstrapConsumed = false;
   let syncInFlight = false;
   let backgroundBusy = false;
+  const academicAccess = createAcademicAccess(deps);
+  deps = { ...deps, academicAccess };
   const login = dashboardLogin(deps);
   const mailbox = studentMailSession(deps.auth);
   let requests = 0;
@@ -482,7 +485,16 @@ export async function startUiServer(
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
         const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined);
+        if ('status' in data && data.status === 'authenticated') academicAccess.reset();
         sendJson(res, 200, { ok: true, data }, extraSecrets());
+        return;
+      }
+      if (url.pathname === '/api/academic/route' && (req.method === 'GET' || req.method === 'POST')) {
+        if (req.method === 'POST') {
+          if (syncInFlight || requests > 1) throw new AppError('service', '请等当前查询完成后切换教务连接');
+          academicAccess.set(url.searchParams.get('mode'));
+        }
+        sendJson(res, 200, { ok: true, data: academicAccess.info() }, extraSecrets());
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/session') {
@@ -557,7 +569,7 @@ export async function startUiServer(
         {
           ok: true,
           data: {
-            health: brief.inbox || brief.ecard ? 'active' : await sessionHealth(deps),
+            health: await sessionHealth(deps),
             brief: { ...brief, displayName },
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
@@ -665,13 +677,13 @@ export async function startUiServer(
       if (syncInFlight) throw new AppError('service', '正在同步教务数据');
       syncInFlight = true;
       try {
-        const service = academicService(deps);
         const examType = url.searchParams.get('type') || 'all';
         if (examType !== 'all' && examType !== '1' && examType !== '2' && examType !== '3' && examType !== '4') {
           throw new AppError('input', '考试类型无效');
         }
         const semesterId = url.searchParams.get('term');
         if (semesterId && !/^\d{1,10}$/.test(semesterId)) throw new AppError('input', '学期编号无效');
+        const service = await academicService(deps);
         const result = url.pathname.endsWith('/exams')
           ? await service.getExams({ examType, refresh: true, ...(semesterId ? { semesterId, requireResults: true } : {}) })
           : await service.getSchedule({ refresh: true });
@@ -692,25 +704,10 @@ export async function startUiServer(
       }
       syncInFlight = true;
       try {
-        // 共享同一个 deps.auth 与 CookieJar，避免多实例覆写 session.enc.json 竞争
-        let isLoopbackTest = false;
-        if (deps.eamsBase) {
-          try {
-            isLoopbackTest = isLoopbackHost(new URL(deps.eamsBase).hostname);
-          } catch {
-            isLoopbackTest = false;
-          }
-        }
-        const useWebVpnForSync = deps.auth.http.useWebVpn || !isLoopbackTest;
-        const syncHttp =
-          deps.auth.http.useWebVpn === useWebVpnForSync
-            ? deps.auth.http
-            : deps.auth.http.clone({ useWebVpn: useWebVpnForSync });
-        const syncSub = new SubsystemManager(deps.auth, syncHttp);
-        const syncEams = new EamsService(deps.auth, syncSub, deps.eamsBase, syncHttp);
         const type = url.searchParams.get('type') || 'all';
         if (type !== 'all' && type !== '1' && type !== '2' && type !== '3' && type !== '4') throw new AppError('input', '考试类型无效');
-        const data = await syncEams.syncAcademicCache(undefined, type);
+        const service = await academicService(deps);
+        const data = await service.syncAcademicCache(undefined, type);
         sendJson(res, 200, { ok: true, data }, extraSecrets());
       } finally {
         syncInFlight = false;

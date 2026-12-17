@@ -380,7 +380,10 @@ export const study = String.raw`
         render();
         if (all) await checkGrades(rows);
       } catch (e) {
-        if (seq === fetchId && account === owner) tip.textContent = e.message;
+        if (seq === fetchId && account === owner) {
+          tip.textContent = e.message;
+          academicHelp(tip, e);
+        }
       } finally {
         if (seq === fetchId) action.disabled = false;
       }
