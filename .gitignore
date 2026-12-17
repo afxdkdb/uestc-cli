@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .test-dist/
+src/ui/generated/
 *.log
 .DS_Store
 .env

@@ -1,6 +1,6 @@
 {
   "name": "uestc-cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "电子科技大学（UESTC）校园服务命令行工具、本地可视化控制台与 AI Agent Skill：统一身份认证、课表考表离线缓存、电费趋势、一卡通、图书馆 OPAC、教师主页、校车倒计时与校园网认证，零外部运行时依赖",
   "type": "module",
   "engines": {
@@ -18,6 +18,7 @@
     "dist",
     "scripts/postinstall.mjs",
     "scripts/campus-desktop.pyw",
+    "scripts/campus-macos.command",
     "skills/uestc-cli",
     "README.md",
     "CHANGELOG.md",
@@ -25,8 +26,11 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/chmod-bin.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "build:ui": "node scripts/build-ui.mjs",
+    "check:ui": "npm run build && node scripts/check-ui-bundle.mjs",
+    "build": "npm run build:ui && tsc -p tsconfig.json && node scripts/chmod-bin.mjs",
+    "prepack": "npm run build",
+    "typecheck": "npm run build:ui && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.client.json && tsc --noEmit -p tsconfig.test.json && tsc -p tsconfig.json && node scripts/check-ui-bundle.mjs",
     "test": "npm run build && tsc -p tsconfig.test.json && cd .test-dist/test && node --test",
     "install-skill": "node scripts/postinstall.mjs",
     "install-skill:dsh": "node scripts/postinstall.mjs --dsh",
@@ -64,9 +68,9 @@
     "antigravity-skill"
   ],
   "license": "MIT",
-  "dependencies": {},
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.7.0"
   }
 }

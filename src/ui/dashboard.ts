@@ -33,6 +33,7 @@ import { syncTools } from './syncTools.js';
 import { upgradesStyle } from './upgradesStyle.js';
 import { deskStyle } from './deskStyle.js';
 import { dashboardStyles } from './dashboard-styles.js';
+import { clientRuntimeBundle } from './generated/clientRuntime.js';
 
 export interface StaticDashboardSnapshot {
   mode: 'static';
@@ -1729,6 +1730,7 @@ ${bootstrapCode}
           await new Promise(resolve => setTimeout(resolve, 1200));
           if (generation !== run) return;
           const r = await apiPost('/api/login/poll', {}, id);
+          if (generation !== run) return;
           if (r.status === 'authenticated') {
             canvas.hidden = true;
             status.textContent = '已登录，正在更新校园数据…';
@@ -1736,7 +1738,6 @@ ${bootstrapCode}
             location.reload();
             return;
           }
-          if (generation !== run) return;
           if (r.status === 'scanned') status.textContent = '已扫码，请在微信中确认';
         }
       } catch (error) {
@@ -1773,7 +1774,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;
@@ -1784,7 +1785,7 @@ ${bootstrapCode}
     } catch {}
   }
   refresh('init').then(async () => {
-    if (afterLogin && state.brief) await refresh('sync');
+    if (afterLogin && state.brief && state.health === 'active') await refresh('sync');
     desk?.watchGrades();
   });
 

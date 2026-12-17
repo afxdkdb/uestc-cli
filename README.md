@@ -10,9 +10,11 @@
 
 ## 安装与更新
 
-**Windows x64 独立版**可从 [v1.0.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.0.0) 下载 `uestc-campus-1.0.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
+**Windows x64 独立版**可从 [v1.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.1.0) 下载 `uestc-campus-1.1.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
-**命令行版**适用于 Windows、macOS 和 Linux，需要 Node.js 20 或更高版本和 npm。使用下方 [GitHub 发布包](#使用-github-发布包)安装后可运行 `uestc` 或 `uestc-cli`。v1.0.0 只在 GitHub 发布。
+**macOS 快速启动**：安装好 Node.js 20+ 后，首次使用源码版请先在仓库目录运行 `npm ci && npm run build`（或已通过上方发布包全局安装 `uestc`），之后即可双击仓库中的 `scripts/campus-macos.command` 启动本地控制台并自动打开系统默认浏览器（首次如遇系统拦截，右键选择「打开」即可）。
+
+**命令行版**适用于 Windows、macOS 和 Linux，需要 Node.js 20 或更高版本和 npm。使用下方 [GitHub 发布包](#使用-github-发布包)安装后可运行 `uestc` 或 `uestc-cli`。
 
 安装脚本默认向用户目录写入 Agent 技能。如需跳过，请在首次执行 npm 命令前设置环境变量 `UESTC_CLI_NO_SKILL=1`。具体路径见 [AI 助手接入](#ai-助手接入)。
 
@@ -26,7 +28,7 @@ cd uestc-cli
 npm ci
 npm run build
 npm pack
-npm install -g ./uestc-cli-1.0.0.tgz
+npm install -g ./uestc-cli-1.1.0.tgz
 uestc --version
 ```
 
@@ -34,16 +36,16 @@ uestc --version
 
 ### 使用 GitHub 发布包
 
-无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.0.0。
+无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.1.0。
 
 ```bash
-npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.0.0/uestc-cli-1.0.0.tgz
+npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.1.0/uestc-cli-1.1.0.tgz
 ```
 
 也可以通过 `npx` 直接试查下一班校车，无需全局安装或校园账号。
 
 ```bash
-npx --yes --package=https://github.com/itknow666/uestc-cli/releases/download/v1.0.0/uestc-cli-1.0.0.tgz uestc bus next
+npx --yes --package=https://github.com/itknow666/uestc-cli/releases/download/v1.1.0/uestc-cli-1.1.0.tgz uestc bus next
 ```
 
 ## 首次使用
@@ -100,7 +102,7 @@ uestc ui --profile campus2 --port 3722
 
 在线控制台仅在核对当前登录账号后显示姓名。暂时取不到姓名时显示「成电人」。点击电量、余额、考试、消息卡片可跳到相应页面。右上角可查看提醒、账号、数据时间和教务加载状态。
 
-- **同步课表**通过 WebVPN 更新本科课表和所选类型的考表。默认同步全部考试。要只更新考表，请在「本学期考试」里选好类型，再点「更新考表」。
+- **同步课表**通过当前选择的教务连接线路（默认自动探测直连/WebVPN）更新本科课表和所选类型的考表。默认同步全部考试。要只更新考表，请在「本学期考试」里选好类型，再点「更新考表」。
 - **刷新数据**重新读取校园服务、通知和本地教务缓存。遇到改课、调考，应使用「同步课表」。
 - **提醒**包括宿舍电量或余额偏低、一卡通余额偏低、14 天内的考试、未读邮件与待办，以及教务缓存缺失或学期不符。
 
@@ -400,7 +402,7 @@ npm ci
 npm run build
 python -m pip install pyinstaller==6.18.0 pywin32==311
 python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../release
-../release/uestc-campus-1.0.0-windows-x64-setup.exe --verify
+../release/uestc-campus-1.1.0-windows-x64-setup.exe --verify
 ```
 
 </details>
@@ -456,12 +458,16 @@ python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../re
 
 ## 开发与贡献
 
-在源码目录执行以下检查。开发时可在 `npm run build` 后使用 `npm link` 将全局命令指向当前工作目录，修改源码后需重新构建。设置 `UESTC_TEST_BROWSER` 为本机 Chromium、Chrome 或 Edge 可执行文件的路径，可启用浏览器交互测试。
+在源码目录执行以下检查。开发时可在 `npm run build` 后使用 `npm link` 将全局命令指向当前工作目录，修改源码后需重新构建。`npm run typecheck` 会先生成 `src/ui/generated/` 与 `dist/` 构建产物并对完整在线/静态前端脚本执行静态安全校验；`npm test` 默认自动探测本机已安装的 Chrome、Edge、Chromium 或 Brave 运行浏览器测试，可通过环境变量显式覆盖或跳过：
 
 ```bash
 npm ci
 npm run typecheck
 npm test
+# 明确跳过浏览器测试
+UESTC_TEST_BROWSER=none npm test
+# 指定浏览器可执行路径
+UESTC_TEST_BROWSER="/path/to/chrome" npm test
 npm pack --dry-run
 ```
 

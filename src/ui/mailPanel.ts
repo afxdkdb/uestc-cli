@@ -26,7 +26,13 @@ export const mailPanel = String.raw`
     mailReader = '';
   }
   function expireMailbox() {
-    if (mailView || mailArea.querySelector('input[type=password]')?.value) resetMailbox(mailOwner);
+    if (
+      mailView ||
+      mailArea.querySelector('input[type=password]')?.value ||
+      ['expired', 'signed-out'].includes(state.health)
+    ) {
+      resetMailbox(mailOwner);
+    }
   }
   async function refreshMailbox() {
     if (mailData && !mailPending && !mailReader) await listLetters(mailData.page, mailLimit);

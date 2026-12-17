@@ -138,6 +138,10 @@ export const noticeExtras = String.raw`
       return;
     }
     if (!state.brief || busy || scanning) return;
+    if (!__uestcClient.shouldFetchPortalNotices(state.health)) {
+      indexTip.textContent = '校园登录已过期，请先重新登录后再加载更多校内通知。';
+      return;
+    }
     stopPages = false;
     scanningPages = true;
     const b = state.brief;

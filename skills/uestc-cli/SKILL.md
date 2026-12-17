@@ -1,10 +1,10 @@
 ---
 name: uestc-cli
-description: 使用 uestc CLI 操作电子科技大学（UESTC）校园服务：统一身份认证（账号密码/终端微信扫码/MFA二次验证）、本科教务（学期/课表及ICS导出/成绩/GPA/平时成绩/考表/学籍/空教室）、研究生培养系统（学籍/课表/成绩/考表）、宿舍电费与用电趋势估算、深澜校园网认证、融合大厅、一卡通、图书馆、校历与校车。当用户是电子科技大学本科生、研究生或教职工，需要查询或操作校内服务时使用。
+description: 使用 uestc CLI 与本地可视化控制台操作电子科技大学（UESTC）校园服务：统一身份认证（账号密码/终端或网页内微信扫码/MFA二次验证）、本科教务（课表/考表离线缓存与6小时自动同步、HTTP 202受阻时网页导入、成绩/GPA/学科分析、全校开课表空教室与考试借用排除）、研究生教务（学籍/课表/成绩/考表）、宿舍电费与30日用电趋势、深澜校园网认证、融合门户（学生邮箱/通知/群发已读同步）、一卡通与消费分析、图书馆 OPAC 架位、教师主页、校历与班车倒计时。当用户是电子科技大学本科生、研究生或教职工，需要查询或操作校内服务时使用。
 slug: uestc-cli
-displayName: 电子科技大学校园服务 CLI
-version: 0.2.0
-summary: 电子科技大学（UESTC）校园服务命令行 Skill——零外部运行时依赖、本地 AES-256-GCM 加密会话、严格防 SSRF 与零凭据泄漏脱敏，覆盖统一认证/MFA/微信扫码、本研教务与 ICS 导出、宿舍电费趋势、校园网认证与校园生活服务。
+displayName: 电子科技大学校园服务 CLI 与控制台
+version: 1.1.0
+summary: 电子科技大学（UESTC）校园服务命令行与本地可视化控制台 Skill——零外部运行时依赖、本地 AES-256-GCM 加密会话与多账号 profile、严格防 SSRF 与零凭据泄漏脱敏，覆盖统一认证/MFA/微信扫码、本研教务与 ICS/Excel/CSV 导出、自习室排除考场与借用、宿舍电费趋势、学生邮箱与通知、校园网认证及桌面控制台。
 license: MIT
 tags:
   - uestc
@@ -12,24 +12,33 @@ tags:
   - 成电
   - 校园服务
   - cli
+  - dashboard
+  - dsh
 ---
 
-# UESTC-CLI：电子科技大学校园服务命令行
+# UESTC-CLI：电子科技大学校园服务命令行与控制台
 
-`uestc` 把电子科技大学（UESTC）各类校园服务封装为机器可读、零外部运行时依赖的命令行工具，面向 AI Agent 与脚本设计。
+`uestc` 把电子科技大学（UESTC）各类校园服务封装为机器可读、零外部运行时依赖的命令行工具与本地可视化校园控制台，面向 Claude Code、DeepSeek Harness（DSH）、Codex、Cursor、Antigravity、OpenClaw 及自动化脚本设计。
 
 ## 1. 探测与安装
 
-先运行 `uestc --version`；能正常输出版本号则跳过安装。
+先运行 `uestc --version`；确认版本号满足所需能力（`>= 1.1.0`）再跳过安装或升级。
 
-- **npm 全局安装（推荐，国内可走 npmmirror）**：
+- **GitHub Release 一键安装（推荐，Node.js >= 20）**：
   ```bash
-  npm install -g uestc-cli
+  npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.1.0/uestc-cli-1.1.0.tgz
   ```
-  需要 Node.js >= 20。安装时会自动把本 Skill 复制到 `~/.claude/skills/uestc-cli/` 和 `~/.agents/skills/uestc-cli/`（设 `UESTC_CLI_NO_SKILL=1` 跳过）。
+  安装时会自动把本 Skill 写入 `~/.claude/skills/uestc-cli/` 与 `~/.agents/skills/uestc-cli/`（DeepSeek Harness/DSH 与 Codex 均原生扫描 `~/.agents/skills`；自定义 `DSH_HOME` 时自动同步，或运行 `npm run install-skill:dsh`；设 `UESTC_CLI_NO_SKILL=1` 跳过）。
+- **免登录体验模拟控制台**（已安装 `uestc` 时直接运行，或用 `npx` 免安装体验）：
+  ```bash
+  uestc ui --demo
+  # 或免安装直接试用：
+  npx --yes --package=https://github.com/itknow666/uestc-cli/releases/download/v1.1.0/uestc-cli-1.1.0.tgz uestc ui --demo
+  ```
+- **桌面快速启动**：Windows x64 可从 GitHub Releases 下载独立安装包 `uestc-campus-<ver>-windows-x64-setup.exe`（内置 Node 与托盘）；macOS 源码构建后可双击仓库内 `scripts/campus-macos.command`。
 - **本地源码构建安装**：
   ```bash
-  npm install && npm run build && npm link
+  npm ci && npm run build && npm link
   ```
 
 ## 2. 安全红线（Agent 必须严格遵守）
@@ -103,10 +112,19 @@ printf '%s\n' "$UESTC_PASSWORD" | uestc auth login -u <学号> --password-stdin
 ```bash
 uestc today                                   # 成电今日一屏简报（今日/明日课表、考试倒计时、电费、一卡通、收件箱、下班校车）
 uestc today --offline                         # 纯离线快速模式（仅用本地加密缓存与离线校历/校车）
-uestc ui                                      # 启动本地可视化校园控制台（仅监听 127.0.0.1 + 一次性令牌认证）
+uestc ui                                      # 启动 8 模块本地可视化校园控制台（总览/课表/成绩/日程/消费/生活/检索/消息，仅监听 127.0.0.1）
+uestc ui --demo                               # 演示模式（全模拟数据，不连学校系统，免登录体验全部面板）
+uestc ui --offline                            # 离线控制台模式（只读本机缓存，不发起外部校园请求）
+uestc ui --profile study --port 3722          # 使用独立账号配置目录运行第二个账号
 uestc ui --port 3721 --no-open                # 指定端口且不自动弹出浏览器
-uestc ui --export-html campus.html            # 导出独立离线静态 HTML 简报（零后台服务）
+uestc ui --export-html campus.html --offline  # 导出脱敏后的单文件离线静态 HTML 快照（0600 权限 + 静态 CSP）
 ```
+
+控制台重点能力（浏览器中直接交互）：
+- **网页内微信扫码恢复登录**：会话过期时不盲打 401 实时接口，直接在顶部点「重新登录」扫码恢复。
+- **教务连接与自动同步**：自动探测直连/WebVPN 线路并按账号加密保存；支持开启每 6 小时自动同步；遇到教务 HTTP 202 安全校验受阻时可直接从教务网页粘贴/导入课表和考表。
+- **全校自习室与空教室**：基于全校开课表计算未排课教室，自动排除已知考试、已批教室借用与教务公告考区，支持本机标记占用。
+- **学业与生活工具**：分学期成绩与学科雷达图/绩点模拟、研究生教务只读面板、考试月历与智能复习排期、学生邮箱未读列表与单封已读同步、门户群发消息全部已读同步、一卡通消费分析、以及 PBKDF2 + AES-256-GCM 口令加密的本地计划备份恢复。
 
 ### 本科教务（`uestc eams`）
 ```bash

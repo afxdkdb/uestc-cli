@@ -3,12 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+if (process.platform === 'win32') {
+  process.exit(0);
+}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(root, 'dist', 'bin', 'uestc.js');
-if (fs.existsSync(binPath)) {
-  try {
-    fs.chmodSync(binPath, 0o755);
-  } catch {
-    // Windows 等不支持 POSIX chmod 的平台静默跳过
+for (const rel of [
+  ['dist', 'bin', 'uestc.js'],
+  ['scripts', 'campus-macos.command'],
+]) {
+  const targetPath = path.join(root, ...rel);
+  if (!fs.existsSync(targetPath)) continue;
+  const st = fs.lstatSync(targetPath);
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new Error(`Refusing to chmod non-regular file or symlink: ${targetPath}`);
   }
+  fs.chmodSync(targetPath, 0o755);
 }

@@ -36,6 +36,14 @@ def build(node_zip, out):
         raise ValueError('Expected the official ' + NODE + '.zip')
     configure_tk()
     version = json.loads((ROOT / 'package.json').read_text('utf-8'))['version']
+    required_dist = [
+        ROOT / 'dist' / 'bin' / 'uestc.js',
+        ROOT / 'dist' / 'ui' / 'dashboard.js',
+        ROOT / 'dist' / 'ui' / 'generated' / 'clientRuntime.js',
+    ]
+    missing = [str(p.relative_to(ROOT)) for p in required_dist if not p.is_file()]
+    if missing:
+        raise RuntimeError('Missing built files (run `npm run build` first): ' + ', '.join(missing))
     with tempfile.TemporaryDirectory(prefix='campus-setup-') as workspace:
         target = Path(workspace)
         runtime = target / 'runtime'

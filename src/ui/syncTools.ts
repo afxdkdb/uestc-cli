@@ -101,8 +101,9 @@ export const syncTools = String.raw`
         state.powerTrend = d.trend;
         renderPowerView();
       } else if (key === 'news') {
+        const allowPortal = __uestcClient.shouldFetchPortalNotices(state.health);
         const [portal, uni] = await Promise.all([
-          ['active', 'checking'].includes(state.health) ? get('notices').catch(() => null) : null,
+          allowPortal ? get('notices').catch(() => null) : null,
           get('jwc').catch(() => null),
         ]);
         if (uni || portal) {
@@ -116,7 +117,7 @@ export const syncTools = String.raw`
           renderNoticePanels();
         }
         await publicNews();
-        if (!uni || (!portal && ['checking', 'active'].includes(state.health)))
+        if (!uni || (!portal && allowPortal))
           throw Error('部分通知未能加载，请稍后重试');
       }
       stamps[key] = Date.now();
@@ -131,15 +132,39 @@ export const syncTools = String.raw`
   }
   async function hydrate(connected) {
     moduleErrors.clear();
-    const list = connected ? ['card', 'inbox', 'power', 'profile', 'loans', 'news'] : ['news'];
-    // Portal cookies can outlive the central login. Check IDAS separately before EAMS reads.
-    const session = apiGet('/api/session').catch(() => ({ health: 'unknown' }));
+    let health = connected ? 'checking' : 'signed-out';
+    if (connected) {
+      // 先核验统一身份认证状态：若已明确过期或登出，跳过需认证的实时模块避免连发 401
+      const session = await apiGet('/api/session').catch(() => ({ health: 'unknown' }));
+      health = __uestcClient.normalizeSessionHealth(session?.health);
+      state.health = health;
+      sessionBanner(state.health);
+    }
+    const list = __uestcClient.selectHydrationModules(connected, health);
+    if (__uestcClient.isSessionInactive(health)) {
+      // 会话已失效时不让公开公告/新闻加载阻塞「重新登录」按钮，改在后台加载公开资讯
+      expireMailbox();
+      scheduleTray();
+      renderKpis();
+      showUpdates();
+      const bgOwner = state.brief?.principal ?? null;
+      void Promise.allSettled(
+        list.map((k) =>
+          moduleLoad(k).catch(() => {
+            if ((state.brief?.principal ?? null) !== bgOwner) return;
+          })
+        )
+      );
+      return;
+    }
     const tasks = list.map((k) => moduleLoad(k));
     renderKpis();
     await Promise.allSettled(tasks);
-    const health = (await session).health;
-    state.health = health || 'unknown';
-    sessionBanner(state.health);
+    if (!connected) {
+      const session = await apiGet('/api/session').catch(() => ({ health: 'unknown' }));
+      state.health = __uestcClient.normalizeSessionHealth(session?.health);
+      sessionBanner(state.health);
+    }
     scheduleTray();
     renderKpis();
     if (state.health !== 'active') expireMailbox();
@@ -151,6 +176,14 @@ export const syncTools = String.raw`
   }
   async function partial(key, requestedType = type.value, semesterId, saveImport) {
     if (busy || pendingMessageReads.size || $('loginDialog').open) throw Error('请等待当前操作完成');
+    if (
+      key !== 'schedule' &&
+      key !== 'exams' &&
+      __uestcClient.isAuthModule(key) &&
+      !__uestcClient.canAccessAuthModule(state.health)
+    ) {
+      throw Error('校园登录已过期，请先点击顶部「重新登录」');
+    }
     setBusy(true);
     try {
       if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key);

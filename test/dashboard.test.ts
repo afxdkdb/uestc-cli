@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Script } from 'node:vm';
 import { renderDashboardHtml, type StaticDashboardSnapshot } from '../src/ui/dashboard.js';
 
@@ -94,8 +94,80 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
   }
 });
 
-// Set UESTC_TEST_BROWSER to a Chromium executable to exercise layout without a browser dependency.
-const browser = process.env.UESTC_TEST_BROWSER;
+// Auto-detect a Chromium-based browser locally when UESTC_TEST_BROWSER is unset.
+// Set UESTC_TEST_BROWSER=none (or 0/false) to explicitly skip browser tests.
+function isExecutableFile(filePath: string): boolean {
+  try {
+    if (!fs.statSync(filePath).isFile()) return false;
+    if (process.platform !== 'win32') {
+      fs.accessSync(filePath, fs.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function probeHeadlessBrowser(executable: string): boolean {
+  try {
+    execFileSync(
+      executable,
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--dump-dom',
+        'about:blank',
+      ],
+      { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function detectTestBrowser(): string | undefined {
+  const raw = process.env.UESTC_TEST_BROWSER?.trim();
+  if (raw) {
+    if (/^(?:0|false|none|off)$/i.test(raw)) return undefined;
+    if (!isExecutableFile(raw) || !probeHeadlessBrowser(raw)) {
+      throw new Error(`UESTC_TEST_BROWSER is not a usable headless browser executable: ${raw}`);
+    }
+    return raw;
+  }
+  const candidates: string[] = [];
+  if (process.platform === 'darwin') {
+    candidates.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'
+    );
+  } else if (process.platform === 'win32') {
+    const roots = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(
+      (v): v is string => Boolean(v)
+    );
+    for (const root of roots) {
+      candidates.push(
+        path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe')
+      );
+    }
+  } else {
+    candidates.push(
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/usr/bin/microsoft-edge'
+    );
+  }
+  return candidates.find((p) => isExecutableFile(p) && probeHeadlessBrowser(p));
+}
+
+const browser = detectTestBrowser();
 it('offers QR sign-in on expiry and retries failed QR requests', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">
@@ -1315,6 +1387,116 @@ it('shows local data first and clears stale low-balance alerts on isolated refre
    });
   </script>`;
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'progressive passed',['--virtual-time-budget=2200']);
+});
+
+it('skips auth-only live requests and blocks manual auth retries when session is already expired', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce, progressive: true });
+  const brief = { ...snapshot.brief, principal: 'fixture' };
+  const mock = `<script nonce="${nonce}">
+    window.calls = [];
+    const brief = ${JSON.stringify(brief)};
+    window.fetch = async (path) => {
+      const route = path.split('?')[0];
+      window.calls.push(route);
+      if (route === '/api/campus/local') {
+        return { ok: true, json: async () => ({ ok: true, data: { brief, connected: true, courses: ${JSON.stringify(courses)}, history: [] } }) };
+      }
+      if (route === '/api/session') {
+        return { ok: true, json: async () => ({ ok: true, data: { health: 'expired' } }) };
+      }
+      if (route === '/api/campus/jwc' || route === '/api/campus/news') {
+        return { ok: true, json: async () => ({ ok: true, data: { notices: [] } }) };
+      }
+      return { ok: false, status: 401, json: async () => ({ ok: false, error: { kind: 'unauthenticated', message: 'unauthorized' } }) };
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    addEventListener('load', async () => {
+      await new Promise((r) => setTimeout(r, 350));
+      try {
+        const forbidden = ['/api/campus/card', '/api/campus/inbox', '/api/power/query', '/api/campus/profile', '/api/campus/loans', '/api/campus/notices'];
+        const hit = forbidden.filter((u) => window.calls.includes(u));
+        if (hit.length) throw Error('unexpected auth calls: ' + hit.join(','));
+        if (!window.calls.includes('/api/session') || !window.calls.includes('/api/campus/jwc')) {
+          throw Error('missing expected calls: ' + window.calls.join(','));
+        }
+        const bar = document.getElementById('loginBar');
+        if (!bar || bar.hidden) throw Error('loginBar hidden');
+        const retryErrs = document.querySelectorAll('#deskUpdates .desk-error');
+        if (retryErrs.length) throw Error('unexpected error pills: ' + retryErrs.length);
+        // Manual auth-only retry must also be blocked without firing a 401 request
+        const cardBtn = document.querySelector('#deskUpdates [title="单独刷新校园卡"]');
+        if (cardBtn) cardBtn.click();
+        await new Promise((r) => setTimeout(r, 150));
+        if (window.calls.includes('/api/campus/card')) throw Error('manual card retry fired while expired');
+        // Mailbox connect toggle must be disabled once session is expired
+        const mailToggle = document.querySelector('#mailPanel button');
+        if (mailToggle && !mailToggle.disabled) throw Error('mail connect button remained enabled while expired');
+        document.body.textContent = 'expired guard passed';
+      } catch (e) {
+        document.body.textContent = e.message;
+      }
+    });
+  </script>`;
+  checkInBrowser(
+    html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'expired guard passed',
+    ['--virtual-time-budget=1800']
+  );
+});
+
+it('check-ui-bundle rejects unsafe sinks, Node globals, misspelled names, and uppercase inline style', async () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const checkerUrl = pathToFileURL(path.join(repoRoot, 'scripts', 'check-ui-bundle.mjs')).href;
+  const { verifyDashboardHtml } = (await import(checkerUrl)) as {
+    verifyDashboardHtml: (label: string, html: string) => void;
+  };
+  const validHtml = renderDashboardHtml({ nonce, progressive: true });
+  assert.doesNotThrow(() => verifyDashboardHtml('valid', validHtml));
+
+  assert.throws(
+    () => verifyDashboardHtml('bad-style', '<!doctype html><html><body><div STYLE="color:red">x</div><script>const a = 1;</script></body></html>'),
+    /行内 style/
+  );
+  assert.throws(
+    () => verifyDashboardHtml('bad-innerhtml', '<!doctype html><html><body><script>document.body.innerHTML = "x";</script></body></html>'),
+    /innerHTML/
+  );
+  assert.throws(
+    () => verifyDashboardHtml('bad-eval', '<!doctype html><html><body><script>eval("1");</script></body></html>'),
+    /eval/
+  );
+  assert.throws(
+    () => verifyDashboardHtml('bad-node-global', '<!doctype html><html><body><script>const x = process.env.HOME;</script></body></html>'),
+    /TS(?:2304|2580|2591)/
+  );
+  assert.throws(
+    () => verifyDashboardHtml('bad-init-script', '<!doctype html><html><body><script>missingInitFn();</script><script>const ok = 1;</script></body></html>'),
+    /TS2304/
+  );
+  assert.throws(
+    () => verifyDashboardHtml('bad-typo', '<!doctype html><html><body><script>const localVar = 1; console.log(localVra);</script></body></html>'),
+    /TS2552/
+  );
+});
+
+it('keeps zero runtime npm dependencies and synchronized package-lock version', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
+    version: string;
+    dependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+  };
+  const lock = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package-lock.json'), 'utf8')) as {
+    version: string;
+    packages?: Record<string, { version?: string }>;
+  };
+  assert.equal(Object.keys(pkg.dependencies ?? {}).length, 0, 'dependencies must stay empty');
+  assert.equal(pkg.optionalDependencies, undefined, 'optionalDependencies must not be set');
+  assert.equal(pkg.peerDependencies, undefined, 'peerDependencies must not be set');
+  assert.equal(lock.version, pkg.version, 'package-lock.json root version must match package.json');
+  assert.equal(lock.packages?.['']?.version, pkg.version, 'package-lock.json root package version must match package.json');
 });
 
 function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {
