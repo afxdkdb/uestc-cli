@@ -120,12 +120,12 @@ async function readDay(day: Day, read: ReadPage, campusId: string) {
   }
   if (seen !== (total ?? 0)) incomplete();
   for (const name of rejected) rooms.delete(name);
-  return [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
+  return { semester, rooms: [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true })) };
 }
 
 // Per EAMS client. Share concurrent lookups and never cache failed or partial pages.
 export class RoomSchedule {
-  private last?: { key: string; expires: number; data: Promise<Room[]> };
+  private last?: { key: string; expires: number; data: ReturnType<typeof readDay> };
   async query(day: Day, owner: string | undefined, campusId: string, first: number, last: number, read: ReadPage) {
     const key = JSON.stringify([owner, day, campusId]);
     if (!owner || !this.last || this.last.key !== key || Date.now() >= this.last.expires) {
@@ -135,7 +135,7 @@ export class RoomSchedule {
         if (this.last?.data === data) delete this.last;
       });
     }
-    const rooms = await this.last.data;
+    const { rooms, semester } = await this.last.data;
     const classrooms = rooms
       .filter((room) => ![...room.busy].some((n) => n >= first && n <= last))
       .map((room) => ({
@@ -151,8 +151,7 @@ export class RoomSchedule {
       ' 周 · 第 ' +
       (first === last ? first : first + '–' + last) +
       ' 节 · 本科全校开课表。' +
-      (rooms.length ? '' : '该日没有可核对的普通教学楼教室。') +
-      '未排课仅供参考，考试、临时借用和开放情况请现场确认。';
-    return { date: day.date, classrooms, note };
+      (rooms.length ? '' : '该日没有可核对的普通教学楼教室。');
+    return { date: day.date, semester, classrooms, note };
   }
 }

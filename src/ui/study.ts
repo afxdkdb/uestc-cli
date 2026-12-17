@@ -414,7 +414,7 @@ export const study = String.raw`
       flex(label('校区', custom), label('楼栋', buildingId)),
     ]);
     const out = box(''),
-      msg = help('按本科全校开课表找未排课教室，临时借用和考试请现场核实。');
+      msg = help('核对本科排课、个人考表和本人已批借用。未覆盖全校实时占用。');
     const search = btn('查询空教室', load, 'primary');
     const now = btn('查当前或下一节', () => {
       const current = bj();
@@ -470,10 +470,22 @@ export const study = String.raw`
       page = 1,
       queried = false;
     const pageSize = 10;
+    // Only keep room and period information in the current account's local preferences.
+    const holds = () => (Array.isArray(prefs.roomHolds) ? prefs.roomHolds : []).filter(h =>
+      h?.date >= bj().slice(0, 10) && Number.isInteger(h.start) && Number.isInteger(h.end) &&
+      h.start >= 1 && h.start <= h.end && h.end <= 12);
+    const changeHolds = (items) => {
+      prefs.roomHolds = items;
+      save();
+      render();
+    };
     const render = () => {
       const fav = prefs.rooms || [];
+      const marked = holds().filter(h => h.date === requested?.date);
+      const matches = (r, h) => h.name === r.name && h.campus === r.campus;
       const list = rooms.filter(
         (r) =>
+          !marked.some(h => matches(r, h) && h.start <= +last.value && h.end >= +first.value) &&
           (!campus.value || !r.campus || r.campus.includes(campus.value)) &&
           (r.schedule ? r.name : r.text).toUpperCase().includes(building.value.trim().toUpperCase())
       );
@@ -495,11 +507,21 @@ export const study = String.raw`
       out.replaceChildren(node('h3', '常用自习室'), favs);
       if (!fav.length) favs.append(help('点查询结果中的星号收藏教室。'));
       if (!queried) return;
+      if (marked.length) {
+        const hidden = box('desk-flex', node('strong', '本机已标记'));
+        for (const h of marked)
+          hidden.append(btn(h.name + ' · 第 ' + h.start + '–' + h.end + ' 节 · 撤销',
+            () => changeHolds(holds().filter(item => item !== h))));
+        out.append(hidden);
+      }
+      if (requested.date >= bj().slice(0, 10))
+        out.append(help('遇到临时占用，可点「标记占用」在本机排除所选节次，随时可撤销。'));
       if (!list.length) {
         out.append(help('未找到匹配的教室。试试其他节次，或放宽校区和楼名筛选。'));
         return;
       }
       const pages = Math.ceil(list.length / pageSize);
+      page = Math.min(page, pages);
       const heading = node('h3', '匹配 ' + list.length + ' 间');
       const turn = (step) => {
         page += step;
@@ -512,12 +534,15 @@ export const study = String.raw`
       out.append(pages > 1 ? box('desk-flex room-page', heading, prev,
         el('span', { text: page + ' / ' + pages, 'aria-live': 'polite' }), next) : heading);
       for (const r of list.slice((page - 1) * pageSize, page * pageSize)) {
+        const slots = new Map(r.slots);
+        for (const h of marked.filter(h => matches(r, h)))
+          for (let i = h.start; i <= h.end; i++) if (!slots.has(i)) slots.set(i, '已标记');
         const taken = /已占用|不可用|使用中|不空闲/.test(r.status),
           unknown = (campus.value && !r.campus && !custom.value) || /未知|待定/.test(r.status);
         out.append(
           line(
             r.name,
-            r.schedule ? r.campus + ' · ' + (r.busy.length ? '当天有课 ' + r.busy.length + ' 节' : '当天未见排课') : r.text,
+            r.schedule ? r.campus + ' · ' + (slots.size ? '当天 ' + slots.size + ' 节有安排' : '当天未见安排') : r.text,
             node(
               'span',
               taken ? '占用' : unknown ? '校区或状态待核实' : r.schedule ? '未排课' : '空闲',
@@ -537,6 +562,10 @@ export const study = String.raw`
                   ),
                 ]
               : []),
+            ...(!taken && !unknown && requested.date >= bj().slice(0, 10)
+              ? [btn('标记占用', () => changeHolds([...holds(), {
+                  date: requested.date, name: r.name, campus: r.campus, start: +first.value, end: +last.value,
+                }]))] : []),
             btn(fav.includes(r.name) ? '★ 取消' : '☆ 收藏', () => {
               prefs.rooms = fav.includes(r.name) ? fav.filter((v) => v !== r.name) : [...fav, r.name];
               save();
@@ -544,7 +573,7 @@ export const study = String.raw`
             })
           )
         );
-        if (!taken && !unknown) out.append(roomTimeline(r.name, requested, first.value, last.value, r.busy));
+        if (!taken && !unknown) out.append(roomTimeline(r.name, requested, first.value, last.value, r.schedule ? slots : null));
       }
     };
     campus.onchange = building.oninput = () => {
@@ -576,6 +605,7 @@ export const study = String.raw`
       queried = false;
       render();
       msg.textContent = buildingId.value ? '正在按楼栋编号查询…' : '正在核对全校开课表，首次查询需要几秒钟…';
+      const account = owner;
       const query = {
         date: date.value,
         sections: first.value + '-' + last.value,
@@ -585,15 +615,18 @@ export const study = String.raw`
       try {
         requested = query;
         const res = await get('rooms', query);
-        if (requested !== query) return;
+        if (requested !== query || account !== owner) return;
         rooms = res.rooms.map((r) => {
           const schedule = r['状态'] === '未排课';
           const pick = (pat) => Object.entries(r).find(([k]) => pat.test(k))?.[1] || '';
-          const text = Object.values(r).join(' · ');
+          const slots = new Map();
+          for (const kind of ['有课', '考区', '借用', '考试']) {
+            for (const i of String(r[kind + '节次'] || '').split(',').map(Number))
+              if (i >= 1 && i <= 12) slots.set(i, kind);
+          }
+          const text = Object.entries(r).filter(([key]) => !key.endsWith('节次')).map(([,v]) => v).join(' · ');
           return {
-            text,
-            schedule,
-            busy: schedule ? String(r['有课节次'] || '').split(',').filter(Boolean).map(Number) : null,
+            text, schedule, slots,
             name: pick(/教室名称|房间|地点|^教室$|教室号/) || text,
             campus: pick(/校区/) || text.match(/沙河|清水河/)?.[0] || '',
             status: pick(/状态|占用/),
@@ -609,9 +642,13 @@ export const study = String.raw`
             ' 节 · ' +
             fmt(stamps.room) +
             ' 查询。未返回的教室不推断为占用。';
+        if (res.examNotice) msg.append(' ', el('a', {
+          href: res.examNotice.url, target: '_blank', rel: 'noopener noreferrer',
+          text: '查看' + res.examNotice.title + '公告', className: 'link',
+        }));
         render();
       } catch (e) {
-        if (requested !== query) return;
+        if (requested !== query || account !== owner) return;
         msg.replaceChildren(
           document.createTextNode(e.message + ' '),
           el('a', {

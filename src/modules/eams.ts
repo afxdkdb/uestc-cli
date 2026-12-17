@@ -23,6 +23,8 @@ import {
 } from '../core/ics.js';
 import { sanitizeExternalText } from '../core/redact.js';
 import { WEBVPN_HOST } from '../core/webvpn.js';
+import { labelOf } from './terms.js';
+import { StudentLoans, excludeOccupancy } from './roomOccupancy.js';
 import { RoomSchedule } from './rooms.js';
 import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from './life.js';
 
@@ -1266,6 +1268,7 @@ export class EamsService {
   }
 
   private readonly roomSchedule = new RoomSchedule();
+  private readonly studentLoans = new StudentLoans();
 
   async queryFreeClassrooms(options: {
     date?: string;
@@ -1277,6 +1280,7 @@ export class EamsService {
     queryUrl: string;
     classrooms: Array<Record<string, string>>;
     note?: string;
+    examNotice?: { title: string; url: string };
   }> {
     const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
     const date = options.date ?? today;
@@ -1298,14 +1302,58 @@ export class EamsService {
       }
     }
 
+    const cache = this.loadOwnAcademicCache();
+    const { currentTerm, currentWeek } = new CampusLifeService(this.auth, this.subsystems).getCalendar({
+      nowDate: day,
+      overrides: cache.calendar ?? [],
+    });
+    const filter = async (
+      owner: string | undefined, classrooms: Record<string, string>[], prefix: string, semester?: string
+    ) => {
+      const sameAccount = () => {
+        if (this.auth.getPrincipal() !== owner) throw new AppError('input', '账号已切换，请重新查询。');
+      };
+      sameAccount();
+      const loans = owner ? await this.studentLoans.get(owner, async page => {
+        sameAccount();
+        const response = await this.http.postForm(
+          this.eamsBase + '/classroom/apply/student-activity!search.action',
+          { pageNo: String(page), pageSize: '100' },
+          { channel: 'campus', timeoutMs: 5000 }
+        );
+        checkEamsResponse(response);
+        return response.body;
+      }) : { items: [], complete: false };
+      sameAccount();
+      // A newer snapshot of one exam type supersedes that part of a previous "all" snapshot.
+      const fresh = this.loadOwnAcademicCache();
+      const label = currentTerm && labelOf(currentTerm);
+      const papers = [fresh.exams, ...(fresh.papers ?? [])]
+        .filter((p): p is Exams => !!owner && fresh.principal === owner && !!p &&
+          (!semester || p.semesterId === semester || p.semesterId === label))
+        .sort((a, b) => b.syncedAt - a.syncedAt);
+      const seen = new Set<string>();
+      const exams: ExamItem[] = [];
+      for (const paper of papers) {
+        for (const type of paper.examType === 'all' ? ['1', '2', '3', '4'] : [paper.examType]) {
+          const key = (semester ?? paper.semesterId) + '/' + type;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          for (const exam of paper.exams) {
+            if (String(exam.examType) !== type || /取消|作废/.test(exam.status)) continue;
+            exams.push({ ...exam, date: exam.date.replace(/[年月]/g, '-') });
+          }
+        }
+      }
+      const events = papers.length ? buildExamIcsEvents(exams).events : undefined;
+      const result = excludeOccupancy(classrooms, date, currentWeek, timeBegin, timeEnd, events, loans);
+      return { ...result, note: prefix + result.note };
+    };
+
     // The student loan form has a minimum booking date and does not describe today's occupancy.
     // The campus-wide course list covers today. EAMS building IDs only exist on the separate
     // permissioned room search, so never drop an explicit building constraint or retry a 403.
     if (!options.buildingId) {
-      const { currentTerm, currentWeek } = new CampusLifeService(this.auth, this.subsystems).getCalendar({
-        nowDate: day,
-        overrides: this.loadOwnAcademicCache().calendar ?? [],
-      });
       if (!currentTerm || !currentWeek)
         throw new AppError('input', '该日期不在已知教学周内，请选择学期内的日期或校正校历。');
       const term = currentTerm.academicYear + '学年' + currentTerm.semester.slice(0, 4);
@@ -1323,12 +1371,12 @@ export class EamsService {
             return response.body;
           }
         );
-        if (this.auth.getPrincipal() !== owner) throw new AppError('input', '账号已切换，请重新查询。');
-        return { ...result, queryUrl };
+        return { date, queryUrl, ...(await filter(owner, result.classrooms, result.note, result.semester)) };
       });
     }
 
     return this.read(async () => {
+      const owner = this.auth.getPrincipal();
       const params = new URLSearchParams({
         'classroom.campus.id': options.campusId ?? '',
         'classroom.building.id': options.buildingId ?? '',
@@ -1361,7 +1409,7 @@ export class EamsService {
         }
         return rec;
       });
-      return { date, queryUrl: url, classrooms };
+      return { date, queryUrl: url, ...(await filter(owner, classrooms, '按教务楼栋编号查询。')) };
     });
   }
 }

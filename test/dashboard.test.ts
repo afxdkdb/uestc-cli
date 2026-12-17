@@ -891,7 +891,7 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
       '/api/campus/gpa':{items:[]},
       '/api/campus/bills':{bills:[{'交易日期':'2026-09-07','交易金额':'-15.20','交易类型':'消费'},{'交易日期':'2026-09-07','交易金额':'120','交易类型':'充值'}]},
       '/api/campus/rooms':{note:'全校开课表 · 请现场核实',rooms:[
-        {'教室名称':'A102','校区':'清水河','状态':'未排课','有课节次':'3,4'},
+        {'教室名称':'A102','校区':'清水河','状态':'未排课','有课节次':'3,4','考试节次':'5,6','借用节次':'9,10','考区节次':'7'},
         {'教室名称':'B103','校区':'沙河','状态':'未排课','有课节次':''},
         ...Array.from({length:9},(_,i)=>({'教室名称':'C20'+i,'校区':'清水河','状态':'未排课','有课节次':''}))
       ]}
@@ -915,8 +915,13 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
         if(root.querySelectorAll('.desk-room').length!==10||root.querySelector('.desk-room').textContent!=='未排课')
           throw Error('room status');
         const track=root.querySelector('.room-track');
-        if(track.children.length!==12||track.querySelectorAll('.occupied').length!==2||!track.querySelector('.selected'))
+        if(track.children.length!==12||track.querySelectorAll('.occupied').length!==7||!track.querySelector('.selected'))
           throw Error('room timeline');
+        for(const text of ['考试','借用','考区'])if(!track.textContent.includes(text))throw Error('slot '+text);
+        click('标记占用');check('本机已标记');
+        if(root.querySelector('.desk-line strong')?.textContent==='A102')throw Error('room still visible');
+        Array.from(root.querySelectorAll('button')).find(b=>b.textContent.includes('A102')&&b.textContent.includes('撤销')).click();
+        check('A102');
         click('下一页');check('C208');
         const campus=root.querySelector('select[aria-label="校区"]');campus.value='沙河';campus.dispatchEvent(new Event('change'));
         check('B103');if(root.textContent.includes('A102'))throw Error('campus mismatch');

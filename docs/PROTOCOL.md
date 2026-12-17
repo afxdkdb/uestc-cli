@@ -89,7 +89,9 @@
   - `GET https://eams.uestc.edu.cn/eams/stdExamTable!examTable.action?examType.id=<1..4>&semester.id=<id>`（1 期末 / 2 期中 / 3 补考 / 4 缓考），支持导出 `.ics`。
 - 自习室查询
   - 默认读取 `GET publicSearch.action` 中与校历匹配的学期，再通过 `POST publicSearch!search.action` 按星期分页查询该学期的本科开课表。逐行配对时间、周次和地点，仅保留当日对应星期有排课记录的普通教学楼教室。同一账号最近一次查询在内存复用 5 分钟。
-  - 「未排课」只表示所选教学周和节次没有查到本科排课。考试、临时借用和实际开放情况不在数据范围内。分页不完整时不生成候选列表。
+  - 开课表分页不完整时不生成候选列表。用当前账号的考表缓存核对考试时间与地点，同类考表取最新版本。按实际起止时间判断重叠，相邻时段不冲突。
+  - 只读分页查询 `POST classroom/apply/student-activity!search.action`（「我已申请」）。只使用教务处审核通过的借用时间、日期和教室，内存中按账号复用 60 秒。最多读取 5 页，缺页或拒绝访问时保留已核实的排除项，并提示个人借用未完全核实。不会提交借用申请。
+  - `src/modules/roomOccupancy.ts` 收录有明确日期、时段和楼区的考试公告。按公布的范围保守排除，结果附学校原文链接。未覆盖全校实时占用。页面手动标记按浏览器和账号保存，仅影响所选日期和节次。
   - 仅显式指定楼栋编号时使用 `POST classroom/apply/free!search.action`，此查询需要相应权限。收到 403 后停止，不自动换线路、重放请求或忽略楼栋限制。
 
 ## 4. 研究生培养系统（yjsjy.uestc.edu.cn / GMIS）
