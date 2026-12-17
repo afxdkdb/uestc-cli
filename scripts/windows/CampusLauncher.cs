@@ -12,7 +12,9 @@ class CampusLauncher {
   var h=FindWindow(null,"成电校园 · 综合版");
   if(h!=IntPtr.Zero){ShowWindowAsync(h,9); SetForegroundWindow(h);return;}
   try{
-   var start=new ProcessStartInfo(File.ReadAllText(Path.Combine(dir,"node-path.txt")).Trim(),"campus.mjs");
+   var runtime=Path.Combine(dir,"node.exe");
+   if(!File.Exists(runtime))runtime=File.ReadAllText(Path.Combine(dir,"node-path.txt")).Trim();
+   var start=new ProcessStartInfo(runtime,"campus.mjs");
    start.WorkingDirectory=dir;
    start.UseShellExecute=false;
    start.CreateNoWindow=true;

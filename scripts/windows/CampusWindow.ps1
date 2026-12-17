@@ -6,7 +6,8 @@ try {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $lib='C:\Program Files\Microsoft Office\root\Office16\ADDINS\Microsoft Power Query for Excel Integrated\bin'
-if($env:UESTC_WEBVIEW2_LIB){$lib=$env:UESTC_WEBVIEW2_LIB}
+if(Test-Path "$PSScriptRoot\webview2\WebView2Loader.dll"){$lib=Join-Path $PSScriptRoot 'webview2'}
+elseif($env:UESTC_WEBVIEW2_LIB){$lib=$env:UESTC_WEBVIEW2_LIB}
 $env:Path=$lib+';'+$env:Path
 Add-Type -Path "$lib\Microsoft.Web.WebView2.Core.dll"
 Add-Type -Path "$lib\Microsoft.Web.WebView2.WinForms.dll"

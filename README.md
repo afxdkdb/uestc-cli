@@ -513,6 +513,10 @@ npm pack --dry-run
 
 ### Windows 内嵌窗口
 
+从 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases/latest) 下载文件名含 `embedded` 的 Windows x64 ZIP。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
+
+#### 从源码构建
+
 在 Windows x64 上安装 Node.js 20+、.NET Framework 4.x 和 Edge WebView2 Runtime。在仓库根目录执行以下命令。
 
 ```powershell
