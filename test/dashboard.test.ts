@@ -1531,10 +1531,8 @@ function checkInBrowser(html: string, expected: string, extraArgs: string[] = []
   }
 }
 
-it('escapes the local selection draft and provides a live planner entry', () => {
-  const marker = '</script><script>alert("local-draft")</script>';
-  const html = renderDashboardHtml({ nonce, selectionPlan: { courses: [{ name: marker }] } });
+it('never embeds account drafts in the dashboard HTML', () => {
+  const html = renderDashboardHtml({ nonce });
   assert.ok(html.includes('id="openSelection"'));
-  assert.ok(html.includes('local-draft'));
-  assert.ok(!html.includes(marker));
+  assert.ok(!html.includes('UESTC_SELECTION_FILE'));
 });

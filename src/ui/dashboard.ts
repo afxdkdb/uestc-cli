@@ -97,7 +97,6 @@ const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 export function renderDashboardHtml(options: {
   nonce: string;
   progressive?: boolean;
-  selectionPlan?: unknown;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
@@ -1734,6 +1733,7 @@ ${bootstrapCode}
       $('retryLogin').hidden = true;
       status.textContent = '正在获取学校登录二维码…';
       try {
+        document.dispatchEvent(new Event('selection-reset'));
         const { id, modules } = await apiPost('/api/login/start');
         if (generation !== run) return;
         const size = modules.length, ctx = canvas.getContext('2d');
@@ -1794,7 +1794,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(JSON.parse(' + safeJsonForScript(JSON.stringify(options.selectionPlan ?? null)) + '));', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection();', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

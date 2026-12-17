@@ -507,6 +507,30 @@ export class ConfigStore {
     atomicWritePrivateFile(this.academicCachePath, `${JSON.stringify(blob, null, 2)}\n`);
   }
 
+  private selectionPath(owner: string): string {
+    if (!owner.trim()) throw new AppError('unauthenticated', '请先登录');
+    return path.join(this.dir, 'selection-' + crypto.createHash('sha256').update(owner).digest('hex') + '.enc.json');
+  }
+
+  readSelection(owner: string): unknown {
+    const file = this.selectionPath(owner);
+    if (!fs.existsSync(file)) return null;
+    assertNotSymlink(file);
+    const value = JSON.parse(decryptLocalBlob(JSON.parse(fs.readFileSync(file, 'utf8')), this.resolveSecret()));
+    if (value?.owner !== owner) throw new AppError('security', '方案归属不匹配');
+    return value.draft;
+  }
+
+  writeSelection(owner: string, draft: unknown): void {
+    const file = this.selectionPath(owner);
+    if (draft === null) {
+      if (fs.existsSync(file)) { assertNotSymlink(file); fs.unlinkSync(file); }
+      return;
+    }
+    const blob = encryptLocalBlob(JSON.stringify({owner, draft}), this.resolveSecret());
+    atomicWritePrivateFile(file, JSON.stringify(blob));
+  }
+
   clearAcademicCache(): void {
     const filePath = this.academicCachePath;
     if (!fs.existsSync(filePath)) return;

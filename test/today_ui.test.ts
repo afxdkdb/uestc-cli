@@ -925,3 +925,53 @@ describe('modules/today + new life APIs + local UI server security', () => {
     }
   });
 });
+
+it('isolates encrypted drafts by verified account, rejects stale tabs and signed-out reads', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-login-ui-'));
+  const store = new ConfigStore(dir);
+  const auth = new UestcAuth({ store, httpConfig: { fetchImpl: async () => { throw Error('offline'); } } });
+  const sub = new SubsystemManager(auth);
+  const life = new CampusLifeService(auth, sub);
+  const power = new PowerService(auth, sub, store);
+  const server = await startUiServer({ auth, life, power, today: new TodayService(auth, power, life),
+    eams: new EamsService(auth, sub) }, { port: 0 });
+  try {
+    const launch = await rawHttpGet(server.port, server.launchUrl.slice(server.baseUrl.length));
+    const Cookie = launch.headers['set-cookie']![0]!.split(';')[0]!;
+    const headers = { Cookie, Origin: server.baseUrl, 'X-Uestc-Ui': '1' };
+
+    const call = async (op: string, key = '', body?: unknown) => {
+      const r = await fetch(server.baseUrl+'/api/selection?op='+op, {
+        headers: {...headers, 'X-Selection-Owner': key},
+        ...(body === undefined ? {} : {method:'POST',body:JSON.stringify(body)}),
+      });
+      return await r.json() as {ok:boolean;data:{owner:string;draft:unknown}};
+    };
+    assert.equal((await call('open')).ok,false);
+    auth.setPrincipal('student-a');
+    auth.cookies.setManual({name:'CASTGC',value:'example',domain:'idas.uestc.edu.cn',hostOnly:true,path:'/',secure:true,httpOnly:true});
+    assert.equal((await call('open')).ok,false);
+    const original = auth.http.clone;
+    auth.http.clone = (() => ({get:async()=>({status:200,url:auth.personCenterUrl})})) as unknown as typeof original;
+    const first = (await call('open')).data;
+    assert.equal(first.draft,null);
+    const draft = {courses:[{id:'Y.10',name:'private-example',teacher:'',platform:'A',slots:[],credits:3}]};
+    assert.equal((await call('save',first.owner,draft)).ok,true);
+    assert.deepEqual((await call('open')).data.draft,draft);
+    const file = fs.readdirSync(dir).find(n=>n.startsWith('selection-'))!;
+    assert.ok(!fs.readFileSync(path.join(dir,file),'utf8').includes('private-example'));
+    auth.setPrincipal('student-b');
+    assert.equal((await call('save',first.owner,draft)).ok,false);
+    assert.equal((await call('check',first.owner)).ok,false);
+    const second=(await call('open')).data;
+    assert.equal(second.draft,null);
+    assert.notEqual(second.owner,first.owner);
+    auth.setPrincipal('student-a');
+    assert.deepEqual((await call('open')).data.draft,draft);
+    auth.http.clone=original;
+    assert.equal((await call('open')).ok,false);
+  } finally {
+    await server.close();
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});

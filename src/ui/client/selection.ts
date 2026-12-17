@@ -6,7 +6,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
   return node;
 }
 
-export function initSelection(seed: unknown) {
+export function initSelection() {
   const open = document.getElementById('openSelection');
   if (!open) return;
   const dialog = el('dialog');
@@ -57,14 +57,14 @@ export function initSelection(seed: unknown) {
     input,
     notice,
     pane,
-    el('small', '仅在本页试排，不提交教务系统。刷新前请导出修改后的方案。'),
+    el('small', '仅在本页试排，不提交教务系统。本机保存按登录账号隔离。关闭前请保存或导出。'),
   );
   document.body.append(dialog);
-  open.onclick = () => dialog.showModal();
+
   let plan: PlannerInput, original: unknown;
   const showError = (err: unknown) => {
     notice.textContent = err instanceof Error ? err.message : '读取失败，请检查方案';
-    save.disabled = true;
+    persist.disabled = save.disabled = true;
   };
   function table(head: string[], rows: (string | HTMLElement)[][]) {
     const t = el('table'),
@@ -99,7 +99,7 @@ export function initSelection(seed: unknown) {
   function update() {
     try {
       const p = planCourses(plan);
-      save.disabled = false;
+      persist.disabled = save.disabled = false;
       summary.replaceChildren(
         ...[
           p.credits + ' / ' + p.creditLimit + ' 学分',
@@ -177,7 +177,7 @@ export function initSelection(seed: unknown) {
   }
   function render() {
     pane.hidden = false;
-    reset.disabled = false;
+    reset.disabled = !original;
     const current = week.value;
     week.replaceChildren();
     const weeks = Math.max(
@@ -188,7 +188,7 @@ export function initSelection(seed: unknown) {
     if (current && Number(current) <= weeks) week.value = current;
     choices.replaceChildren(
       table(
-        ['课程', '教师', '课序号', '平台', '锁定分', '分配', '历史最低分范围'],
+        ['课程', '教师', '课序号', '平台', '锁定分', '分配', '历史最低分范围', ''],
         plan.courses.map((c) => {
           const edit = el('input');
           edit.type = 'number';
@@ -220,6 +220,18 @@ export function initSelection(seed: unknown) {
             c.platform === 'fixed' ? '—' : edit,
             el('output'),
             scores.length ? info : '未知',
+            action('移除', () => {
+              plan.courses = plan.courses.filter((x) => x !== c);
+              plan.alternatives = (plan.alternatives ?? []).filter(
+                (x) => x.id.split('.')[0] !== c.id.split('.')[0],
+              );
+              if (plan.courses.length) render();
+              else {
+                pane.hidden = true;
+                save.disabled = persist.disabled = true;
+                notice.textContent = '草稿已空。';
+              }
+            }),
           ];
         }),
       ),
@@ -232,23 +244,258 @@ export function initSelection(seed: unknown) {
     plan = structuredClone(value) as PlannerInput;
     render();
   }
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
+
+  let owner = '',
+    revision = 0;
+  const source = el('div'),
+    result = el('div'),
+    status = el('p');
+  source.className = 'desk-sensitive';
+  const term = el('select'),
+    keyword = el('input');
+  term.setAttribute('aria-label', '教务学期');
+  keyword.placeholder = '课程名称';
+  const importButton = bar.querySelector('button')!;
+  const persist = action('保存到本账号', async () => {
+    const snapshot = structuredClone(plan);
+    await run(async () => {
+      await request('save', snapshot);
+      original = snapshot;
+      reset.disabled = false;
+      status.textContent = '已加密保存到当前账号，未提交选课。';
+    });
+  });
+  bar.insertBefore(persist, save);
+  const remove = action('删除本账号草稿', async () => {
+    if (!confirm('删除当前账号的本机草稿？不会退选教务系统中的课程。')) return;
+    await run(async () => {
+      await request('save', null);
+      await start();
+    });
+  });
+  dialog.insertBefore(source, notice);
+  source.before(status);
+  function clear() {
+    revision++;
+    owner = '';
+    original = undefined;
+    plan = { courses: [] };
+    for (const node of [term, summary, choices, grid, compare, result, week]) node.replaceChildren();
+    input.value = keyword.value = notice.textContent = status.textContent = '';
+    pane.hidden =
+      source.hidden =
+      save.disabled =
+      reset.disabled =
+      persist.disabled =
+      importButton.disabled =
+        true;
+  }
+  async function request(op: string, body?: unknown) {
+    const ticket = revision;
+    const r = await fetch('/api/selection?op=' + op, {
+      cache: 'no-store',
+      headers: { 'X-Selection-Owner': owner, 'X-Uestc-Ui': '1', 'Content-Type': 'application/json' },
+      ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    });
+    const v = await r.json();
+    if (ticket !== revision) throw Error('已取消');
+    if (!r.ok || !v.ok) {
+      const message = v.error?.message || '教务查询失败';
+      if (r.status === 401 || v.error?.kind === 'unauthenticated' || op === 'check') {
+        clear();
+        status.textContent = '请先验证当前账号，再打开选课规划。';
+      }
+      throw Error(message);
+    }
+    return v.data;
+  }
+  async function run(fn: () => Promise<void>) {
+    const ticket = revision;
+    status.textContent = '正在读取…';
     try {
-      if (file.size > 1048576) throw Error('方案文件不能超过 1 MB');
-      load(JSON.parse(await file.text()));
+      await fn();
+      if (ticket === revision && status.textContent === '正在读取…') status.textContent = '';
+    } catch (err) {
+      if (ticket === revision) status.textContent = err instanceof Error ? err.message : '读取失败';
+    }
+  }
+  async function start() {
+    clear();
+    await run(async () => {
+      const data = await request('open');
+      if (!data?.owner) throw Error('请在正式控制台登录后使用');
+      owner = data.owner;
+      source.hidden = importButton.disabled = false;
+      if (data.draft) load(data.draft);
+      else notice.textContent = '本账号没有已保存的方案。可查课添加，或手动导入自己的 JSON。';
+      const terms = await request('terms');
+      term.replaceChildren(...terms.map((t: { id: string; label: string }) => new Option(t.label, t.id)));
+      term.prepend(new Option('请选择学期', ''));
+      term.value = '';
+    });
+  }
+  function lookup(op: string) {
+    if (op !== 'plan' && !term.value) {
+      status.textContent = '请先选择学期';
+      return;
+    }
+    if (op === 'courses' && !keyword.value.trim()) {
+      status.textContent = '请输入课程名称';
+      return;
+    }
+    result.replaceChildren();
+    const selected = term.value;
+    void run(async () => {
+      const data = await request(
+        op + '&term=' + encodeURIComponent(selected) + '&keyword=' + encodeURIComponent(keyword.value.trim()),
+      );
+      if (selected !== term.value) return;
+      if (op === 'plan') {
+        const s = data.summary;
+        result.replaceChildren(
+          el(
+            'p',
+            (s.major || '培养方案') +
+              ' · 已获 ' +
+              (s.earnedCredits ?? '待核') +
+              ' / ' +
+              (s.requiredCredits ?? '待核') +
+              ' 学分',
+          ),
+          table(
+            ['模块', '要求', '已获', '缺口'],
+            data.groups.map((g: Record<string, string>) => [
+              g.title,
+              g.requiredCredits,
+              g.earnedCredits,
+              g.gapNote,
+            ]),
+          ),
+        );
+        return;
+      }
+      if (op === 'compare') {
+        result.replaceChildren(
+          el('p', '个人已排课表 · 不代表可选班级'),
+          table(
+            ['课程', '课序号', '教师', '时间'],
+            data.courses.map(
+              (c: {
+                courseName: string;
+                courseId: string;
+                teacher: string;
+                weeksText: string;
+                slots: { dayOfWeek: number; startSection: number; endSection: number }[];
+              }) => [
+                c.courseName,
+                c.courseId,
+                c.teacher,
+                c.weeksText +
+                  ' ' +
+                  c.slots
+                    .map((x) => '周' + x.dayOfWeek + ' ' + x.startSection + '–' + x.endSection + '节')
+                    .join('、'),
+              ],
+            ),
+          ),
+        );
+        return;
+      }
+      result.replaceChildren(
+        el('p', '全校开课记录 · 请核对限选资格和平台。新增班次未核实的时间不参与冲突检查。'),
+        table(
+          ['课程', '课序号', '教师', '时间', '平台', ''],
+          data.items.map((c: Record<string, string>) => {
+            const platform = el('select');
+            for (const label of ['请选择', 'A', 'B', 'C', 'fixed'])
+              platform.add(new Option(label === 'fixed' ? '预排' : label, label));
+            return [
+              c.courseName,
+              c.courseNo,
+              c.teacher,
+              c.schedule,
+              platform,
+              action('加入草稿', () => {
+                if (!owner || platform.selectedIndex < 1) {
+                  status.textContent = '请选择平台';
+                  return;
+                }
+                if (!c.credits?.trim() || !c.courseNo) {
+                  status.textContent = '学分或课序号缺失';
+                  return;
+                }
+                const item = {
+                  id: c.courseNo,
+                  name: c.courseName || '',
+                  credits: Number(c.credits),
+                  teacher: c.teacher || '',
+                  platform: platform.value,
+                  slots: [],
+                };
+                const next = { ...plan, courses: [...plan.courses, item] };
+                try {
+                  planCourses(next);
+                  plan = next;
+                  render();
+                  status.textContent = '已加入试排，时间待核。';
+                } catch {
+                  status.textContent = '请检查是否重复、课号或学分是否完整';
+                }
+              }),
+            ];
+          }),
+        ),
+      );
+    });
+  }
+  source.append(
+    action('修读进度', () => lookup('plan')),
+    term,
+    action('个人课表', () => lookup('compare')),
+    keyword,
+    action('查全校开课', () => lookup('courses')),
+    remove,
+    result,
+  );
+  term.onchange = () => result.replaceChildren();
+  open.onclick = () => {
+    dialog.showModal();
+    void start();
+  };
+  dialog.onclose = () => { if (!dialog.open) clear(); };
+  window.addEventListener('pagehide', clear);
+  document.addEventListener('selection-reset', () => { clear(); if(dialog.open) dialog.close(); });
+  let checking = false;
+  async function checkOwner() {
+    if (!owner || checking || !dialog.open) return;
+    checking = true;
+    const ticket = revision;
+    try {
+      await request('check');
     } catch {
-      notice.textContent = '导入失败，请检查 JSON 格式、权重和课序号。原方案已保留。';
+      if (ticket === revision) {
+        clear();
+        status.textContent = '无法核实账号，请重新打开。';
+      }
+    } finally {
+      checking = false;
+    }
+  }
+  window.addEventListener('focus', () => void checkOwner());
+  setInterval(() => void checkOwner(), 3000);
+  input.onchange = async () => {
+    const file = input.files?.[0],
+      ticket = revision;
+    if (!file || !owner) return;
+    try {
+      if (file.size > 1048576) throw Error();
+      const value = JSON.parse(await file.text());
+      await request('check');
+      if (ticket === revision) load(value);
+    } catch {
+      if (ticket === revision) notice.textContent = '无法导入，请检查格式和权重。';
     }
     input.value = '';
   };
-  save.disabled = reset.disabled = pane.hidden = true;
-  notice.textContent = '导入 eams planner 格式的 JSON，在本机查看权重、备选教学班和周课表。';
-  if (seed)
-    try {
-      load(seed);
-    } catch (err) {
-      showError(err);
-    }
+  clear();
 }
