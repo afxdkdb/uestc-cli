@@ -6,7 +6,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
   return node;
 }
 
-export function initSelection() {
+export function initSelection(offline = false) {
   const open = document.getElementById('openSelection');
   if (!open) return;
   const dialog = el('dialog');
@@ -275,7 +275,106 @@ export function initSelection() {
   });
   dialog.insertBefore(source, notice);
   source.before(status);
+  const gate = el('div'),
+    localName = el('input'),
+    password = el('input');
+  let unlocked: { name: string; passphrase: string } | undefined;
+  localName.placeholder = '本地档案名';
+  password.placeholder = '独立口令（至少 8 位）';
+  localName.autocomplete = password.autocomplete = 'off';
+  password.type = 'password';
+  const localAction = async (
+    action: string,
+    credentials: { name: string; passphrase: string },
+    draft?: unknown,
+  ) => {
+    const ticket = revision;
+    const response = await fetch('/api/local-planner', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'X-Uestc-Ui': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...credentials, draft }),
+    });
+    const v = await response.json();
+    if (ticket !== revision) throw Error('已取消');
+    if (!response.ok || !v.ok) throw Error(v.error?.message || '本地操作失败');
+    return v.data.draft;
+  };
+  const localTools = el('div');
+  const unlock = (mode: 'open' | 'create') =>
+    run(async () => {
+      const login = { name: localName.value.trim(), passphrase: password.value };
+      password.value = '';
+      const draft = await localAction(mode, login);
+      if (draft) load(draft);
+      unlocked = login;
+      owner = 'local';
+      gate.hidden = true;
+      localTools.hidden = importButton.disabled = false;
+      status.textContent = '本机离线档案 · ' + login.name;
+      if (!draft) notice.textContent = '当前档案为空，可导入本人 JSON 或手动添加课程。';
+    });
+  password.onkeydown = (e) => {
+    if (e.key === 'Enter') void unlock('open');
+  };
+  gate.append(
+    el('p', '本机离线验证 · 首次使用请创建档案。请勿使用学校密码，遗失口令无法恢复。'),
+    localName,
+    password,
+    action('解锁', () => void unlock('open')),
+    action('创建本地档案', () => void unlock('create')),
+  );
+  const title = el('input'),
+    id = el('input'),
+    credits = el('input'),
+    platform = el('select');
+  title.placeholder = '课程名称';
+  id.placeholder = '课序号';
+  credits.type = 'number';
+  credits.placeholder = '学分';
+  credits.step = '0.5';
+  for (const v of ['A', 'B', 'C', 'fixed']) platform.add(new Option(v === 'fixed' ? '预排' : v, v));
+  localTools.append(
+    title,
+    id,
+    credits,
+    platform,
+    action('加入草稿', () => {
+      const next = {
+        ...plan,
+        courses: [
+          ...plan.courses,
+          {
+            id: id.value.trim(),
+            name: title.value.trim(),
+            credits: credits.value === '' ? NaN : Number(credits.value),
+            platform: platform.value,
+            teacher: '',
+            slots: [],
+          },
+        ],
+      };
+      try {
+        planCourses(next);
+        plan = next;
+        render();
+        title.value = id.value = credits.value = '';
+      } catch {
+        status.textContent = '请检查课程名称、课序号、学分和重复项';
+      }
+    }),
+    action('锁定', () => void start()),
+  );
+  if (offline) {
+    persist.textContent = '保存到本机';
+    remove.textContent = '清空本地草稿';
+    dialog.insertBefore(gate, source);
+    dialog.insertBefore(localTools, source);
+  }
   function clear() {
+    unlocked = undefined;
+    localName.value = password.value = title.value = id.value = credits.value = '';
+    localTools.hidden = gate.hidden = true;
     revision++;
     owner = '';
     original = undefined;
@@ -292,6 +391,15 @@ export function initSelection() {
   }
   async function request(op: string, body?: unknown) {
     const ticket = revision;
+    if (offline) {
+      if (!unlocked) throw Error('请先解锁本地档案');
+      if (op === 'check') return { owner };
+      if (op === 'save') {
+        await localAction('save', unlocked, body);
+        return { owner };
+      }
+      throw Error('离线模式不能查询学校服务');
+    }
     const r = await fetch('/api/selection?op=' + op, {
       cache: 'no-store',
       headers: { 'X-Selection-Owner': owner, 'X-Uestc-Ui': '1', 'Content-Type': 'application/json' },
@@ -321,6 +429,11 @@ export function initSelection() {
   }
   async function start() {
     clear();
+    if (offline) {
+      gate.hidden = false;
+      localName.focus();
+      return;
+    }
     await run(async () => {
       const data = await request('open');
       if (!data?.owner) throw Error('请在正式控制台登录后使用');
@@ -457,17 +570,24 @@ export function initSelection() {
     remove,
     result,
   );
+  if (offline) localTools.append(remove);
   term.onchange = () => result.replaceChildren();
   open.onclick = () => {
     dialog.showModal();
     void start();
   };
-  dialog.onclose = () => { if (!dialog.open) clear(); };
+  dialog.onclose = () => {
+    if (!dialog.open) clear();
+  };
   window.addEventListener('pagehide', clear);
-  document.addEventListener('selection-reset', () => { clear(); if(dialog.open) dialog.close(); });
+  document.addEventListener('selection-reset', () => {
+    if (offline) return;
+    clear();
+    if (dialog.open) dialog.close();
+  });
   let checking = false;
   async function checkOwner() {
-    if (!owner || checking || !dialog.open) return;
+    if (offline || !owner || checking || !dialog.open) return;
     checking = true;
     const ticket = revision;
     try {

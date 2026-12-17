@@ -507,6 +507,39 @@ export class ConfigStore {
     atomicWritePrivateFile(this.academicCachePath, `${JSON.stringify(blob, null, 2)}\n`);
   }
 
+  localPlanner(action: string, name: string, passphrase: string, draft?: unknown): unknown {
+    if (typeof name !== 'string' || !name.trim() || name.length > 80 ||
+        typeof passphrase !== 'string' || passphrase.trim().length < 8 || passphrase.length > 512)
+      throw new AppError('input', '请填写本地档案名和至少 8 位的独立口令');
+    const id = crypto.createHash('sha256').update(name.trim().normalize('NFC')).digest('hex');
+    const file = path.join(this.dir, 'local-plan-' + id + '.enc.json');
+    const encode = (value: unknown) =>
+      JSON.stringify(encryptLocalBlob(JSON.stringify({ id, draft: value }), passphrase));
+    if (action === 'create') {
+      ensurePrivateDir(this.dir);
+      assertNotSymlink(file);
+      try {
+        fs.writeFileSync(file, encode(null), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      } catch {
+        throw new AppError('input', '无法创建，请检查档案名是否已使用');
+      }
+      return null;
+    }
+    assertNotSymlink(file);
+    let stored;
+    try {
+      const blob = JSON.parse(fs.readFileSync(file, 'utf8'));
+      stored = JSON.parse(decryptLocalBlob(blob, passphrase));
+      if (stored.id !== id) throw Error();
+    } catch {
+      throw new AppError('input', '档案名或口令不正确，或本地档案已损坏');
+    }
+    if (action === 'open') return stored.draft;
+    if (action !== 'save' || draft === undefined) throw new AppError('input', '无效操作');
+    atomicWritePrivateFile(file, encode(draft));
+    return null;
+  }
+
   private selectionPath(owner: string): string {
     if (!owner.trim()) throw new AppError('unauthenticated', '请先登录');
     return path.join(this.dir, 'selection-' + crypto.createHash('sha256').update(owner).digest('hex') + '.enc.json');

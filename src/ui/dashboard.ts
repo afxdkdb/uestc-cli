@@ -97,6 +97,7 @@ const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 export function renderDashboardHtml(options: {
   nonce: string;
   progressive?: boolean;
+  offlinePlanner?: boolean;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
@@ -139,7 +140,7 @@ ${staticCspMeta}
 #selectionDialog table{width:100%;min-width:700px;border-collapse:collapse;font-size:14px}
 #selectionDialog td,#selectionDialog th{padding:8px;text-align:left;border-bottom:1px solid var(--border)}
 #selectionDialog th,#selectionDialog small{color:var(--muted)}
-#selectionDialog input[type=number],#selectionDialog select{font:inherit;padding:6px;border-radius:8px;color:var(--text);background:var(--bg);border:1px solid var(--border)}
+#selectionDialog input:not([type=file]),#selectionDialog select{font:inherit;padding:6px;border-radius:8px;color:var(--text);background:var(--bg);border:1px solid var(--border)}
 #selectionDialog input[type=number]{width:76px}
 #selectionDialog summary{cursor:pointer}
 #selectionDialog .lesson,#selectionDialog .clash{display:block;padding:6px;border-radius:7px;background:var(--bg);color:var(--accent)}
@@ -233,8 +234,8 @@ ${staticCspMeta}
       <h1 id="heroTitle">成电校园</h1>
       <div id="hdrMeta" class="meta">${icon('calendar')}正在读取校园数据…</div>
       <div class="actions">
-        <button class="btn btn-primary" id="btnSync" title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
-        ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button">选课规划</button>'}
+        <button class="btn btn-primary" id="btnSync" ${options.offlinePlanner ? 'hidden' : ''} title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
+        ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button">' + (options.offlinePlanner ? '本地选课规划' : '选课规划') + '</button>'}
         <button class="btn glass" id="btnRefresh">${icon('refresh')}刷新数据</button>
         <span id="status" role="status"></span>
       </div>
@@ -1794,7 +1795,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection();', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ');', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

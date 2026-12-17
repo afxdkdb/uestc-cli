@@ -454,15 +454,27 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, url.pathname === '/api/selection' ? 1048576 : url.pathname === '/api/academic/import' ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : url.pathname === '/api/academic/import' ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce, progressive: !options.mode });
+      const html = renderDashboardHtml({ nonce, progressive: !options.mode, offlinePlanner: options.mode === 'offline' });
       applySecurityHeaders(res, nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
+      return;
+    }
+
+    if (options.mode === 'offline' && url.pathname === '/api/local-planner' && postBody) {
+      let value;
+      try { value = JSON.parse(postBody.toString()); }
+      catch { throw new AppError('input', '无法读取本地方案'); }
+      if (!value || !['create','open','save'].includes(value.action))
+        throw new AppError('input', '无效的本地操作');
+      if (value.action === 'save' && value.draft !== null) planCourses(value.draft);
+      const draft = deps.auth.store.localPlanner(value.action, value.name, value.passphrase, value.draft);
+      sendJson(res, 200, { ok: true, data: { draft } }, extraSecrets());
       return;
     }
 

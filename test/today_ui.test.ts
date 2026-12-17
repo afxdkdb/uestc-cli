@@ -975,3 +975,45 @@ it('isolates encrypted drafts by verified account, rejects stale tabs and signed
     fs.rmSync(dir,{recursive:true,force:true});
   }
 });
+
+it('offline planner isolates drafts without network', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-login-ui-'));
+  const store = new ConfigStore(dir);
+  let network = 0;
+  const auth = new UestcAuth({ store, httpConfig: { fetchImpl: async () => { network++;throw Error('offline'); } } });
+  const sub = new SubsystemManager(auth);
+  const life = new CampusLifeService(auth, sub);
+  const power = new PowerService(auth, sub, store);
+  const server = await startUiServer({ auth, life, power, today: new TodayService(auth, power, life),
+    eams: new EamsService(auth, sub) }, { port: 0, mode: 'offline' });
+  try {
+    const launch = await rawHttpGet(server.port, server.launchUrl.slice(server.baseUrl.length));
+    const Cookie = launch.headers['set-cookie']![0]!.split(';')[0]!;
+    const headers = { Cookie, Origin: server.baseUrl, 'X-Uestc-Ui': '1' };
+
+    const call = async (action:string,name:string,passphrase:string,draft?:unknown) => {
+      const r=await fetch(server.baseUrl+'/api/local-planner',{method:'POST',headers,
+        body:JSON.stringify({action,name,passphrase,draft})});
+      return await r.json() as {ok:boolean;data?:{draft:unknown}};
+    };
+    const password='unit-test-offline';
+    const draft={courses:[{id:'X.02',name:'locally-private',teacher:'',credits:1,platform:'B',slots:[]}]};
+    assert.equal((await call('create','one',password)).ok,true);
+    assert.equal((await call('save','one',password,draft)).ok,true);
+    assert.equal((await call('open','one','wrong-password')).ok,false);
+    assert.equal((await call('save','one','wrong-password',null)).ok,false);
+    assert.equal((await call('create','one','other-password')).ok,false);
+    assert.equal((await call('create','two',password)).data?.draft,null);
+    assert.equal((await call('open','two',password)).data?.draft,null);
+    assert.deepEqual((await call('open','one',password)).data?.draft,draft);
+    const disk=fs.readdirSync(dir).filter(n=>n.startsWith('local-plan-')).map(n=>fs.readFileSync(path.join(dir,n),'utf8')).join('');
+    assert.ok(disk && !disk.includes(password) && !disk.includes('locally-private'));
+    assert.equal((await call('save','one',password,null)).ok,true);
+    assert.equal((await call('open','one',password)).data?.draft,null);
+    await fetch(server.baseUrl+'/api/dashboard',{headers});
+    assert.equal(network,0);
+  } finally {
+    await server.close();
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
