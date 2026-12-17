@@ -82,6 +82,7 @@ export interface PowerHistoryStore {
 }
 
 export interface AcademicCacheStore {
+  academicSync?: { route: 'auto' | 'direct' | 'webvpn'; enabled: boolean; completedAt?: number };
   calendar?: import('../modules/life.js').CampusCalendarTerm[];
   schedules?: NonNullable<AcademicCacheStore['schedule']>[];
   papers?: NonNullable<AcademicCacheStore['exams']>[];
@@ -478,6 +479,12 @@ export class ConfigStore {
         Array.isArray(parsed.exams.exams)
       ) {
         out.exams = parsed.exams;
+      }
+      const sync = parsed.academicSync;
+      if (sync && ['auto', 'direct', 'webvpn'].includes(sync.route) && typeof sync.enabled === 'boolean') {
+        out.academicSync = { route: sync.route, enabled: sync.enabled };
+        if (typeof sync.completedAt === 'number' && sync.completedAt > 0 && sync.completedAt <= Date.now())
+          out.academicSync.completedAt = sync.completedAt;
       }
       if (Array.isArray(parsed.calendar)) out.calendar = parsed.calendar.filter(t =>
         typeof t?.academicYear === 'string' && typeof t.semester === 'string' &&

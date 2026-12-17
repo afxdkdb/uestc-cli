@@ -102,7 +102,7 @@ export const examWatch = String.raw`
     );
     if (examCheck.changes.length) {
       for (const [name, title, detail] of examCheck.changes) boxEl.append(line(name + ' · ' + title, detail));
-      boxEl.append(
+      if (!examCheck.applied) boxEl.append(
         btn(
           '更新本地考表',
           async () => {
@@ -120,6 +120,12 @@ export const examWatch = String.raw`
     }
     return boxEl;
   }
+  async function notifyExamChanges(result, account) {
+    if (!result.changes.length) return;
+    const token = await digest(JSON.stringify(result.changes));
+    if (result === examCheck && account === owner)
+      alertOnce('ev-check-' + token, '考表有 ' + result.changes.length + ' 处变动', result.changes[0].join(' · '));
+  }
   async function checkExams(manual = false) {
     const scope = state.examScope,
       result = examCheck,
@@ -128,7 +134,7 @@ export const examWatch = String.raw`
     if (!/^\d+$/.test(scope.term)) return manual && notifyUI('本地导入的考表暂无教务编号，请先在线同步');
     if (
       !manual &&
-      (!prefs.watchExams ||
+      (state.academic?.autoSync || !prefs.watchExams ||
         state.health !== 'active' ||
         Date.now() - (result.checked || 0) < 21600000 ||
         Date.now() - (result.attempt || 0) < 900000)
@@ -141,6 +147,7 @@ export const examWatch = String.raw`
       const fresh = await get('exam-check', scope);
       if (result !== examCheck || owner !== account) return;
       if (fresh.semesterId !== scope.term || !Array.isArray(fresh.exams)) throw Error('返回的学期或考表格式不一致');
+      result.applied = false;
       result.checked = Date.now();
       result.empty = !fresh.exams.length && state.exams.length > 0;
       result.changes = result.empty ? [] : examDiff(state.exams.map(toExam), fresh.exams.map(toExam));
@@ -153,15 +160,7 @@ export const examWatch = String.raw`
             ? '请核对下列差异。更新后才会替换本地考表。'
             : '与本地考表一致');
       showExamChange();
-      if (result.changes.length) {
-        const token = await digest(JSON.stringify(result.changes));
-        if (result === examCheck && account === owner)
-          alertOnce(
-            'ev-check-' + token,
-            '考表有 ' + result.changes.length + ' 处变动',
-            result.changes[0].join(' · ')
-          );
-      }
+      await notifyExamChanges(result, account);
     } catch (e) {
       result.message = '核对未完成，已保留本地考表和上次结果。' + e.message;
     } finally {

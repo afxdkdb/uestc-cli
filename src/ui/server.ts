@@ -1,3 +1,4 @@
+import { createAcademicSync } from './academicSync.js';
 import { beginDesktopChecks } from './desktopSync.js';
 import { demoQuery } from './demo.js';
 import { trayPayload, type TraySink } from './tray.js';
@@ -353,6 +354,9 @@ export async function startUiServer(
   const login = dashboardLogin(deps);
   const mailbox = studentMailSession(deps.auth);
   let requests = 0;
+  const idle = () => !requests && !syncInFlight && !login.busy();
+  const setBackgroundBusy = (busy: boolean) => { backgroundBusy = syncInFlight = busy; };
+  const academicSync = createAcademicSync(deps, idle, setBackgroundBusy);
   // Different messages may be read in parallel, but a bulk update must run alone.
   const inboxWrites = new Set<string>();
   let boundPort = options.port ?? 3721;
@@ -486,16 +490,21 @@ export async function startUiServer(
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
         const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined);
-        if ('status' in data && data.status === 'authenticated') academicAccess.reset();
+        if ('status' in data && data.status === 'authenticated') academicSync.restore();
         sendJson(res, 200, { ok: true, data }, extraSecrets());
         return;
       }
       if (url.pathname === '/api/academic/route' && (req.method === 'GET' || req.method === 'POST')) {
         if (req.method === 'POST') {
           if (syncInFlight || requests > 1) throw new AppError('service', '请等当前查询完成后切换教务连接');
-          academicAccess.set(url.searchParams.get('mode'));
+          const mode = url.searchParams.get('mode');
+          let setting;
+          try { setting = JSON.parse(postBody?.toString() || '{}'); }
+          catch { throw new AppError('input', '无法读取教务设置'); }
+          if (typeof setting?.autoSync === 'boolean') academicSync.configure(mode, setting.autoSync, setting.owner);
+          else academicAccess.set(mode);
         }
-        sendJson(res, 200, { ok: true, data: academicAccess.info() }, extraSecrets());
+        sendJson(res, 200, { ok: true, data: academicSync.info() }, extraSecrets());
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/session') {
@@ -523,6 +532,7 @@ export async function startUiServer(
         const cache=deps.auth.store.loadAcademicCache();
         if (cache.principal!==principal) throw new AppError('input','当前账号没有匹配的缓存');
         deps.auth.store.clearAcademicCache();
+        academicSync.restore();
       } else if (action.area==='power') deps.auth.store.clearPowerHistory();
       else throw new AppError('input','清理范围无效');
       sendJson(res,200,{ok:true,data:{cleared:true}});
@@ -588,7 +598,8 @@ export async function startUiServer(
     if (req.method === 'GET' && url.pathname.startsWith('/api/campus/')) {
       const owner = deps.auth.getPrincipal();
       const result = await campusQuery(deps, url);
-      const data = options.tray && url.pathname==='/api/campus/local' ? {...result,tray:true} : result;
+      const data = url.pathname === '/api/campus/local'
+        ? { ...result, tray: !!options.tray, academic: academicSync.info() } : result;
       if (owner && deps.auth.getPrincipal() !== owner) throw new AppError('unauthenticated', '账号已切换，请刷新页面');
       if (Buffer.isBuffer(data)) {
         applySecurityHeaders(res);
@@ -776,11 +787,9 @@ export async function startUiServer(
     return `${baseUrl}/?token=${bootstrapToken}`;
   };
   const launchUrl = renewLaunchUrl();
+  if (!options.mode) academicSync.start();
   const stopChecks = !options.mode && options.tray && process.env.UESTC_DESKTOP_SYNC === '1'
-    ? beginDesktopChecks(deps, options.tray, () => !requests && !syncInFlight && !login.busy(), (busy) => {
-        backgroundBusy = busy;
-        syncInFlight = busy;
-      })
+    ? beginDesktopChecks(deps, options.tray, idle, setBackgroundBusy, () => academicSync.info().autoSync)
     : undefined;
 
   return {
@@ -792,6 +801,7 @@ export async function startUiServer(
     renewLaunchUrl,
     close: () =>
       new Promise<void>((resolve) => {
+        academicSync.stop();
         stopChecks?.();
         mailbox.close();
         server.close(() => resolve());

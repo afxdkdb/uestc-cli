@@ -6,7 +6,7 @@ import { AppError } from '../core/errors.js';
 import { sessionHealth } from './login.js';
 
 // A check holds only hashed baselines in memory. Switching accounts starts a fresh baseline.
-export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: () => boolean) {
+export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: () => boolean, scheduled = () => false) {
   let previous = '',
     warm = true;
   const known = new Map<string, Set<string>>();
@@ -28,7 +28,7 @@ export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: 
     };
     const health = await sessionHealth(deps);
     if (!active() || health !== 'active') return;
-    const initial = warm;
+    const initial = warm && !scheduled();
     warm = false;
     let reported = false;
     try {
@@ -86,11 +86,12 @@ export function beginDesktopChecks(
   deps: UiServerDeps,
   send: TraySink,
   idle: () => boolean,
-  setBusy: (value: boolean) => void
+  setBusy: (value: boolean) => void,
+  scheduled = () => false
 ) {
   let timer: NodeJS.Timeout,
     stopped = false;
-  const check = createDesktopCheck(deps, send, () => stopped);
+  const check = createDesktopCheck(deps, send, () => stopped, scheduled);
   const schedule = (delay: number) => {
     if (!stopped) timer = setTimeout(() => void execute(), delay);
   };
