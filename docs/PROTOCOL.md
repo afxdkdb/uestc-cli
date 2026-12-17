@@ -87,6 +87,12 @@
   - 平时成绩：`POST https://eams.uestc.edu.cn/eams/teach/grade/usual/usual-grade-std!search.action`（`semester.id=<id>`）
 - 考试安排：
   - `GET https://eams.uestc.edu.cn/eams/stdExamTable!examTable.action?examType.id=<1..4>&semester.id=<id>`（1 期末 / 2 期中 / 3 补考 / 4 缓考），支持导出 `.ics`。
+- 培养方案完成度、全校开课检索、教学评教与教材清单：
+  - 培养方案完成情况：`GET https://eams.uestc.edu.cn/eams/myPlanCompl.action`（解析概览表 `要求学分/实修学分`、美育与审核状态、各课程群缺口与明细）。
+  - 全校开课检索：`GET /eams/publicSearch.action` + `POST /eams/publicSearch!search.action`（按 `lesson.semester.id`、`lesson.course.name`、`teacher.name`、`lesson.campus.id`、`fake.time.weekday` 分页检索全校本科开课表）。
+  - 学期教学评教检测：`POST https://eams.uestc.edu.cn/eams/evaluate!search.action?language=zh`（`semester.id=<id>`，只读识别是否处于评教窗口及待评课程）。
+  - 教材订购清单：`GET https://eams.uestc.edu.cn/eams/stdTextbookOrderLine.action`（只读识别教材选购开放状态与课程教材表）。
+  - 选课日志、重修申请与缴费：`POST /eams/stdElectLog!search.action`（脱敏跳过 IP/账号列）、`POST /eams/stdRestudyApplySearch!search.action`、`POST /eams/myPayment!search.action`。
 - 自习室查询
   - 默认读取 `GET publicSearch.action` 中与校历匹配的学期，再通过 `POST publicSearch!search.action` 按星期分页查询该学期的本科开课表。逐行配对时间、周次和地点，仅保留当日对应星期有排课记录的普通教学楼教室。同一账号最近一次查询在内存复用 5 分钟。
   - 开课表分页不完整时不生成候选列表。用当前账号的考表缓存核对考试时间与地点，同类考表取最新版本。按实际起止时间判断重叠，相邻时段不冲突。
@@ -135,9 +141,13 @@
 
 ## 7. 融合大厅、一卡通、图书馆、MOOC、成电 Seek、智慧学工
 
-- **融合门户（`online.uestc.edu.cn`）**：`GET /site/user_info`、`GET /site/bedroom`、门户应用列表与办事查询。
+- **融合门户（`online.uestc.edu.cn`）**：`GET /site/user_info`、`GET /site/bedroom`、动态校历 `GET /site/schedule/get_schedule_term?year=<YYYY-YYYY>`、节假日/校历标注 `GET /site/schedule/get_schedule_calendar`、校内资源 `GET /site/Resource/getList`、办事大厅流程进度 `GET /site/get_officeflow_inst?page=<p>&size=<n>`、新闻中心 `GET /site/NewsCenter/getNewsList` 与 `getNewsDetail`、校园七日热文 `GET /site/media-7days-rewen-list`、全校服务应用目录 `GET /site/app_all_lists`。
 - **一卡通（`ecard.uestc.edu.cn`）**：SSO `https://idas.uestc.edu.cn/authserver/login?service=https://ecard.uestc.edu.cn/caslogin.jsp`（校外自动走 WebVPN），余额与流水查询；挂失等高危操作默认仅提供 `--dry-run` + 强制 `--confirm`。
-- **图书馆（`lib.uestc.edu.cn` / `reservelib.uestc.edu.cn`）**：免认证馆藏检索与开馆信息，以及 IDAS 登录后的借阅/研修室查询入口。
-- **MOOC（`mooc2.uestc.edu.cn`）**：SSO 链 `mooc2.uestc.edu.cn` → `mooc.uestc.edu.cn/home/index/gologin.html` → OIDC `mooc2.uestc.edu.cn:8643/auth/realms/uestc/...`。
-- **成电 Seek（`chat.uestc.edu.cn`）** 与 **智慧学工（`jzsz.uestc.edu.cn`）**：对应 IDAS `service=` 回调建链，支持会话验证与只读信息查询。
-- **校历与班车（`uestc.edu.cn` / `jwc.uestc.edu.cn` / 内置可更新数据源）**：支持免认证查询当前教学周与清水河/沙河班车时刻表。
+- **图书馆（`lib.uestc.edu.cn` / `reservelib.uestc.edu.cn`）**：免认证馆藏检索与开馆信息，融合门户借阅统计，以及 `reservelib.uestc.edu.cn` 3 跳 IDAS CAS 认证后的只读 `/ic-web/seatMenu`（各校区/楼层/分区实时空位）与 `/ic-web/roomMenu`（研修室类型目录，校外走 WebVPN）。
+- **成电学堂 MOOC（`mooc2.uestc.edu.cn`）**：SSO 链 `mooc2.uestc.edu.cn` → `mooc.uestc.edu.cn/home/index/gologin.html` → OIDC `mooc2.uestc.edu.cn:8643/auth/realms/uestc/...`；引导 `GET /user/index` 后可只读请求 `/api/my-semesters`、`/api/my-courses`、`/api/todos?no-intercept=true` 及 `/api/courses/<id>/{homework-activities,exams,bulletins}`。
+- **成电 Seek（`chat.uestc.edu.cn`）** 与 **智慧学工（`jzsz.uestc.edu.cn`）**：对应 IDAS `service=` 回调建链，支持 SSO 会话探测。
+- **校外免认证公告与资讯（隔离无 Cookie 客户端只读抓取）**：
+  - 本科教务处 `www.jwc.uestc.edu.cn`（学生/教师事务公告、学科竞赛、大创）、学工部 `xgb.uestc.edu.cn`
+  - 研究生院官网 `gr.uestc.edu.cn`（`/tongzhi/133` 重要公告、`/tongzhi/119` 教学管理、`/tongzhi/130` 招生信息及详情页）
+  - 成电新闻网 `news.uestc.edu.cn`（`/xxgg/gg.htm` 信息公告、`/kyxs.htm` 科研学术讲座及 `#vsb_content` 详情页）
+- **校历与班车（`uestc.edu.cn` / `jwc.uestc.edu.cn` / 内置可更新数据源）**：支持免认证查询当前教学周与清水河/沙河班车时刻表，或通过融合门户 `calendar --sync` 同步最新学年起止日。

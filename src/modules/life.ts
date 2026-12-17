@@ -1,10 +1,6 @@
 import type { UestcAuth } from '../auth/idas.js';
-import {
-  looksUnauthenticated,
-  SUBSYSTEM_REGISTRY,
-  type SubsystemManager,
-  type SubsystemName,
-} from '../auth/subsystem.js';
+import { assertNotAntiBotChallenge, looksUnauthenticated, SUBSYSTEM_REGISTRY, type SubsystemManager, type SubsystemName } from '../auth/subsystem.js';
+import { CookieJar } from '../core/cookies.js';
 import { AppError } from '../core/errors.js';
 import { extractHtmlTables, stripHtmlTags } from '../core/html.js';
 import { addDaysUtc, formatUtcYmd, parseIsoDate, writeCalendarFile, type IcsEvent } from '../core/ics.js';
@@ -166,8 +162,22 @@ function isPortalAuthError(json: Record<string, unknown>): boolean {
     code === 401 ||
     code === 403 ||
     code === -1 ||
-    /未登录|登录|会话|token|auth|失效|过期/i.test(msg)
+    /未登录|会话已?失效|登录已?过期|token\s*(?:失效|过期)/i.test(msg)
   );
+}
+
+function sanitizeExternalHttpUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return undefined;
+  try {
+    const u = new URL(trimmed);
+    if (u.username || u.password) return undefined;
+    // 剥离一次性签名/令牌查询串，保留干净路径
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return undefined;
+  }
 }
 
 export const SHUTTLE_DEPARTURES: Record<'qsh-sh' | 'sh-qsh', { weekday: string[]; weekend: string[] }> = {
@@ -267,6 +277,60 @@ export interface DoctorCheckResult {
   status?: number;
   latencyMs: number;
   error?: string;
+}
+
+export interface PortalWorkflowItem {
+  id: string;
+  appName: string;
+  title: string;
+  department: string;
+  statusCode: number;
+  nodeName: string;
+  percent: number | null;
+  created: string;
+  updated: string;
+  finished: string;
+  viewUrl?: string;
+}
+
+export interface PortalNewsItem {
+  id: string;
+  title: string;
+  publishTime: string;
+  updatedAt: string;
+  summary: string;
+  type: number;
+}
+
+export interface CampusHotArticleItem {
+  id: string;
+  source: string;
+  title: string;
+  url: string;
+  readCount: number;
+}
+
+export interface PortalAppItem {
+  id: string;
+  name: string;
+  pcUrl?: string;
+  mobileUrl?: string;
+  clicks: number;
+  tip: string;
+}
+
+export interface CalendarAnnotationItem {
+  date: string;
+  shortDesc: string;
+  longDesc: string;
+  isHoliday: boolean;
+  color: string;
+}
+
+export interface CampusResourceItem {
+  id: string;
+  name: string;
+  url?: string;
 }
 
 export class CampusLifeService {
@@ -1149,6 +1213,296 @@ export class CampusLifeService {
     };
   }
 
+  private async getOnlineJson<T>(endpoint: string): Promise<T> {
+    const originBase = this.siteBase.replace(/\/site\/?$/, '');
+    return this.subsystems.withReadRetry('online', async () => {
+      const resp = await this.auth.http.get(`${originBase}${endpoint}`, {
+        channel: 'campus',
+        headers: {
+          Referer: `${originBase}/page/`,
+          Accept: 'application/json, text/plain, */*',
+        },
+      });
+      assertNotAntiBotChallenge(resp, '融合门户');
+      if (looksUnauthenticated(resp)) {
+        throw new AppError('unauthenticated', '融合门户会话已失效，请重新登录');
+      }
+      if (resp.status < 200 || resp.status >= 300) {
+        throw new AppError('service', `融合门户接口请求失败（HTTP ${resp.status}）`);
+      }
+      let json: { e?: number; m?: string; d?: T };
+      try {
+        json = JSON.parse(resp.body) as { e?: number; m?: string; d?: T };
+      } catch {
+        throw new AppError('schema_changed', '融合门户接口返回非 JSON 数据');
+      }
+      if (isPortalAuthError(json as Record<string, unknown>)) {
+        throw new AppError('unauthenticated', '融合门户会话已失效，请重新登录');
+      }
+      if (json.e !== 0) {
+        throw new AppError('service', `融合门户接口返回异常：${sanitizeExternalText(json.m || '未知错误', 120)}`);
+      }
+      return json.d as T;
+    });
+  }
+
+  async syncCalendarTerms(year?: string): Promise<{
+    academicYear: string;
+    count: number;
+    terms: CampusCalendarTerm[];
+  }> {
+    let targetYear = year?.trim();
+    if (targetYear && !/^\d{4}-\d{4}$/.test(targetYear)) {
+      throw new AppError('input', '学年格式应为 YYYY-YYYY，例如 2026-2027');
+    }
+    if (!targetYear) {
+      const bjNow = new Date(Date.now() + 8 * 3600 * 1000);
+      const y = bjNow.getUTCFullYear();
+      const m = bjNow.getUTCMonth() + 1;
+      targetYear = m >= 8 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+    }
+    const raw = await this.getOnlineJson<Array<Record<string, unknown>>>(
+      `/site/schedule/get_schedule_term?year=${encodeURIComponent(targetYear)}`
+    );
+    const list = Array.isArray(raw) ? raw : [];
+    const terms: CampusCalendarTerm[] = [];
+    for (const row of list) {
+      const ay = typeof row.year === 'string' ? row.year.trim() : '';
+      const termNum = row.term !== undefined ? String(row.term).trim() : '';
+      const startDate = typeof row.startday === 'string' ? row.startday.trim().slice(0, 10) : '';
+      const totalWeeks = Number(row.countweek);
+      if (!/^\d{4}-\d{4}$/.test(ay) || !/^[123]$/.test(termNum) || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) continue;
+      try {
+        parseIsoDate(startDate);
+      } catch {
+        continue;
+      }
+      if (!Number.isInteger(totalWeeks) || totalWeeks < 1 || totalWeeks > 30) continue;
+      terms.push({
+        academicYear: ay,
+        semester: `第${termNum}学期`,
+        startDate,
+        totalWeeks,
+        note: '融合门户官方校历',
+      });
+    }
+    if (!terms.length) {
+      throw new AppError('schema_changed', '融合门户校历接口未返回有效学期数据');
+    }
+    return { academicYear: targetYear, count: terms.length, terms };
+  }
+
+  async getPortalWorkflows(limit = 10, page = 1): Promise<{
+    total: number;
+    page: number;
+    limit: number;
+    items: PortalWorkflowItem[];
+  }> {
+    if (!Number.isInteger(page) || page < 1 || page > 200) throw new AppError('input', 'page 必须为 1 至 200 的整数');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('input', 'limit 必须为 1 至 50 的整数');
+    const data = await this.getOnlineJson<{ total?: number; data?: Array<Record<string, unknown>> }>(
+      `/site/get_officeflow_inst?page=${page}&size=${limit}`
+    );
+    const rawList = Array.isArray(data?.data) ? data.data : [];
+    const items: PortalWorkflowItem[] = rawList.map((row) => {
+      const safeUrl = sanitizeExternalHttpUrl(row.form_url_view);
+      const pct = Number(row.percent);
+      return {
+        id: String(row.id ?? ''),
+        appName: sanitizeExternalText(String(row.third_app_name || row.app_name || row.name || ''), 120),
+        title: sanitizeExternalText(String(row.third_inst_name || row.third_app_name || row.name || ''), 160),
+        department: sanitizeExternalText(String(row.department_name || ''), 80),
+        statusCode: Number.isFinite(Number(row.inst_status)) ? Number(row.inst_status) : 0,
+        nodeName: sanitizeExternalText(String(row.node_name || ''), 80),
+        percent: Number.isFinite(pct) ? pct : null,
+        created: sanitizeExternalText(String(row.created || row.inst_created || ''), 40),
+        updated: sanitizeExternalText(String(row.updated || ''), 40),
+        finished: sanitizeExternalText(String(row.inst_finished || ''), 40),
+        ...(safeUrl ? { viewUrl: safeUrl } : {}),
+      };
+    });
+    return {
+      total: Number.isFinite(Number(data?.total)) ? Number(data.total) : items.length,
+      page,
+      limit,
+      items,
+    };
+  }
+
+  async getPortalNewsCenter(limit = 10, page = 1, tagId?: string): Promise<{
+    page: number;
+    limit: number;
+    count: number;
+    items: PortalNewsItem[];
+  }> {
+    if (!Number.isInteger(page) || page < 1 || page > 200) throw new AppError('input', 'page 必须为 1 至 200 的整数');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('input', 'limit 必须为 1 至 50 的整数');
+    if (tagId && !/^\d{1,8}$/.test(tagId)) throw new AppError('input', 'tagId 必须为纯数字');
+    const query = `/site/NewsCenter/getNewsList?page=${page}&size=${limit}${tagId ? `&tag_id=${tagId}` : ''}`;
+    const data = await this.getOnlineJson<{ data?: Array<Record<string, unknown>> }>(query);
+    const rawList = Array.isArray(data?.data) ? data.data : [];
+    const items: PortalNewsItem[] = rawList.map((row) => ({
+      id: String(row.id ?? ''),
+      title: sanitizeExternalText(String(row.title || ''), 240),
+      publishTime: sanitizeExternalText(String(row.createdate || ''), 40),
+      updatedAt: sanitizeExternalText(String(row.updatedate || ''), 40),
+      summary: sanitizeExternalText(String(row.ai_summary || ''), 400),
+      type: Number.isFinite(Number(row.type)) ? Number(row.type) : 0,
+    }));
+    return { page, limit, count: items.length, items };
+  }
+
+  async getPortalNewsDetail(id: string): Promise<{
+    id: string;
+    title: string;
+    publishTime: string;
+    summary: string;
+    parts: NoticePart[];
+  }> {
+    if (!/^\d{1,12}$/.test(id)) throw new AppError('input', `无效的门户新闻编号：${id}`);
+    const data = await this.getOnlineJson<Record<string, unknown>>(
+      `/site/NewsCenter/getNewsDetail?id=${encodeURIComponent(id)}`
+    );
+    const title = sanitizeExternalText(String(data?.title || ''), 240);
+    const publishTime = sanitizeExternalText(String(data?.createdate || data?.publish_time || ''), 40);
+    const summary = sanitizeExternalText(String(data?.ai_summary || ''), 400);
+    const rawHtml = String(data?.content || data?.body || data?.detail || '');
+    const parts = rawHtml ? noticeParts(rawHtml, undefined, `${this.siteBase}/page/`) : [];
+    if (!parts.length && summary) {
+      parts.push({ text: summary });
+    }
+    return { id, title, publishTime, summary, parts };
+  }
+
+  async getCampusHotArticles(limit = 10): Promise<{
+    total: number;
+    count: number;
+    items: CampusHotArticleItem[];
+  }> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('input', 'limit 必须为 1 至 50 的整数');
+    const data = await this.getOnlineJson<{ total?: number; list?: Array<Record<string, unknown>> }>(
+      '/site/media-7days-rewen-list'
+    );
+    const rawList = Array.isArray(data?.list) ? data.list : [];
+    const items: CampusHotArticleItem[] = rawList.slice(0, limit).map((row) => {
+      const safeUrl = sanitizeExternalHttpUrl(row.url) ?? '';
+      return {
+        id: String(row.id ?? ''),
+        source: sanitizeExternalText(String(row.name || ''), 60),
+        title: sanitizeExternalText(String(row.title || ''), 240),
+        url: safeUrl,
+        readCount: Number.isFinite(Number(row.readnum_newest)) ? Number(row.readnum_newest) : 0,
+      };
+    });
+    return {
+      total: Number.isFinite(Number(data?.total)) ? Number(data.total) : rawList.length,
+      count: items.length,
+      items,
+    };
+  }
+
+  async searchPortalApps(keyword = '', limit = 20): Promise<{
+    total: number;
+    matched: number;
+    items: PortalAppItem[];
+  }> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new AppError('input', 'limit 必须为 1 至 100 的整数');
+    const data = await this.getOnlineJson<Array<Record<string, unknown>>>('/site/app_all_lists');
+    const rawList = Array.isArray(data) ? data : [];
+    const q = keyword.trim().toLowerCase();
+    const mapped: PortalAppItem[] = rawList
+      .map((row) => {
+        const pc = sanitizeExternalHttpUrl(row.pc_url);
+        const mob = sanitizeExternalHttpUrl(row.mobile_url);
+        return {
+          id: String(row.id ?? ''),
+          name: sanitizeExternalText(String(row.name || ''), 120),
+          ...(pc ? { pcUrl: pc } : {}),
+          ...(mob ? { mobileUrl: mob } : {}),
+          clicks: Number.isFinite(Number(row.click)) ? Number(row.click) : 0,
+          tip: sanitizeExternalText(String(row.tishi_content || ''), 200),
+        };
+      })
+      .filter((item) => item.name && (!q || item.name.toLowerCase().includes(q) || item.tip.toLowerCase().includes(q)))
+      .sort((a, b) => b.clicks - a.clicks);
+
+    return {
+      total: rawList.length,
+      matched: mapped.length,
+      items: mapped.slice(0, limit),
+    };
+  }
+
+  async getCalendarAnnotations(startDate?: string, endDate?: string): Promise<{
+    startDate: string;
+    endDate: string;
+    count: number;
+    items: CalendarAnnotationItem[];
+  }> {
+    const bjNow = new Date(Date.now() + 8 * 3600 * 1000);
+    const defaultStart = bjNow.toISOString().slice(0, 8) + '01';
+    const endDt = addDaysUtc(parseIsoDate(defaultStart), 35);
+    const defaultEnd = `${String(endDt.getUTCFullYear()).padStart(4, '0')}-${String(endDt.getUTCMonth() + 1).padStart(2, '0')}-${String(endDt.getUTCDate()).padStart(2, '0')}`;
+    const start = (startDate ?? defaultStart).trim();
+    const end = (endDate ?? defaultEnd).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+      throw new AppError('input', '日历日期格式应为 YYYY-MM-DD');
+    }
+    const diffDays = (+parseIsoDate(end) - +parseIsoDate(start)) / 86400000;
+    if (!Number.isFinite(diffDays) || diffDays < 0 || diffDays > 180) {
+      throw new AppError('input', '日历标注查询范围须在 0 至 180 天之间');
+    }
+    const raw = await this.getOnlineJson<Array<Record<string, unknown>>>(
+      `/site/schedule/get_schedule_calendar?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`
+    );
+    const list = Array.isArray(raw) ? raw : [];
+    const items: CalendarAnnotationItem[] = list
+      .map((row) => ({
+        date: sanitizeExternalText(String(row.date ?? ''), 20),
+        shortDesc: sanitizeExternalText(String(row.short_desc ?? ''), 80),
+        longDesc: sanitizeExternalText(String(row.long_desc ?? ''), 200),
+        isHoliday: Number(row.is_holiday) === 1 || row.is_holiday === true,
+        color: sanitizeExternalText(String(row.color ?? ''), 24),
+      }))
+      .filter((item) => /^\d{4}-\d{2}-\d{2}$/.test(item.date));
+    return { startDate: start, endDate: end, count: items.length, items };
+  }
+
+  async getCampusResources(limit = 20, page = 1): Promise<{
+    page: number;
+    limit: number;
+    count: number;
+    items: CampusResourceItem[];
+  }> {
+    if (!Number.isInteger(page) || page < 1 || page > 100) throw new AppError('input', 'page 必须为 1 至 100 的整数');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError('input', 'limit 必须为 1 至 50 的整数');
+    const raw = await this.getOnlineJson<Array<Record<string, unknown>>>(
+      `/site/Resource/getList?page=${page}&size=${limit}`
+    );
+    const list = Array.isArray(raw) ? raw : [];
+    const items: CampusResourceItem[] = list
+      .map((row) => {
+        const rawUrl = typeof row.url === 'string' ? row.url.trim() : '';
+        let safeUrl: string | undefined;
+        if (/^https?:\/\//i.test(rawUrl)) {
+          try {
+            const u = new URL(rawUrl);
+            // 剥离门户下发的一次性签名参数，仅保留干净入口地址
+            safeUrl = `${u.origin}${u.pathname}`;
+          } catch {
+            safeUrl = undefined;
+          }
+        }
+        return {
+          id: String(row.id ?? ''),
+          name: sanitizeExternalText(String(row.name ?? ''), 120),
+          ...(safeUrl ? { url: safeUrl } : {}),
+        };
+      })
+      .filter((item) => item.name);
+    return { page, limit, count: items.length, items };
+  }
+
   async runDoctor(): Promise<{
     recommendWebVpn: boolean;
     checks: DoctorCheckResult[];
@@ -1163,11 +1517,12 @@ export class CampusLifeService {
       { name: 'yjsjy', url: 'http://yjsjy.uestc.edu.cn/pyxx/jzsso/login' },
     ];
 
+    const probeClient = this.auth.http.clone({ cookies: new CookieJar(), useWebVpn: false, timeoutMs: 6_000 });
     const checks = await Promise.all(
       targets.map(async (t): Promise<DoctorCheckResult> => {
         const start = Date.now();
         try {
-          const resp = await this.auth.http.get(t.url, {
+          const resp = await probeClient.get(t.url, {
             channel: 'campus',
             timeoutMs: 6_000,
             followRedirects: false,

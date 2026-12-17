@@ -3,7 +3,7 @@ name: uestc-cli
 description: 使用 uestc CLI 与本地可视化控制台操作电子科技大学（UESTC）校园服务：统一身份认证（账号密码/终端或网页内微信扫码/MFA二次验证）、本科教务（课表/考表离线缓存与6小时自动同步、HTTP 202受阻时网页导入、成绩/GPA/学科分析、全校开课表空教室与考试借用排除）、研究生教务（学籍/课表/成绩/考表）、宿舍电费与30日用电趋势、深澜校园网认证、融合门户（学生邮箱/通知/群发已读同步）、一卡通与消费分析、图书馆 OPAC 架位、教师主页、校历与班车倒计时。当用户是电子科技大学本科生、研究生或教职工，需要查询或操作校内服务时使用。
 slug: uestc-cli
 displayName: 电子科技大学校园服务 CLI 与控制台
-version: 1.1.0
+version: 1.2.0
 summary: 电子科技大学（UESTC）校园服务命令行与本地可视化控制台 Skill——零外部运行时依赖、本地 AES-256-GCM 加密会话与多账号 profile、严格防 SSRF 与零凭据泄漏脱敏，覆盖统一认证/MFA/微信扫码、本研教务与 ICS/Excel/CSV 导出、自习室排除考场与借用、宿舍电费趋势、学生邮箱与通知、校园网认证及桌面控制台。
 license: MIT
 tags:
@@ -136,6 +136,21 @@ uestc eams gpa --webvpn
 uestc eams exams --webvpn [--type 1|2|3|4|all] [--offline | --refresh] [--ics exams.ics | --xlsx exams.xlsx]
 uestc eams profile --webvpn
 uestc eams classroom --webvpn [--date YYYY-MM-DD] [--campus <id>] [--building <id>] [--sections 1-2]
+uestc eams plan --webvpn                      # 培养方案毕业学分完成度与缺失模块
+uestc eams courses --webvpn [--keyword 数学] [--teacher 张] [--weekday 1] # 全校本科开课与蹭课检索
+uestc eams eval --webvpn [--semester <id>]    # 学期教学评教开放与待评状态
+uestc eams textbooks --webvpn                 # 学期教材选购开放状态与清单
+uestc eams elect-log --webvpn [--semester <id>] # 本人选课操作日志
+uestc eams restudy --webvpn [--semester <id>] # 重修申请记录
+uestc eams payment --webvpn                   # 欠费与资助明细
+```
+
+### 成电学堂（`uestc mooc`）
+```bash
+uestc mooc semesters                          # 慕课学期列表
+uestc mooc courses [--page 1] [--limit 20]    # 在修课程列表
+uestc mooc todos                              # 待办作业与测验 DDL
+uestc mooc course <courseId>                  # 单门课程作业、测验与公告
 ```
 
 ### 研究生培养系统（`uestc grad`）
@@ -161,19 +176,33 @@ printf '%s\n' "$PASS" | uestc net login -u <学号> --type qsh-edu --password-st
 uestc net logout --type qsh-edu [--dry-run]
 ```
 
-### 融合门户、一卡通、图书馆、教师主页、校历、班车与 WebVPN
+### 融合门户、公开公告、学生邮箱、一卡通、图书馆、教师主页、校历、班车与 WebVPN
 ```bash
 uestc portal user                             # 融合门户个人信息（顺带回填学号主体）
 uestc portal notices --limit 10               # 校内官方通知公告（公网直连）
 uestc portal inbox --limit 10                 # 校园邮箱未读 + 大厅待办 + 企业微信校园群发聚合
+uestc portal flows --limit 10                 # 办事大厅审批流程实时进度
+uestc portal news --limit 10                  # 融合门户新闻中心
+uestc portal hot --limit 10                   # 近 7 天校园公众号热文
+uestc portal apps 成绩单                      # 检索融合门户全校服务应用
+uestc portal resources --limit 20             # 校内正版软件与学习资源入口
+uestc notice jwc                              # 免认证查本科教务处公告
+uestc notice extra                            # 免认证查学工部 / 学科竞赛 / 大创公告
+uestc notice grad                             # 免认证查研究生院重要公告 / 教学管理 / 招生
+uestc notice lectures                         # 免认证查成电新闻网信息公告与科研学术讲座
+uestc notice detail <id>                      # 查看 jwc: / xgb: / gr: / news: 公告正文
+uestc mail list --limit 10                    # 学生邮箱 IMAP 未读列表（密码不落盘）
+uestc mail read <uid>                         # 读取指定未读邮件正文
 uestc ecard info                              # 一卡通余额与卡状态（融合门户公网直连，免 --webvpn）
 uestc ecard bills [--start-date YYYY-MM-DD] [--end-date YYYY-MM-DD]
 uestc ecard loss                              # 默认仅 dry-run 预演；确认挂失必须加 --confirm
 uestc lib search "信号与系统" --limit 10      # 图书馆 OPAC 馆藏检索（免认证公网直连）
 uestc lib detail <recordId>                   # 精确索书号与清水河/沙河在架状态（免认证）
 uestc lib loans                               # 本人当前在借图书册数
+uestc lib seats --webvpn                      # 图书馆各校区/楼层/分区实时空位
+uestc lib rooms --webvpn                      # 图书馆研修室类型目录
 uestc teacher search "张" --limit 10          # 成电教师主页检索（faculty.uestc.edu.cn）
-uestc calendar [--year 2026-2027] [--ics uestc-cal.ics | --xlsx uestc-cal.xlsx]  # 免认证校历与当前教学周
+uestc calendar [--year 2026-2027] [--sync] [--holidays] [--ics uestc-cal.ics | --xlsx uestc-cal.xlsx]  # 校历与教学周（支持同步与节假日标注）
 uestc bus next [--route qsh-sh|sh-qsh|all]    # 清水河↔沙河下一班校车实时倒计时（免认证）
 uestc bus [--route qsh-sh|sh-qsh|campus|all]  # 免认证班车完整参考时刻
 uestc sso check webvpn                        # 子系统 SSO 连通性探测

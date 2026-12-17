@@ -4,8 +4,41 @@ import { parseIsoDate } from '../core/ics.js';
 import { academicService } from './academicAccess.js';
 import { getJwcNotices } from '../modules/jwc.js';
 import { extraNotices } from '../modules/news.js';
+import { MoocService } from '../modules/mooc.js';
+import { getCampusNewsLectures, getGradSchoolNotices } from '../modules/public-feeds.js';
+import { ReserveLibService } from '../modules/reservelib.js';
+import { SubsystemManager } from '../auth/subsystem.js';
 import { renderBillsXlsx, renderGradesXlsx } from '../core/calendar-xlsx.js';
 import type { UiServerDeps } from './server.js';
+
+const serviceCache = new WeakMap<UiServerDeps, { mooc?: MoocService; reserveLib?: ReserveLibService }>();
+
+function getMoocService(deps: UiServerDeps): MoocService {
+  if (deps.mooc) return deps.mooc;
+  let entry = serviceCache.get(deps);
+  if (!entry) {
+    entry = {};
+    serviceCache.set(deps, entry);
+  }
+  if (!entry.mooc) {
+    entry.mooc = new MoocService(deps.auth, new SubsystemManager(deps.auth));
+  }
+  return entry.mooc;
+}
+
+function getReserveLibService(deps: UiServerDeps): ReserveLibService {
+  let entry = serviceCache.get(deps);
+  if (!entry) {
+    entry = {};
+    serviceCache.set(deps, entry);
+  }
+  if (!entry.reserveLib) {
+    const http =
+      deps.directEams || deps.auth.http.useWebVpn ? deps.auth.http : deps.auth.http.clone({ useWebVpn: true });
+    entry.reserveLib = new ReserveLibService(deps.auth, new SubsystemManager(deps.auth, http), undefined, http);
+  }
+  return entry.reserveLib;
+}
 
 export async function campusQuery(deps: UiServerDeps, url: URL) {
   const query = url.searchParams;
@@ -109,6 +142,99 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
     case '/api/campus/card': {
       const { balanceCny, statusText, validUntil, cardNo } = await deps.life.getEcardInfo();
       return { balanceCny, statusText, validUntil, cardNo };
+    }
+    case '/api/campus/mooc-courses': {
+      const mooc = getMoocService(deps);
+      const limit = Number(query.get('limit') ?? 20);
+      return mooc.listCourses({
+        page,
+        pageSize: Number.isSafeInteger(limit) && limit >= 1 && limit <= 100 ? limit : 20,
+      });
+    }
+    case '/api/campus/mooc-todos': {
+      const mooc = getMoocService(deps);
+      return mooc.listTodos();
+    }
+    case '/api/campus/mooc-course': {
+      const id = query.get('id') ?? '';
+      if (!/^\d{1,12}$/.test(id)) throw new AppError('input', '课程编号无效');
+      const mooc = getMoocService(deps);
+      return mooc.getCourseSummary(id);
+    }
+    case '/api/campus/plan':
+      return (await academicService(deps)).getPlanCompletion();
+    case '/api/campus/courses': {
+      const keyword = query.get('keyword') ?? '';
+      const teacher = query.get('teacher') ?? '';
+      const campusId = query.get('campus') ?? '';
+      const rawDay = query.get('weekday');
+      const weekday = rawDay ? Number(rawDay) : undefined;
+      const limit = Number(query.get('limit') ?? 20);
+      return (await academicService(deps)).searchPublicCourses({
+        ...(keyword ? { keyword } : {}),
+        ...(teacher ? { teacher } : {}),
+        ...(campusId ? { campusId } : {}),
+        ...(semesterId ? { semesterId } : {}),
+        ...(weekday !== undefined && Number.isInteger(weekday) ? { weekday } : {}),
+        page,
+        pageSize: Number.isSafeInteger(limit) && limit >= 1 && limit <= 50 ? limit : 20,
+      });
+    }
+    case '/api/campus/eval':
+      return (await academicService(deps)).getEvaluationStatus(semesterId ? { semesterId } : {});
+    case '/api/campus/textbooks':
+      return (await academicService(deps)).getTextbooks();
+    case '/api/campus/flows': {
+      const limit = Number(query.get('limit') ?? 10);
+      return deps.life.getPortalWorkflows(Number.isSafeInteger(limit) && limit >= 1 && limit <= 50 ? limit : 10, page);
+    }
+    case '/api/campus/portal-news': {
+      const limit = Number(query.get('limit') ?? 10);
+      const tagId = query.get('tag') || undefined;
+      return deps.life.getPortalNewsCenter(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 50 ? limit : 10,
+        page,
+        tagId
+      );
+    }
+    case '/api/campus/hot': {
+      const limit = Number(query.get('limit') ?? 10);
+      return deps.life.getCampusHotArticles(Number.isSafeInteger(limit) && limit >= 1 && limit <= 50 ? limit : 10);
+    }
+    case '/api/campus/apps': {
+      const q = (query.get('q') ?? '').slice(0, 64);
+      const limit = Number(query.get('limit') ?? 20);
+      return deps.life.searchPortalApps(q, Number.isSafeInteger(limit) && limit >= 1 && limit <= 100 ? limit : 20);
+    }
+    case '/api/campus/calendar-sync': {
+      const year = query.get('year') || undefined;
+      return deps.life.syncCalendarTerms(year);
+    }
+    case '/api/campus/grad-notices':
+      return getGradSchoolNotices(deps.auth.http);
+    case '/api/campus/lectures':
+      return getCampusNewsLectures(deps.auth.http);
+    case '/api/campus/lib-seats':
+      return getReserveLibService(deps).getSeatAvailability();
+    case '/api/campus/lib-rooms':
+      return getReserveLibService(deps).getStudyRoomMenu();
+    case '/api/campus/elect-log':
+      return (await academicService(deps)).getElectLogs(semesterId ? { semesterId } : {});
+    case '/api/campus/restudy':
+      return (await academicService(deps)).getRestudyApplies(semesterId ? { semesterId } : {});
+    case '/api/campus/payment':
+      return (await academicService(deps)).getPaymentStatus();
+    case '/api/campus/calendar-holidays': {
+      const start = query.get('start') || undefined;
+      const end = query.get('end') || undefined;
+      return deps.life.getCalendarAnnotations(start, end);
+    }
+    case '/api/campus/resources': {
+      const limit = Number(query.get('limit') ?? 20);
+      return deps.life.getCampusResources(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 50 ? limit : 20,
+        page
+      );
     }
     default:
       throw new AppError('input', '未知查询');

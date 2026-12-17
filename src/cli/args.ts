@@ -37,6 +37,12 @@ const VALUE_FLAGS = new Set([
   'card-password',
   'port',
   'export-html',
+  'keyword',
+  'teacher',
+  'weekday',
+  'page',
+  'tag',
+  'user',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -64,6 +70,8 @@ const BOOLEAN_FLAGS = new Set([
   'refresh',
   'no-open',
   'reopen-on-stdin',
+  'sync',
+  'holidays',
 ]);
 
 const SHORT_ALIASES: Record<string, string> = {

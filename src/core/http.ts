@@ -262,7 +262,11 @@ export class SafeHttpClient {
   // Dedicated non-HTTP channel. No portal cookies, redirects, custom hosts or TLS overrides.
   openStudentMail() {
     const host = 'edu.icoremail.net';
-    return connect({ host, servername: host, port: 993, minVersion: 'TLSv1.2', rejectUnauthorized: true });
+    const socket = connect({ host, servername: host, port: 993, minVersion: 'TLSv1.2', rejectUnauthorized: true });
+    socket.setTimeout(this.timeoutMs, () => {
+      socket.destroy(new AppError('service', '学生邮箱 IMAP 连接超时'));
+    });
+    return socket;
   }
 
   clone(overrides: { useWebVpn?: boolean; timeoutMs?: number; cookies?: CookieJar } = {}): SafeHttpClient {

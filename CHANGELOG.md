@@ -2,6 +2,14 @@
 
 All notable changes to `uestc-cli` are documented in this file.
 
+## [1.2.0] - 2026-12-17
+
+- **成电学堂 MOOC 全链路接入**：新增 `uestc mooc semesters / courses / todos / course <id>` 与今日简报待办提醒，支持课程、作业/考试 DDL 与课程公告只读同步。
+- **图书馆实时座位与研修室接入**：新增 `uestc lib seats` 与 `uestc lib rooms`，通过官方 3 跳 IDAS CAS 认证与 WebVPN 只读查询清水河/沙河校区、楼层与分区实时空位。
+- **本科教务 EAMS 扩展**：新增培养方案完成度审计（`uestc eams plan`）、全校开课与蹭课检索（`uestc eams courses`）、评教状态检测（`uestc eams eval`）、教材清单（`uestc eams textbooks`）、脱敏选课日志（`uestc eams elect-log`）、重修申请（`uestc eams restudy`）与欠费资助状态（`uestc eams payment`）。
+- **融合门户与免认证公开公告源扩展**：新增办事大厅流程进度（`portal flows`）、门户新闻中心（`portal news`）、校园七日热文（`portal hot`）、全校应用检索（`portal apps`）、正版软件资源（`portal resources`）、官方校历同步与节假日标注（`calendar --sync` / `calendar --holidays`），以及免认证研究生院官网公告（`notice grad`）、成电新闻网公告与学术讲座（`notice lectures`）和学生邮箱只读命令行（`uestc mail`）。
+- **控制台卡片升级与安全加固**：扩展 `#view-plan`、`#view-grade`、`#view-search`、`#view-inbox` 纯 DOM/无内联样式按需加载卡片；完成全面对抗性审查并加固 `runDoctor` 隔离探测、财务列白名单、外链签名剥离、`schema_changed` 严格断言、服务实例单例化及失败关闭守卫。
+
 ## [1.1.0] - 2026-12-17
 
 - **教务同步与导入增强**：取消控制台强制 WebVPN，按账号加密保存直连/WebVPN 教务线路；正确处理 HTTP 202 安全校验与重复登录提示，在线受阻时支持直接从教务网页导入课表与考表；支持教学周内每 6 小时自动同步课表和考表。

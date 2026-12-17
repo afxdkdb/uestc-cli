@@ -1,4 +1,4 @@
-export const CLI_VERSION = '1.1.0';
+export const CLI_VERSION = '1.2.0';
 
 export function renderMainHelp(): string {
   return `uestc-cli v${CLI_VERSION} — 电子科技大学（UESTC）校园服务 CLI & AI Agent Skill
@@ -19,11 +19,14 @@ export function renderMainHelp(): string {
   today     成电今日一屏简报（课表/考表倒计时/电费/一卡通/收件箱/下班校车）
   ui        启动本地可视化校园控制台（仅监听 127.0.0.1，支持 --export-html 静态导出）
   auth      统一身份认证（login / login-wechat / mfa / whoami / logout / doctor）
-  eams      本科教务（sync / semesters / schedule / grades / gpa / exams / profile / classroom）
+  eams      本科教务（sync / semesters / schedule / grades / gpa / exams / profile / classroom / plan / courses / eval / textbooks）
   grad      研究生培养（profile / schedule / grades / exams）
+  mooc      成电学堂（semesters / courses / todos / course <id>）
   power     宿舍电费与趋势（query / trend / history）
   net       校园网深澜 SRUN（types / status / login / logout）
-  portal    融合门户个人信息、通知与收件箱（user / notices / inbox）
+  portal    融合门户信息、办事与资讯（user / notices / inbox / flows / news / hot / apps）
+  notice    校内公开公告与学术讲座（jwc / extra / grad / lectures / detail <id>，免认证）
+  mail      学生邮箱 IMAP 未读列表与正文读取（list / read <uid>）
   ecard     校园一卡通（info 免VPN直连 / bills / loss）
   lib       图书馆 OPAC 检索、馆藏详情与在借统计（search / detail / loans）
   teacher   成电教师主页检索（search <姓名>）
@@ -91,6 +94,22 @@ export function renderGroupHelp(group: string): string {
   uestc eams exams [--semester <id>] [--type 1|2|3|4|all] [--offline | --refresh] [--ics <file> | --xlsx <file>]
   uestc eams profile
   uestc eams classroom [--date YYYY-MM-DD] [--campus <id>] [--building <id>] [--sections 1-2]
+  uestc eams plan                                    （培养方案与毕业学分完成情况）
+  uestc eams courses [--keyword <词>] [--teacher <师>] [--weekday 1-7] （全校开课与蹭课检索）
+  uestc eams eval [--semester <id>]                  （学期教学评教状态检测）
+  uestc eams textbooks                               （学期教材订购清单与开放状态）
+  uestc eams elect-log [--semester <id>]             （本人选课操作日志）
+  uestc eams restudy [--semester <id>]               （重修申请记录）
+  uestc eams payment                                 （学费欠费与资助明细）
+`;
+    case 'mooc':
+      return `uestc mooc — 成电学堂网络教学平台（mooc2.uestc.edu.cn）
+
+子命令：
+  uestc mooc semesters                               （查看慕课学期列表）
+  uestc mooc courses [--page 1] [--limit 20] [--semester <id>]
+  uestc mooc todos                                   （查看待办作业与测验 DDL）
+  uestc mooc course <courseId>                       （查看单门课程作业、测验与公告）
 `;
     case 'grad':
       return `uestc grad — 研究生培养系统（yjsjy.uestc.edu.cn）
@@ -131,8 +150,31 @@ export function renderGroupHelp(group: string): string {
 
 子命令：
   uestc portal user                                  （查看统一融合门户个人信息）
-  uestc portal notices [--limit 10]                  （查看校内通知公告）
-  uestc portal inbox [--limit 10]                    （聚合邮箱未读、大厅待办与企业微信校园群发）
+  uestc portal notices [--limit 10] [--page 1]       （查看校内通知公告）
+  uestc portal inbox [--limit 10] [--page 1]         （聚合邮箱未读、大厅待办与企业微信校园群发）
+  uestc portal flows [--limit 10] [--page 1]         （查看办事大厅审批流程进度）
+  uestc portal news [--limit 10] [--page 1]          （查看融合门户新闻中心）
+  uestc portal news-detail <id>                      （查看融合门户新闻详情）
+  uestc portal hot [--limit 10]                      （查看近 7 天校园公众号热文）
+  uestc portal apps [关键词] [--limit 20]            （检索融合门户全校服务应用）
+  uestc portal resources [--limit 20] [--page 1]     （查看正版软件与校内资源列表）
+`;
+    case 'notice':
+      return `uestc notice — 校内公开公告与学术讲座（免认证直连）
+
+子命令：
+  uestc notice jwc                                   （本科教务处学生/教师公告）
+  uestc notice extra                                 （学工部 / 学科竞赛 / 大创公告）
+  uestc notice grad                                  （研究生院重要公告 / 教学管理 / 招生信息）
+  uestc notice lectures                              （成电新闻网信息公告与科研学术讲座）
+  uestc notice detail <id>                           （查看 jwc: / xgb: / gr: / news: 公告正文）
+`;
+    case 'mail':
+      return `uestc mail — 学生邮箱只读客户端（IMAP，密码不落盘）
+
+子命令：
+  uestc mail list [--user <邮箱>] [--password-stdin] [--limit 10]
+  uestc mail read <uid> [--user <邮箱>] [--password-stdin]
 `;
     case 'lib':
       return `uestc lib — 电子科大图书馆 OPAC 检索（免认证）、馆藏架位与借阅统计
@@ -141,6 +183,8 @@ export function renderGroupHelp(group: string): string {
   uestc lib search <关键词> [--limit 20]             （免认证检索 opac.uestc.edu.cn 馆藏书目）
   uestc lib detail <recordId>                        （免认证查询清水河/沙河精确索书号与在架状态）
   uestc lib loans                                    （查看本人当前在借册数）
+  uestc lib seats [--webvpn]                         （查看图书馆各校区/楼层/分区实时空位）
+  uestc lib rooms [--webvpn]                         （查看图书馆研修室类型目录）
 `;
     case 'teacher':
       return `uestc teacher — 成电教师主页检索（faculty.uestc.edu.cn）
@@ -152,7 +196,7 @@ export function renderGroupHelp(group: string): string {
       return `uestc calendar — 电子科大校历与当前教学周（免认证）
 
 用法：
-  uestc calendar [--year 2026-2027] [--ics uestc-cal.ics | --xlsx 校历.xlsx]
+  uestc calendar [--year 2026-2027] [--sync] [--holidays] [--ics uestc-cal.ics | --xlsx 校历.xlsx]
 `;
     case 'bus':
       return `uestc bus — 清水河↔沙河班车实时倒计时与参考时刻（免认证）

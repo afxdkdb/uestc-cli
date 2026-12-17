@@ -10,6 +10,7 @@ import type {
   PortalInboxReport,
   PortalNoticeItem,
 } from './life.js';
+import type { MoocService, MoocTodoItem } from './mooc.js';
 import type { PowerInfo, PowerService, PowerTrendReport } from './power.js';
 
 const WEEKDAY_LABELS = ['', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'] as const;
@@ -41,7 +42,7 @@ export interface UpcomingExamEntry {
 
 export interface TodayAlert {
   level: 'danger' | 'warn' | 'info';
-  category: 'power' | 'ecard' | 'exam' | 'inbox' | 'cache';
+  category: 'power' | 'ecard' | 'exam' | 'inbox' | 'cache' | 'mooc';
   title: string;
   detail: string;
 }
@@ -92,6 +93,7 @@ export interface TodayBriefReport {
   };
   inbox?: PortalInboxReport;
   loans?: { currentLoanCount: number };
+  moocTodos?: MoocTodoItem[];
   notices: (PortalNoticeItem | JwcNotice)[];
   portalNoticeTotal?: number;
   jwcUnavailable?: string[];
@@ -205,7 +207,8 @@ export class TodayService {
   constructor(
     private readonly auth: UestcAuth,
     private readonly power: PowerService,
-    private readonly life: CampusLifeService
+    private readonly life: CampusLifeService,
+    private readonly mooc?: MoocService
   ) {}
 
   async buildBrief(options: {
@@ -265,6 +268,7 @@ export class TodayService {
     let ecardData: TodayBriefReport['ecard'];
     let inbox: PortalInboxReport | undefined;
     let loans: { currentLoanCount: number } | undefined;
+    let moocTodos: MoocTodoItem[] | undefined;
     let notices: PortalNoticeItem[] = [];
     let portalNoticeTotal: number | undefined;
     const publicNotices = options.includeJwcNotices && !options.offline ? getJwcNotices(this.auth.http) : null;
@@ -277,6 +281,7 @@ export class TodayService {
         this.life.getPortalInbox(6, options.includeInboxDetails),
         this.life.getLibraryLoans(),
         this.life.getPortalNotices(5),
+        this.mooc ? this.mooc.listTodos() : Promise.resolve(null),
       ]);
 
       if (settled[0].status === 'fulfilled') {
@@ -314,6 +319,22 @@ export class TodayService {
         portalNoticeTotal = settled[4].value.total;
       } else {
         degraded.push('notices');
+      }
+
+      if (this.mooc) {
+        if (settled[5].status === 'fulfilled' && settled[5].value) {
+          moocTodos = settled[5].value.todos;
+          if (moocTodos.length > 0) {
+            alerts.push({
+              level: 'info',
+              category: 'mooc',
+              title: `成电学堂有 ${moocTodos.length} 项待办任务`,
+              detail: moocTodos.slice(0, 3).map((t) => t.title || t.courseName).join('；'),
+            });
+          }
+        } else {
+          degraded.push('mooc');
+        }
       }
     } else if (!hasSession) {
       degraded.push('未登录统一身份认证（仅展示本地缓存与免认证数据）');
@@ -447,6 +468,7 @@ export class TodayService {
       ...(ecardData ? { ecard: ecardData } : {}),
       ...(inbox ? { inbox } : {}),
       ...(loans ? { loans } : {}),
+      ...(moocTodos !== undefined ? { moocTodos } : {}),
       notices,
       ...(portalNoticeTotal !== undefined ? { portalNoticeTotal } : {}),
       ...(jwc?.unavailable.length ? { jwcUnavailable: jwc.unavailable } : {}),

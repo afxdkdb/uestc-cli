@@ -29,6 +29,9 @@ const bundled = result.outputFiles?.[0]?.text ?? '';
 if (!bundled.trim()) {
   throw new Error('esbuild produced empty client runtime bundle');
 }
+if (/<\/script/i.test(bundled)) {
+  throw new Error('client runtime bundle contains closing script tag');
+}
 
 fs.mkdirSync(outDir, { recursive: true });
 const nextContent =

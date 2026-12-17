@@ -174,6 +174,252 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()) {
     case '/api/campus/notices':
     case '/api/campus/jwc':
       return { notices };
+    case '/api/campus/grad-notices':
+      return {
+        notices: [
+          {
+            id: 'gr:119:15111',
+            source: '研究生院·教学管理',
+            title: '示例：关于研究生网上评教及选课安排的通知',
+            publishTime: shift(-1),
+            isTop: false,
+            originalUrl: 'https://gr.uestc.edu.cn/tongzhi/119/15111',
+          },
+        ],
+        unavailable: [],
+      };
+    case '/api/campus/lectures':
+      return {
+        notices: [
+          {
+            id: 'news:1016:46455',
+            source: '科研学术与讲座',
+            title: '示例：成电讲坛学术前沿专题报告预告',
+            publishTime: shift(0),
+            isTop: false,
+            originalUrl: 'https://news.uestc.edu.cn/info/1016/46455.htm',
+          },
+        ],
+        unavailable: [],
+      };
+    case '/api/campus/mooc-courses':
+      return {
+        page: 1,
+        pageSize: 20,
+        count: 1,
+        courses: [
+          {
+            id: '100001',
+            name: '示例：离散数学（慕课）',
+            courseCode: 'DEMO-MOOC-1',
+            credit: 3,
+            department: '计算机学院',
+            semester: `${year}-${year + 1}第1学期`,
+            academicYear: `${year}-${year + 1}`,
+            instructors: ['演示教师'],
+            startDate: shift(-40),
+            endDate: shift(40),
+            compulsory: true,
+            studentCount: 120,
+          },
+        ],
+      };
+    case '/api/campus/mooc-todos':
+      return {
+        count: 1,
+        todos: [
+          {
+            id: 'todo-1',
+            title: '第 3 章在线测验（示例）',
+            type: 'exam',
+            courseId: '100001',
+            courseName: '示例：离散数学（慕课）',
+            endTime: shift(2) + ' 23:59',
+            isLocked: false,
+            status: 'pending',
+          },
+        ],
+      };
+    case '/api/campus/plan':
+      return {
+        summary: {
+          studentId: 'demo',
+          name: '演示同学',
+          grade: String(year),
+          level: '本科',
+          category: '普通本科生',
+          department: '演示学院',
+          major: '演示专业',
+          requiredCredits: 153.5,
+          earnedCredits: 42,
+          gpa: '3.43',
+          aestheticResult: '进行中',
+          auditResult: '未通过',
+          auditTime: shift(0),
+        },
+        groups: [{ title: '一 通识教育课', requiredCredits: '41', earnedCredits: '12', gapNote: '缺29分' }],
+        courses: [],
+        groupCount: 1,
+        courseCount: 0,
+      };
+    case '/api/campus/courses':
+      return {
+        semesterId: '1',
+        page: 1,
+        pageSize: 20,
+        total: 1,
+        count: 1,
+        items: [
+          {
+            courseNo: 'DEMO001',
+            courseCode: 'CS1001',
+            courseName: '微积分（示例开课）',
+            credits: '5',
+            teacher: '演示教师',
+            campus: '清水河',
+            department: '数学学院',
+            schedule: '星期一 1-2 [1-16]',
+            room: '品学楼 A101',
+          },
+        ],
+        campuses: [{ id: '1', label: '清水河校区' }],
+      };
+    case '/api/campus/eval':
+      return {
+        semesterId: '1',
+        open: false,
+        message: '示例模式：当前未处于评教窗口',
+        total: 0,
+        pendingCount: 0,
+        completedCount: 0,
+        items: [],
+      };
+    case '/api/campus/textbooks':
+      return {
+        open: false,
+        message: '示例模式：当前未开放教材选购',
+        count: 0,
+        items: [],
+      };
+    case '/api/campus/flows':
+      return {
+        total: 1,
+        page: 1,
+        limit: 10,
+        items: [
+          {
+            id: '1',
+            appName: '成绩单申请（示例）',
+            title: '成绩单申请（示例）',
+            department: '教务处',
+            statusCode: 1,
+            nodeName: '已完成',
+            percent: 100,
+            created: shift(-3),
+            updated: shift(-2),
+            finished: shift(-2),
+          },
+        ],
+      };
+    case '/api/campus/hot':
+      return {
+        total: 1,
+        count: 1,
+        items: [
+          {
+            id: 'hot-1',
+            source: '示例校园号',
+            title: '电子科技大学校园生活实用指南（示例）',
+            url: 'https://www.uestc.edu.cn/',
+            readCount: 2048,
+          },
+        ],
+      };
+    case '/api/campus/apps':
+      return {
+        total: 1,
+        matched: 1,
+        items: [
+          {
+            id: 'app-1',
+            name: '本科教务系统（示例）',
+            pcUrl: 'https://eams.uestc.edu.cn/',
+            clicks: 9999,
+            tip: '校外建议开启 WebVPN',
+          },
+        ],
+      };
+    case '/api/campus/lib-seats':
+      return {
+        totalSeats: 4200,
+        remainSeats: 3150,
+        occupancyPct: 25,
+        campuses: [
+          {
+            id: 1,
+            name: '清水河校区（示例）',
+            totalCount: 3200,
+            remainCount: 2400,
+            occupiedCount: 800,
+            occupancyPct: 25,
+            children: [
+              { id: 101, name: '清水河一层', totalCount: 1200, remainCount: 950, occupiedCount: 250, occupancyPct: 21, children: [] },
+              { id: 102, name: '清水河二层', totalCount: 2000, remainCount: 1450, occupiedCount: 550, occupancyPct: 28, children: [] },
+            ],
+          },
+          {
+            id: 2,
+            name: '沙河校区（示例）',
+            totalCount: 1000,
+            remainCount: 750,
+            occupiedCount: 250,
+            occupancyPct: 25,
+            children: [],
+          },
+        ],
+      };
+    case '/api/campus/lib-rooms':
+      return {
+        count: 2,
+        rooms: [
+          { uuid: 'demo-1', kindId: 101, kindName: '单人研修室（示例）', kindClass: 1, kindProp: 2 },
+          { uuid: 'demo-2', kindId: 102, kindName: '多人研讨室（示例）', kindClass: 1, kindProp: 2 },
+        ],
+      };
+    case '/api/campus/elect-log':
+      return {
+        semesterId: '1',
+        count: 1,
+        items: [
+          {
+            courseNo: 'DEMO001',
+            courseName: '高等数学（示例）',
+            round: '1',
+            action: '选课',
+            mode: '自选',
+            studyType: '正常',
+            operatedAt: shift(-30) + ' 12:30',
+          },
+        ],
+      };
+    case '/api/campus/restudy':
+      return { semesterId: '1', count: 0, items: [] };
+    case '/api/campus/payment':
+      return { arrears: '0', aidAmount: '0', totalAmount: '0', hasArrears: false, rows: [] };
+    case '/api/campus/calendar-holidays':
+      return {
+        startDate: shift(-5),
+        endDate: shift(25),
+        count: 1,
+        items: [{ date: shift(1), shortDesc: '周末', longDesc: '教学周例行休息', isHoliday: true, color: '#E53935' }],
+      };
+    case '/api/campus/resources':
+      return {
+        page: 1,
+        limit: 20,
+        count: 1,
+        items: [{ id: '1', name: '成电正版软件平台（示例）', url: 'https://soft.uestc.cn/' }],
+      };
     case '/api/notice/detail':
       return { id: '1', parts: [{ text: '此条为模拟通知，仅用于体验日程。' }] };
     default:

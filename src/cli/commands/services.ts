@@ -1,9 +1,20 @@
 import { SUBSYSTEM_REGISTRY, type SubsystemName } from '../../auth/subsystem.js';
+import type { UestcAuth } from '../../auth/idas.js';
 import { AppError } from '../../core/errors.js';
 import { writeDiag } from '../../core/output.js';
+import { getJwcNoticeDetail, getJwcNotices } from '../../modules/jwc.js';
 import type { CampusLifeService } from '../../modules/life.js';
 import type { CampusNetService } from '../../modules/net.js';
+import { extraNotices, studentNotice } from '../../modules/news.js';
 import type { PowerService } from '../../modules/power.js';
+import {
+  getCampusNewsDetail,
+  getCampusNewsLectures,
+  getGradSchoolNoticeDetail,
+  getGradSchoolNotices,
+} from '../../modules/public-feeds.js';
+import type { ReserveLibService } from '../../modules/reservelib.js';
+import { StudentMailbox } from '../../modules/student-mail.js';
 import { getBoolFlag, getIntFlag, getCalendarOutput, getStringFlag } from '../args.js';
 import { resolvePasswordInput } from '../secret.js';
 
@@ -109,7 +120,9 @@ export async function handleLifeGroupCommand(
   subArgs: readonly string[],
   flags: Record<string, string | boolean>,
   life: CampusLifeService,
-  secretCollector: string[]
+  secretCollector: string[],
+  auth?: UestcAuth,
+  reserveLib?: ReserveLibService
 ): Promise<unknown> {
   if (group === 'portal') {
     const action = subArgs[0] ?? 'user';
@@ -118,13 +131,48 @@ export async function handleLifeGroupCommand(
     }
     if (action === 'notices') {
       const limit = getIntFlag(flags, 'limit', 1, 50) ?? 10;
-      return life.getPortalNotices(limit);
+      const page = getIntFlag(flags, 'page', 1, 200) ?? 1;
+      return life.getPortalNotices(limit, page);
     }
     if (action === 'inbox') {
       const limit = getIntFlag(flags, 'limit', 1, 30) ?? 10;
-      return life.getPortalInbox(limit);
+      const page = getIntFlag(flags, 'page', 1, 200) ?? 1;
+      return life.getPortalInbox(limit, true, page);
     }
-    throw new AppError('input', `未知 portal 子命令：${action}（支持 user / notices / inbox）`);
+    if (action === 'flows') {
+      const limit = getIntFlag(flags, 'limit', 1, 50) ?? 10;
+      const page = getIntFlag(flags, 'page', 1, 200) ?? 1;
+      return life.getPortalWorkflows(limit, page);
+    }
+    if (action === 'news') {
+      const limit = getIntFlag(flags, 'limit', 1, 50) ?? 10;
+      const page = getIntFlag(flags, 'page', 1, 200) ?? 1;
+      const tagId = getStringFlag(flags, 'tag');
+      return life.getPortalNewsCenter(limit, page, tagId);
+    }
+    if (action === 'news-detail') {
+      const id = subArgs[1];
+      if (!id) throw new AppError('input', '请传入门户新闻编号（来源：uestc portal news）');
+      return life.getPortalNewsDetail(id);
+    }
+    if (action === 'hot') {
+      const limit = getIntFlag(flags, 'limit', 1, 50) ?? 10;
+      return life.getCampusHotArticles(limit);
+    }
+    if (action === 'apps') {
+      const keyword = getStringFlag(flags, 'keyword') ?? subArgs.slice(1).join(' ').trim();
+      const limit = getIntFlag(flags, 'limit', 1, 100) ?? 20;
+      return life.searchPortalApps(keyword, limit);
+    }
+    if (action === 'resources') {
+      const limit = getIntFlag(flags, 'limit', 1, 50) ?? 20;
+      const page = getIntFlag(flags, 'page', 1, 100) ?? 1;
+      return life.getCampusResources(limit, page);
+    }
+    throw new AppError(
+      'input',
+      `未知 portal 子命令：${action}（支持 user / notices / inbox / flows / news / news-detail / hot / apps / resources）`
+    );
   }
 
   if (group === 'ecard') {
@@ -179,7 +227,18 @@ export async function handleLifeGroupCommand(
     if (action === 'loans') {
       return life.getLibraryLoans();
     }
-    throw new AppError('input', `未知 lib 子命令：${action ?? ''}（支持 search <关键词> / detail <recordId> / loans）`);
+    if (action === 'seats') {
+      if (!reserveLib) throw new AppError('service', '图书馆预约服务未就绪');
+      return reserveLib.getSeatAvailability();
+    }
+    if (action === 'rooms') {
+      if (!reserveLib) throw new AppError('service', '图书馆预约服务未就绪');
+      return reserveLib.getStudyRoomMenu();
+    }
+    throw new AppError(
+      'input',
+      `未知 lib 子命令：${action ?? ''}（支持 search <关键词> / detail <recordId> / loans / seats / rooms）`
+    );
   }
 
   if (group === 'teacher') {
@@ -195,10 +254,92 @@ export async function handleLifeGroupCommand(
   if (group === 'calendar') {
     const year = getStringFlag(flags, 'year');
     const output = getCalendarOutput(flags);
+    const sync = getBoolFlag(flags, 'sync');
+    const holidays = getBoolFlag(flags, 'holidays');
+    if (holidays) {
+      const startDate = getStringFlag(flags, 'start-date');
+      const endDate = getStringFlag(flags, 'end-date');
+      return life.getCalendarAnnotations(startDate, endDate);
+    }
+    if (sync) {
+      const synced = await life.syncCalendarTerms(year);
+      return {
+        synced: true,
+        ...life.getCalendar({
+          overrides: synced.terms,
+          ...(year ? { year } : {}),
+          ...output,
+        }),
+      };
+    }
     return life.getCalendar({
       ...(year ? { year } : {}),
       ...output,
     });
+  }
+
+  if (group === 'notice') {
+    if (!auth) throw new AppError('service', '缺少网络客户端');
+    const action = subArgs[0] ?? 'jwc';
+    if (action === 'jwc') return getJwcNotices(auth.http);
+    if (action === 'extra') return extraNotices(auth.http);
+    if (action === 'grad') return getGradSchoolNotices(auth.http);
+    if (action === 'lectures') return getCampusNewsLectures(auth.http);
+    if (action === 'detail') {
+      const id = subArgs[1];
+      if (!id) throw new AppError('input', '请传入公告编号（例如 jwc:1015:12345 / gr:119:15111 / news:1016:46455）');
+      if (id.startsWith('jwc:')) return getJwcNoticeDetail(auth.http, id);
+      if (id.startsWith('xgb:')) return studentNotice(auth.http, id);
+      if (id.startsWith('gr:')) return getGradSchoolNoticeDetail(auth.http, id);
+      if (id.startsWith('news:')) return getCampusNewsDetail(auth.http, id);
+      throw new AppError('input', `不支持的公告编号格式：${id}`);
+    }
+    throw new AppError('input', `未知 notice 子命令：${action}（支持 jwc / extra / grad / lectures / detail <id>）`);
+  }
+
+  if (group === 'mail') {
+    const action = subArgs[0] ?? 'list';
+    if (action !== 'list' && action !== 'read') {
+      throw new AppError('input', `未知 mail 子命令：${action}（支持 list / read <uid>）`);
+    }
+    if (!auth) {
+      throw new AppError('service', '缺少网络客户端');
+    }
+    const rawUser =
+      getStringFlag(flags, 'user') ??
+      process.env.UESTC_MAIL_USER ??
+      (auth.getPrincipal() ? `${auth.getPrincipal()}@std.uestc.edu.cn` : '');
+    const account = rawUser.includes('@') ? rawUser : rawUser ? `${rawUser}@std.uestc.edu.cn` : '';
+    if (!account) {
+      throw new AppError('input', '请传入 --user <学号或邮箱> 或先登录统一身份认证');
+    }
+    const flagPwd = getStringFlag(flags, 'password');
+    let password = await resolvePasswordInput({
+      ...(flagPwd !== undefined ? { flagPassword: flagPwd } : {}),
+      envVarName: 'UESTC_MAIL_PASSWORD',
+      passwordStdin: getBoolFlag(flags, 'password-stdin'),
+      promptLabel: '请输入学生邮箱客户端专用密码（不回显）：',
+      secretCollector,
+    });
+    const mailbox = new StudentMailbox(auth.http.openStudentMail());
+    try {
+      await mailbox.connect(account, password);
+      if (action === 'list') {
+        const page = getIntFlag(flags, 'page', 1, 100) ?? 1;
+        const limit = getIntFlag(flags, 'limit', 5, 20) ?? 10;
+        const allowedLimit = [5, 6, 10, 20].includes(limit) ? limit : 10;
+        return await mailbox.list(page, allowedLimit);
+      }
+      const uid = subArgs[1];
+      if (!uid || !/^\d+$/.test(uid)) {
+        throw new AppError('input', '请传入有效的邮件 UID（来源：uestc mail list）');
+      }
+      await mailbox.list(1, 20);
+      return await mailbox.preview(uid);
+    } finally {
+      password = '';
+      mailbox.close();
+    }
   }
 
   if (group === 'bus') {

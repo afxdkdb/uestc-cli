@@ -10,6 +10,7 @@ import type { SafeHttpClient, SafeResponse } from '../core/http.js';
 import {
   decodeHtmlEntities,
   extractHtmlTables,
+  parseAttributes,
   parseSafeJsLiteral,
   stripHtmlTags,
 } from '../core/html.js';
@@ -1412,6 +1413,595 @@ export class EamsService {
       return { date, queryUrl: url, ...(await filter(owner, classrooms, '按教务楼栋编号查询。')) };
     });
   }
+
+  async getPlanCompletion(): Promise<{
+    summary: EamsPlanSummary;
+    groups: EamsPlanGroup[];
+    courses: EamsPlanCourse[];
+    groupCount: number;
+    courseCount: number;
+  }> {
+    return this.read(async () => {
+      const resp = await this.http.get(`${this.eamsBase}/myPlanCompl.action`, {
+        channel: 'campus',
+      });
+      checkEamsResponse(resp);
+      const parsed = parseEamsPlanCompletion(resp.body);
+      if (!parsed.summary.studentId && !parsed.groups.length && !parsed.courses.length) {
+        throw new AppError('schema_changed', '未能解析培养方案完成情况页面，教务页面结构可能已变更');
+      }
+      return {
+        ...parsed,
+        groupCount: parsed.groups.length,
+        courseCount: parsed.courses.length,
+      };
+    });
+  }
+
+  async searchPublicCourses(options: {
+    keyword?: string;
+    teacher?: string;
+    campusId?: string;
+    weekday?: number;
+    semesterId?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}): Promise<{
+    semesterId: string;
+    page: number;
+    pageSize: number;
+    total: number;
+    count: number;
+    items: EamsPublicCourseItem[];
+    campuses: Array<{ id: string; label: string }>;
+  }> {
+    const page = options.page ?? 1;
+    const pageSize = options.pageSize ?? 20;
+    if (!Number.isInteger(page) || page < 1 || page > 25) {
+      throw new AppError('input', 'page 必须为 1 至 25 的整数');
+    }
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 50) {
+      throw new AppError('input', 'pageSize 必须为 1 至 50 的整数');
+    }
+    if (options.weekday !== undefined && (!Number.isInteger(options.weekday) || options.weekday < 1 || options.weekday > 7)) {
+      throw new AppError('input', 'weekday 必须为 1 至 7 的整数');
+    }
+    if (options.campusId && !/^\d{1,10}$/.test(options.campusId)) {
+      throw new AppError('input', 'campusId 必须为纯数字编号');
+    }
+    if (options.semesterId && !/^\d{1,10}$/.test(options.semesterId)) {
+      throw new AppError('input', 'semesterId 必须为纯数字编号');
+    }
+
+    return this.read(async () => {
+      const menuResp = await this.http.get(`${this.eamsBase}/publicSearch.action`, { channel: 'campus' });
+      checkEamsResponse(menuResp);
+      const semesters = parseSelectOptions(menuResp.body, 'semester.id');
+      const campuses = parseSelectOptions(menuResp.body, 'lesson.campus.id').map(({ id, label }) => ({ id, label }));
+      const resolvedSemester = options.semesterId
+        ? semesters.find((s) => s.id === options.semesterId)?.id
+        : semesters.find((s) => s.selected)?.id || semesters[0]?.id;
+      if (!resolvedSemester) {
+        throw new AppError(
+          options.semesterId ? 'input' : 'schema_changed',
+          options.semesterId ? `全校开课查询中未找到学期编号：${options.semesterId}` : '全校开课查询页面未返回学期列表'
+        );
+      }
+
+      const params = new URLSearchParams({
+        'lesson.semester.id': resolvedSemester,
+        pageNo: String(page),
+        pageSize: String(pageSize),
+      });
+      if (options.keyword?.trim()) params.set('lesson.course.name', options.keyword.trim().slice(0, 80));
+      if (options.teacher?.trim()) params.set('teacher.name', options.teacher.trim().slice(0, 40));
+      if (options.campusId) params.set('lesson.campus.id', options.campusId);
+      if (options.weekday !== undefined) params.set('fake.time.weekday', String(options.weekday));
+
+      const resp = await this.http.postForm(`${this.eamsBase}/publicSearch!search.action`, params, {
+        channel: 'campus',
+      });
+      checkEamsResponse(resp);
+
+      const table = extractHtmlTables(resp.body.replace(/<br\s*\/?>/gi, ' | ')).find(
+        (t) => t.headers.includes('课程名称') || t.headers.includes('上课时间')
+      );
+      if (!table && /\.fillEmpty\([^)]*没有查询结果/.test(resp.body)) {
+        return { semesterId: resolvedSemester, page, pageSize, total: 0, count: 0, items: [], campuses };
+      }
+      if (!table) {
+        throw new AppError('schema_changed', '未能解析全校开课查询结果表');
+      }
+
+      const info = /\.pageInfo\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(resp.body);
+      const total = info ? Number(info[3]) : table.rows.length;
+      const idx = (name: string) => table.headers.findIndex((h) => h.includes(name));
+      const noIdx = idx('课程序号');
+      const codeIdx = idx('课程代码');
+      const nameIdx = idx('课程名称');
+      const creditIdx = idx('学分');
+      const teacherIdx = idx('教师');
+      const campusIdx = idx('校区');
+      const deptIdx = idx('开课院系');
+      const timeIdx = idx('上课时间');
+      const roomIdx = idx('上课地点');
+
+      const items: EamsPublicCourseItem[] = table.rows.map((row) => ({
+        courseNo: noIdx >= 0 ? row[noIdx] ?? '' : '',
+        courseCode: codeIdx >= 0 ? row[codeIdx] ?? '' : '',
+        courseName: nameIdx >= 0 ? row[nameIdx] ?? '' : '',
+        credits: creditIdx >= 0 ? row[creditIdx] ?? '' : '',
+        teacher: teacherIdx >= 0 ? row[teacherIdx] ?? '' : '',
+        campus: campusIdx >= 0 ? row[campusIdx] ?? '' : '',
+        department: deptIdx >= 0 ? row[deptIdx] ?? '' : '',
+        schedule: timeIdx >= 0 ? row[timeIdx] ?? '' : '',
+        room: roomIdx >= 0 ? row[roomIdx] ?? '' : '',
+      }));
+
+      return {
+        semesterId: resolvedSemester,
+        page,
+        pageSize,
+        total,
+        count: items.length,
+        items,
+        campuses,
+      };
+    });
+  }
+
+  async getEvaluationStatus(options: { semesterId?: string } = {}): Promise<{
+    semesterId: string;
+    open: boolean;
+    message: string;
+    total: number;
+    pendingCount: number;
+    completedCount: number;
+    items: EamsEvalItem[];
+  }> {
+    if (options.semesterId && !/^\d{1,10}$/.test(options.semesterId)) {
+      throw new AppError('input', 'semesterId 必须为纯数字编号');
+    }
+    return this.read(async () => {
+      const semesterId = await this.resolveSemesterId(options.semesterId);
+      const resp = await this.http.postForm(
+        `${this.eamsBase}/evaluate!search.action?language=zh`,
+        { 'semester.id': semesterId },
+        { channel: 'campus' }
+      );
+      checkEamsResponse(resp);
+      return parseEamsEvaluation(resp.body, semesterId);
+    });
+  }
+
+  async getTextbooks(): Promise<{
+    open: boolean;
+    message: string;
+    count: number;
+    items: EamsTextbookItem[];
+  }> {
+    return this.read(async () => {
+      const resp = await this.http.get(`${this.eamsBase}/stdTextbookOrderLine.action`, {
+        channel: 'campus',
+      });
+      checkEamsResponse(resp);
+      return parseEamsTextbooks(resp.body);
+    });
+  }
+
+  async getElectLogs(options: { semesterId?: string } = {}): Promise<{
+    semesterId: string;
+    count: number;
+    items: EamsElectLogItem[];
+  }> {
+    if (options.semesterId && !/^\d{1,10}$/.test(options.semesterId)) {
+      throw new AppError('input', 'semesterId 必须为纯数字编号');
+    }
+    return this.read(async () => {
+      const semesterId = await this.resolveSemesterId(options.semesterId);
+      const resp = await this.http.postForm(
+        `${this.eamsBase}/stdElectLog!search.action`,
+        { 'semester.id': semesterId },
+        { channel: 'campus' }
+      );
+      checkEamsResponse(resp);
+      const items = parseEamsElectLogs(resp.body);
+      return { semesterId, count: items.length, items };
+    });
+  }
+
+  async getRestudyApplies(options: { semesterId?: string } = {}): Promise<{
+    semesterId: string;
+    count: number;
+    items: EamsRestudyApplyItem[];
+  }> {
+    if (options.semesterId && !/^\d{1,10}$/.test(options.semesterId)) {
+      throw new AppError('input', 'semesterId 必须为纯数字编号');
+    }
+    return this.read(async () => {
+      const semesterId = await this.resolveSemesterId(options.semesterId);
+      const resp = await this.http.postForm(
+        `${this.eamsBase}/stdRestudyApplySearch!search.action`,
+        { 'semester.id': semesterId },
+        { channel: 'campus' }
+      );
+      checkEamsResponse(resp);
+      const items = parseEamsRestudyApplies(resp.body);
+      return { semesterId, count: items.length, items };
+    });
+  }
+
+  async getPaymentStatus(): Promise<EamsPaymentStatus> {
+    return this.read(async () => {
+      const resp = await this.http.postForm(`${this.eamsBase}/myPayment!search.action`, {}, { channel: 'campus' });
+      checkEamsResponse(resp);
+      return parseEamsPayment(resp.body);
+    });
+  }
+}
+
+export interface EamsPlanSummary {
+  studentId: string;
+  name: string;
+  grade: string;
+  level: string;
+  category: string;
+  department: string;
+  major: string;
+  requiredCredits: number | null;
+  earnedCredits: number | null;
+  gpa: string;
+  aestheticResult: string;
+  auditResult: string;
+  auditTime: string;
+}
+
+export interface EamsPlanGroup {
+  title: string;
+  requiredCredits: string;
+  earnedCredits: string;
+  gapNote: string;
+}
+
+export interface EamsPlanCourse {
+  index: string;
+  code: string;
+  name: string;
+  credits: string;
+  earnedCredits: string;
+  score: string;
+  passed: string;
+  note: string;
+}
+
+export interface EamsPublicCourseItem {
+  courseNo: string;
+  courseCode: string;
+  courseName: string;
+  credits: string;
+  teacher: string;
+  campus: string;
+  department: string;
+  schedule: string;
+  room: string;
+}
+
+export interface EamsEvalItem {
+  courseName: string;
+  teacher: string;
+  status: string;
+  pending: boolean;
+}
+
+export interface EamsTextbookItem {
+  courseNo: string;
+  courseName: string;
+  title: string;
+  author: string;
+  publisher: string;
+  ordered: string;
+  orderTime: string;
+}
+
+function parseSelectOptions(html: string, selectName: string): Array<{ id: string; label: string; selected: boolean }> {
+  const out: Array<{ id: string; label: string; selected: boolean }> = [];
+  for (const m of html.matchAll(/(<select\b[^>]*>)([\s\S]*?)<\/select>/gi)) {
+    if (parseAttributes(m[1]!).name !== selectName) continue;
+    for (const opt of m[2]!.matchAll(/(<option\b[^>]*>)([\s\S]*?)<\/option>/gi)) {
+      const attrs = parseAttributes(opt[1]!);
+      const id = attrs.value ?? '';
+      const label = sanitizeExternalText(stripHtmlTags(opt[2]!), 80);
+      if (/^\d+$/.test(id) && label) {
+        out.push({ id, label, selected: Object.hasOwn(attrs, 'selected') });
+      }
+    }
+  }
+  return out;
+}
+
+function extractRawTableRows(tableHtml: string): string[][] {
+  const rows: string[][] = [];
+  for (const tr of tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = [...tr[1]!.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) =>
+      sanitizeExternalText(stripHtmlTags(c[1]!).replace(/\u00a0/g, ' '), 200)
+    );
+    if (cells.length) rows.push(cells);
+  }
+  return rows;
+}
+
+export function parseEamsPlanCompletion(html: string): {
+  summary: EamsPlanSummary;
+  groups: EamsPlanGroup[];
+  courses: EamsPlanCourse[];
+} {
+  const tables = [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map((m) => m[0]);
+  const kv = new Map<string, string>();
+  if (tables[0]) {
+    for (const row of extractRawTableRows(tables[0])) {
+      for (let i = 0; i + 1 < row.length; i += 2) {
+        const k = row[i]!.replace(/[:：\s]+$/g, '').trim();
+        const v = row[i + 1]!.trim();
+        if (k) kv.set(k, v);
+      }
+    }
+  }
+  const creditPair = (kv.get('要求学分/实修学分') ?? '').split('/').map((s) => Number.parseFloat(s.trim()));
+  const summary: EamsPlanSummary = {
+    studentId: kv.get('学号') ?? '',
+    name: kv.get('姓名') ?? '',
+    grade: kv.get('年级') ?? '',
+    level: kv.get('学历层次') ?? '',
+    category: kv.get('学生类别') ?? '',
+    department: kv.get('院系') ?? '',
+    major: kv.get('专业/方向') ?? '',
+    requiredCredits: Number.isFinite(creditPair[0]) ? creditPair[0]! : null,
+    earnedCredits: Number.isFinite(creditPair[1]) ? creditPair[1]! : null,
+    gpa: kv.get('GPA') ?? '',
+    aestheticResult: kv.get('美育课程审核结果') ?? '',
+    auditResult: kv.get('审核结果') ?? '',
+    auditTime: kv.get('审核时间') ?? '',
+  };
+
+  const groups: EamsPlanGroup[] = [];
+  const courses: EamsPlanCourse[] = [];
+  const detailTable = tables.find((t) => t.includes('课程') && t.includes('完成学分')) ?? tables[1];
+  if (detailTable) {
+    for (const row of extractRawTableRows(detailTable)) {
+      if (row[0] === '课程' && row[1] === '代码') continue;
+      if (row.length >= 8 && /^\d+$/.test(row[0]!)) {
+        courses.push({
+          index: row[0]!,
+          code: row[1]!,
+          name: row[2]!,
+          credits: row[3]!,
+          earnedCredits: row[4]!,
+          score: row[5]!,
+          passed: row[6]!,
+          note: row[7]!,
+        });
+      } else if (row.length >= 5 && row[0]) {
+        groups.push({
+          title: row[0]!,
+          requiredCredits: row[1] ?? '',
+          earnedCredits: row[2] ?? '',
+          gapNote: row[4] ?? row[3] ?? '',
+        });
+      }
+    }
+  }
+  return { summary, groups, courses };
+}
+
+export function parseEamsEvaluation(html: string, semesterId: string): {
+  semesterId: string;
+  open: boolean;
+  message: string;
+  total: number;
+  pendingCount: number;
+  completedCount: number;
+  items: EamsEvalItem[];
+} {
+  const plain = sanitizeExternalText(stripHtmlTags(html), 400);
+  if (/未找到评教配置|未开放|暂无评教|不在评教/.test(plain)) {
+    return {
+      semesterId,
+      open: false,
+      message: '当前未开放评教或未找到评教配置',
+      total: 0,
+      pendingCount: 0,
+      completedCount: 0,
+      items: [],
+    };
+  }
+  const table = extractHtmlTables(html).find((t) => t.headers.some((h) => /课程|教师|评教/.test(h)));
+  if (!table) {
+    throw new AppError('schema_changed', '未能解析教学评教页面结构');
+  }
+  const courseIdx = table.headers.findIndex((h) => /课程/.test(h));
+  const teacherIdx = table.headers.findIndex((h) => /教师|授课/.test(h));
+  const statusIdx = table.headers.findIndex((h) => /状态|是否|评教|操作/.test(h));
+  if (courseIdx < 0) {
+    throw new AppError('schema_changed', '评教表格缺少课程列');
+  }
+  const items: EamsEvalItem[] = table.rows
+    .map((row) => {
+      const status = (statusIdx >= 0 ? row[statusIdx] : '') ?? '';
+      const pending = /未评|进行评教|去评教|待评/.test(status) && !/已评/.test(status);
+      return {
+        courseName: row[courseIdx] ?? '',
+        teacher: (teacherIdx >= 0 ? row[teacherIdx] : '') ?? '',
+        status,
+        pending,
+      };
+    })
+    .filter((item) => item.courseName);
+  const pendingCount = items.filter((item) => item.pending).length;
+  return {
+    semesterId,
+    open: true,
+    message: pendingCount > 0 ? `尚有 ${pendingCount} 门课程待评教` : '当前学期评教已全部完成',
+    total: items.length,
+    pendingCount,
+    completedCount: items.length - pendingCount,
+    items,
+  };
+}
+
+export function parseEamsTextbooks(html: string): {
+  open: boolean;
+  message: string;
+  count: number;
+  items: EamsTextbookItem[];
+} {
+  const closedBanner = html.includes('当前未开放教材选购');
+  const tables = extractHtmlTables(html).filter((t) => t.headers.includes('教材名称'));
+  if (!tables.length && !closedBanner) {
+    throw new AppError('schema_changed', '未能解析教材选购页面结构');
+  }
+  const open = !closedBanner && tables.length > 0;
+  const items: EamsTextbookItem[] = [];
+  for (const table of tables) {
+    const noIdx = table.headers.indexOf('课程序号');
+    const courseIdx = table.headers.indexOf('课程名称');
+    const titleIdx = table.headers.indexOf('教材名称');
+    const authorIdx = table.headers.indexOf('教材作者');
+    const pubIdx = table.headers.findIndex((h) => h.includes('出版社'));
+    const orderedIdx = table.headers.indexOf('是否订购');
+    const timeIdx = table.headers.indexOf('订购时间');
+    for (const row of table.rows) {
+      const title = titleIdx >= 0 ? row[titleIdx] ?? '' : '';
+      const courseName = courseIdx >= 0 ? row[courseIdx] ?? '' : '';
+      if (!title && !courseName) continue;
+      items.push({
+        courseNo: noIdx >= 0 ? row[noIdx] ?? '' : '',
+        courseName,
+        title,
+        author: authorIdx >= 0 ? row[authorIdx] ?? '' : '',
+        publisher: pubIdx >= 0 ? row[pubIdx] ?? '' : '',
+        ordered: orderedIdx >= 0 ? row[orderedIdx] ?? '' : '',
+        orderTime: timeIdx >= 0 ? row[timeIdx] ?? '' : '',
+      });
+    }
+  }
+  return {
+    open,
+    message: open ? `教材选购已开放（${items.length} 条记录）` : '当前未开放教材选购',
+    count: items.length,
+    items,
+  };
+}
+
+export interface EamsElectLogItem {
+  courseNo: string;
+  courseName: string;
+  round: string;
+  action: string;
+  mode: string;
+  studyType: string;
+  operatedAt: string;
+}
+
+export interface EamsRestudyApplyItem {
+  semester: string;
+  courseCode: string;
+  courseName: string;
+  appliedAt: string;
+  status: string;
+}
+
+export interface EamsPaymentStatus {
+  arrears: string;
+  aidAmount: string;
+  totalAmount: string;
+  hasArrears: boolean;
+  rows: Array<Record<string, string>>;
+}
+
+export function parseEamsElectLogs(html: string): EamsElectLogItem[] {
+  const table = extractHtmlTables(html).find((t) => t.headers.includes('课程名称') && t.headers.includes('选课时间'));
+  if (!table) {
+    throw new AppError('schema_changed', '未能解析选课日志表格结构');
+  }
+  const idx = (name: string) => table.headers.findIndex((h) => h.includes(name));
+  const noIdx = idx('课程序号');
+  const nameIdx = idx('课程名称');
+  const roundIdx = idx('选课轮次');
+  const actionIdx = idx('操作类别');
+  const modeIdx = idx('选课方式');
+  const studyIdx = idx('修读类别');
+  const timeIdx = idx('选课时间');
+  // 隐私约束：显式跳过 Operator IP 与操作者账号列
+  return table.rows
+    .map((row) => ({
+      courseNo: noIdx >= 0 ? row[noIdx] ?? '' : '',
+      courseName: nameIdx >= 0 ? row[nameIdx] ?? '' : '',
+      round: roundIdx >= 0 ? row[roundIdx] ?? '' : '',
+      action: actionIdx >= 0 ? row[actionIdx] ?? '' : '',
+      mode: modeIdx >= 0 ? row[modeIdx] ?? '' : '',
+      studyType: studyIdx >= 0 ? row[studyIdx] ?? '' : '',
+      operatedAt: timeIdx >= 0 ? row[timeIdx] ?? '' : '',
+    }))
+    .filter((item) => item.courseName || item.courseNo);
+}
+
+export function parseEamsRestudyApplies(html: string): EamsRestudyApplyItem[] {
+  const table = extractHtmlTables(html).find((t) => t.headers.includes('课程名称') && t.headers.includes('申请时间'));
+  if (!table) {
+    throw new AppError('schema_changed', '未能解析重修申请表格结构');
+  }
+  const idx = (name: string) => table.headers.findIndex((h) => h.includes(name));
+  const semIdx = idx('学年学期');
+  const codeIdx = idx('课程代码');
+  const nameIdx = idx('课程名称');
+  const timeIdx = idx('申请时间');
+  const statusIdx = idx('状态') >= 0 ? idx('状态') : idx('操作');
+  return table.rows
+    .map((row) => ({
+      semester: semIdx >= 0 ? row[semIdx] ?? '' : '',
+      courseCode: codeIdx >= 0 ? row[codeIdx] ?? '' : '',
+      courseName: nameIdx >= 0 ? row[nameIdx] ?? '' : '',
+      appliedAt: timeIdx >= 0 ? row[timeIdx] ?? '' : '',
+      status: statusIdx >= 0 ? row[statusIdx] ?? '' : '',
+    }))
+    .filter((item) => item.courseName || item.courseCode);
+}
+
+export function parseEamsPayment(html: string): EamsPaymentStatus {
+  const table = extractHtmlTables(html).find((t) => t.headers.some((h) => h.includes('欠费')));
+  if (!table) {
+    throw new AppError('schema_changed', '未能解析缴费与资助表格结构');
+  }
+  if (!table.rows.length) {
+    return { arrears: '0', aidAmount: '0', totalAmount: '0', hasArrears: false, rows: [] };
+  }
+  // 列白名单：仅保留财务汇总列，禁止透出身份证/银行卡/联系方式等隐私列
+  const allowedHeaders = table.headers.filter((h) => /欠费|贷款|资助|合计|学年|学期|状态|项目/.test(h));
+  const rows = table.rows.map((row) => {
+    const rec: Record<string, string> = {};
+    for (let i = 0; i < row.length; i++) {
+      const header = table.headers[i] ?? '';
+      if (allowedHeaders.includes(header)) {
+        rec[header] = row[i] ?? '';
+      }
+    }
+    return rec;
+  });
+  const first = rows[0]!;
+  const arrearsKey = table.headers.find((h) => h.includes('欠费')) ?? '';
+  const aidKey = table.headers.find((h) => h.includes('贷款') || h.includes('资助')) ?? '';
+  const totalKey = table.headers.find((h) => h.includes('合计')) ?? '';
+  const arrears = (arrearsKey && first[arrearsKey]) || '0';
+  const aidAmount = (aidKey && first[aidKey]) || '0';
+  const totalAmount = (totalKey && first[totalKey]) || '0';
+  const numericArrears = Number.parseFloat(arrears.replace(/[^\d.-]/g, ''));
+  return {
+    arrears,
+    aidAmount,
+    totalAmount,
+    hasArrears: Number.isFinite(numericArrears) && numericArrears > 0,
+    rows,
+  };
 }
 
 export function extractPlainTextPreview(html: string, maxLen = 200): string {

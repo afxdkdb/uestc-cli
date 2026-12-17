@@ -29,6 +29,8 @@ import {
 } from '../modules/eams.js';
 import { getJwcNoticeDetail } from '../modules/jwc.js';
 import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from '../modules/life.js';
+import type { MoocService } from '../modules/mooc.js';
+import { getCampusNewsDetail, getGradSchoolNoticeDetail } from '../modules/public-feeds.js';
 import type { PowerService } from '../modules/power.js';
 import type { TodayService } from '../modules/today.js';
 import { renderDashboardHtml, type StaticDashboardSnapshot } from './dashboard.js';
@@ -39,6 +41,7 @@ export interface UiServerDeps {
   grad?: import('../modules/grad.js').GradService;
   power: PowerService;
   life: CampusLifeService;
+  mooc?: MoocService;
   today: TodayService;
   eamsBase?: string;
   directEams?: boolean;
@@ -614,16 +617,26 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/api/notice/detail') {
       const id = url.searchParams.get('id') ?? '';
-      const data = id.startsWith('xgb:') ? await studentNotice(deps.auth.http, id) : id.startsWith('jwc:')
-        ? await getJwcNoticeDetail(deps.auth.http, id)
-        : await deps.life.getPortalNoticeDetail(id);
+      if (id.length > 64) throw new AppError('input', '公告编号过长');
+      const data = id.startsWith('xgb:')
+        ? await studentNotice(deps.auth.http, id)
+        : id.startsWith('jwc:')
+          ? await getJwcNoticeDetail(deps.auth.http, id)
+          : id.startsWith('gr:')
+            ? await getGradSchoolNoticeDetail(deps.auth.http, id)
+            : id.startsWith('news:')
+              ? await getCampusNewsDetail(deps.auth.http, id)
+              : id.startsWith('pnews:')
+                ? await deps.life.getPortalNewsDetail(id.slice('pnews:'.length))
+                : await deps.life.getPortalNoticeDetail(id);
       sendJson(res, 200, { ok: true, data }, extraSecrets());
       return;
     }
 
     if (req.method === 'GET' && url.pathname === '/api/lib/search') {
       const q = url.searchParams.get('q') ?? '';
-      const limit = Number.parseInt(url.searchParams.get('limit') ?? '10', 10) || 10;
+      const rawLimit = Number.parseInt(url.searchParams.get('limit') ?? '10', 10);
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, rawLimit)) : 10;
       const data = await deps.life.searchLibrary(q, limit);
       sendJson(res, 200, { ok: true, data }, extraSecrets());
       return;
@@ -638,7 +651,8 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/api/teacher/search') {
       const q = url.searchParams.get('q') ?? '';
-      const limit = Number.parseInt(url.searchParams.get('limit') ?? '15', 10) || 15;
+      const rawLimit = Number.parseInt(url.searchParams.get('limit') ?? '15', 10);
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, rawLimit)) : 15;
       const data = await deps.life.searchTeachers(q, limit);
       sendJson(res, 200, { ok: true, data }, extraSecrets());
       return;
@@ -743,8 +757,12 @@ export async function startUiServer(
   };
 
   const server = http.createServer((req, res) => {
-    // Public news uses an isolated cookie jar. Its background load should not delay signing in.
-    const usesSession = !(req.method === 'GET' && req.url?.split('?')[0] === '/api/campus/news');
+    // Public feeds use isolated cookie jars; their background load should not delay signing in.
+    const reqPath = req.url?.split('?')[0] ?? '';
+    const usesSession = !(
+      req.method === 'GET' &&
+      ['/api/campus/news', '/api/campus/jwc', '/api/campus/grad-notices', '/api/campus/lectures'].includes(reqPath)
+    );
     if (usesSession) requests++;
     void handleRequest(req, res).finally(() => {
       if (usesSession) requests--;

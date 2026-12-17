@@ -9,8 +9,10 @@ import { writeError, writeSuccess } from '../core/output.js';
 import { EamsService } from '../modules/eams.js';
 import { GradService } from '../modules/grad.js';
 import { CampusLifeService } from '../modules/life.js';
+import { MoocService } from '../modules/mooc.js';
 import { CampusNetService } from '../modules/net.js';
 import { PowerService } from '../modules/power.js';
+import { ReserveLibService } from '../modules/reservelib.js';
 import { TodayService } from '../modules/today.js';
 import { runUiCommand } from '../ui/server.js';
 import {
@@ -20,7 +22,7 @@ import {
   getStringFlag,
   parseCliArgs,
 } from './args.js';
-import { handleEamsCommand, handleGradCommand } from './commands/academic.js';
+import { handleEamsCommand, handleGradCommand, handleMoocCommand } from './commands/academic.js';
 import { handleAuthCommand } from './commands/auth.js';
 import { handleLifeGroupCommand, handleNetCommand, handlePowerCommand } from './commands/services.js';
 import { CLI_VERSION, renderGroupHelp, renderMainHelp } from './help.js';
@@ -133,7 +135,9 @@ export async function runCli(
       testOverrides.siteBase,
       testOverrides.ecardBase
     );
-    const today = new TodayService(auth, power, life);
+    const mooc = new MoocService(auth, subsystems);
+    const reserveLib = new ReserveLibService(auth, subsystems);
+    const today = new TodayService(auth, power, life, mooc);
 
     const subArgs = positionals.slice(1);
     let data: unknown;
@@ -161,6 +165,7 @@ export async function runCli(
             directEams: webVpnFlag === false || (webVpnFlag === undefined && process.env.UESTC_CLI_WEBVPN === '0'),
             power,
             life,
+            mooc,
             today,
             ...(testOverrides.eamsBase ? { eamsBase: testOverrides.eamsBase } : {}),
           },
@@ -181,6 +186,9 @@ export async function runCli(
       case 'grad':
         data = await handleGradCommand(subArgs, flags, grad);
         break;
+      case 'mooc':
+        data = await handleMoocCommand(subArgs, flags, mooc);
+        break;
       case 'power':
         data = await handlePowerCommand(subArgs, flags, power);
         break;
@@ -195,7 +203,9 @@ export async function runCli(
       case 'bus':
       case 'sso':
       case 'webvpn':
-        data = await handleLifeGroupCommand(group, subArgs, flags, life, secretCollector);
+      case 'notice':
+      case 'mail':
+        data = await handleLifeGroupCommand(group, subArgs, flags, life, secretCollector, auth, reserveLib);
         break;
       default:
         throw new AppError('input', `未知命令组：${group}`, {
