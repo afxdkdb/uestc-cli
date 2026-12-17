@@ -387,6 +387,27 @@ export class UestcAuth {
     };
   }
 
+  async startDashboardReauth() {
+    const ctx = this.getPendingReauth();
+    if (!ctx.availableMethods.some(m => m.kind === 'wechat')) throw new AppError('input', '未开放微信二次认证');
+    const started = await startWechatSession(this.http, {
+      mode: 'reauth', reauthService: ctx.service, skipTmpReauth: false, endpoints: this.wechatEndpoints,
+    });
+    this.state.pendingWechat = started.pending;
+    this.persist();
+    return started.qrUrl;
+  }
+
+  finishDashboardReauth(): void {
+    this.cookies.keepOnlyDomains(new Set([new URL(this.authBase).hostname.toLowerCase()]), true);
+    delete this.state.principal;
+    delete this.state.savedPassword;
+    delete this.state.pendingReauth;
+    delete this.state.pendingWechat;
+    this.resetAccountLocalCaches();
+    this.persist();
+  }
+
   async mfaVerify(options: {
     methodId?: number;
     code?: string;
@@ -578,14 +599,7 @@ export class UestcAuth {
     }
 
     // 微信换号登录成功后清除旧账号遗留的子系统 Cookie（仅保留认证主机与受信任 BFP）及本地缓存
-    const authHost = new URL(this.authBase).hostname.toLowerCase();
-    this.cookies.keepOnlyDomains(new Set([authHost]), true);
-    delete this.state.principal;
-    delete this.state.savedPassword;
-    delete this.state.pendingReauth;
-    delete this.state.pendingWechat;
-    this.resetAccountLocalCaches();
-    this.persist();
+    this.finishDashboardReauth();
   }
 
   async pollWechatUntilDone(pending: PendingWechatState, maxWaitSec = 300): Promise<void> {

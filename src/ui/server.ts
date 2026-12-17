@@ -496,7 +496,7 @@ export async function startUiServer(
     }
 
     if (url.pathname.startsWith('/api/')) {
-      const isLogin = req.method === 'POST' && ['/api/login/start', '/api/login/poll'].includes(url.pathname);
+      const isLogin = req.method === 'POST' && ['/api/login/start', '/api/login/poll','/api/login/send','/api/login/verify','/api/login/wechat'].includes(url.pathname);
       if ((backgroundBusy && isLogin) || login.busy() || (isLogin && requests > 1)) {
         throw new AppError('service', '有请求尚未完成，请稍后重试');
       }
@@ -510,7 +510,7 @@ export async function startUiServer(
         options.tray?.({reset:true});
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
-        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined);
+        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined, url.pathname.slice('/api/login/'.length), postBody);
         if ('status' in data && data.status === 'authenticated') academicSync.restore();
         sendJson(res, 200, { ok: true, data }, extraSecrets());
         return;
