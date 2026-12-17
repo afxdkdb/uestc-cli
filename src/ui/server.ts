@@ -4,6 +4,7 @@ import { trayPayload, type TraySink } from './tray.js';
 import { currentAcademic, calendarEntry, labelOf } from '../modules/terms.js';
 import { studentMailSession } from './mail-session.js';
 import { academicService, createAcademicAccess } from './academicAccess.js';
+import { importAcademic, IMPORT_LIMIT } from './academicImport.js';
 import { campusQuery } from './queries.js';
 import { studentNotice } from '../modules/news.js';
 import { dashboardLogin, sessionHealth } from './login.js';
@@ -175,21 +176,21 @@ function loadOwnAcademicCache(deps: UiServerDeps): AcademicCacheStore {
   return currentAcademic(raw, cal.currentTerm, deps.auth.getCachedSemesters()?.items);
 }
 
-async function limitedRequestBody(req: http.IncomingMessage): Promise<Buffer> {
+async function limitedRequestBody(req: http.IncomingMessage, limit = MAX_POST_BODY_BYTES): Promise<Buffer> {
   const chunks: Buffer[] = [];
   const cl = req.headers['content-length'];
   if (cl !== undefined) {
     const parsed = Number.parseInt(Array.isArray(cl) ? (cl[0] ?? '') : cl, 10);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_POST_BODY_BYTES) {
-      throw new AppError('input', `请求体过大或 Content-Length 非法（上限 ${MAX_POST_BODY_BYTES} 字节）`);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > limit) {
+      throw new AppError('input', `请求体过大或 Content-Length 非法（上限 ${limit} 字节）`);
     }
   }
   let received = 0;
   for await (const chunk of req) {
     chunks.push(Buffer.from(chunk));
     received += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(String(chunk));
-    if (received > MAX_POST_BODY_BYTES) {
-      throw new AppError('input', `请求体超过大小上限（${MAX_POST_BODY_BYTES} 字节）`);
+    if (received > limit) {
+      throw new AppError('input', `请求体超过大小上限（${limit} 字节）`);
     }
   }
   return Buffer.concat(chunks);
@@ -441,7 +442,7 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req);
+      postBody = await limitedRequestBody(req, url.pathname === '/api/academic/import' ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
@@ -670,6 +671,12 @@ export async function startUiServer(
       } finally {
         inboxWrites.delete(key);
       }
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/academic/import' && postBody) {
+      if (syncInFlight) throw new AppError('service', '正在同步教务数据，请稍后导入');
+      sendJson(res, 200, { ok: true, data: importAcademic(deps, postBody) }, extraSecrets());
       return;
     }
 

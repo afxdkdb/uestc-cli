@@ -314,7 +314,7 @@ export const preferences = String.raw`
       list.append(
         line(
           name,
-          fmt(t || stamps[k]),
+          sourceLabel(k) + fmt(t || stamps[k]),
           btn(['grade', 'room', 'bill'].includes(k) ? '前往查询' : '刷新', async (e) => {
             if (['grade', 'room', 'bill'].includes(k)) return open(k);
             e.currentTarget.disabled = true;

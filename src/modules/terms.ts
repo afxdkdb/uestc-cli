@@ -18,15 +18,20 @@ export function currentAcademic(
   const label = labelOf(term);
   const list = [cache.schedule, ...(cache.schedules || [])];
   const identify = (id: string) =>
-    list.find((s) => s?.semesterId === id)?.semesterLabel || known.find((t) => t.id === id)?.label;
+    list.find((s) => s?.semesterId === id)?.semesterLabel || known.find((t) => t.id === id)?.label ||
+    (/^\d{4}-\d{4}-[12]$/.test(id) ? id : undefined);
   const selected = list.find((s) => s && identify(s.semesterId) === label);
   const out = { ...cache };
   if (selected) out.schedule = selected;
   else if (out.schedule && identify(out.schedule.semesterId)) delete out.schedule;
   const id = out.schedule?.semesterId || known.find((s) => s.label === label)?.id;
-  const exams = [cache.exams, ...(cache.papers || [])].find(
-    (e) => e && (id ? e.semesterId === id : !identify(e.semesterId) || identify(e.semesterId) === label)
-  );
+  const exams = [cache.exams, ...(cache.papers || [])].find((e) => {
+    if (!e) return false;
+    if (e.semesterId === id || e.semesterId === label) return true;
+    if (id && id !== label) return false;
+    const examLabel = identify(e.semesterId);
+    return examLabel === label || (!id && !examLabel);
+  });
   if (exams) out.exams = exams;
   else delete out.exams;
   return out;

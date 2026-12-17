@@ -1,4 +1,5 @@
 export const syncTools = String.raw`
+  const sourceLabel = key => state.brief?.cacheStatus?.[key + 'Imported'] ? '导入 ' : '';
   const type = $('deskExamType');
   $('syncExamsOnly').onclick = () =>
     partial('exams')
@@ -18,7 +19,7 @@ export const syncTools = String.raw`
       const button = el('button', {
         type: 'button',
         text:
-          title + ' · ' + (pendingModules.has(key) ? '加载中' : moduleErrors.has(key) ? '重试' : fmt(stamps[key])),
+          title + ' · ' + (pendingModules.has(key) ? '加载中' : moduleErrors.has(key) ? '重试' : sourceLabel(key) + fmt(stamps[key])),
         title: moduleErrors.get(key) || '单独刷新' + title,
       });
       button.disabled = pendingModules.has(key);
@@ -140,13 +141,14 @@ export const syncTools = String.raw`
     }
     showUpdates();
   }
-  async function partial(key, requestedType = type.value, semesterId) {
+  async function partial(key, requestedType = type.value, semesterId, saveImport) {
     if (busy || pendingMessageReads.size || $('loginDialog').open) throw Error('请等待当前操作完成');
     setBusy(true);
     try {
       if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key);
       const b = state.brief;
-      await apiPost(
+      if (saveImport) await saveImport();
+      else await apiPost(
         '/api/academic/' +
           key +
           '?type=' +
@@ -176,7 +178,10 @@ export const syncTools = String.raw`
       makeIndex();
       updateTrips();
       lastMinute = '';
-      stamps[key] = Date.now();
+      stamps[key] = b.cacheStatus?.[key + 'SyncedAt'] || Date.now();
+      if (saveImport && !$('problem').hidden && $('problem').textContent.includes('HTTP 202')) {
+        $('problem').textContent = '在线同步未完成。' + (key === 'schedule' ? '课表' : '考表') + '已从教务网页导入。';
+      }
       showUpdates();
       renderAll();
     } finally {
@@ -300,6 +305,7 @@ export const syncTools = String.raw`
       termList = [];
       if (modal.open) modal.close();
     }
+    $('importSchedule').hidden = $('importExams').hidden = !!state.mode || !owner;
     nowDay = b.beijingDate || bj().slice(0, 10);
     nowTime = b.beijingTime || bj().slice(11, 16);
     state.clock = nowTime;
@@ -341,6 +347,7 @@ export const syncTools = String.raw`
     tileDetail,
     hydrate,
     partial,
+    openAcademicImport,
     pendingModules,
     moduleErrors,
     examTag,

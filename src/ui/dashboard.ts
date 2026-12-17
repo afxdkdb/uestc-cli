@@ -28,6 +28,7 @@ import { spending } from './spending.js';
 import { preferences } from './preferences.js';
 import { mailPanel } from './mailPanel.js';
 import { inboxTools } from './inboxTools.js';
+import { importPanel } from './importPanel.js';
 import { syncTools } from './syncTools.js';
 import { upgradesStyle } from './upgradesStyle.js';
 import { deskStyle } from './deskStyle.js';
@@ -315,7 +316,7 @@ ${staticCspMeta}
         </div>
         <button class="link" data-export="schedule">${icon('download')}导出课表</button>
       </div>
-      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="btnCoursePlan">管理课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
+      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="btnCoursePlan">管理课表</button><button class="link" id="importSchedule" hidden>导入课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
       <div class="drawer" id="courseDrawer"></div>
       <div class="tt-wrap" id="ttContainer" role="region" aria-label="每周课程，左右滚动查看各天" tabindex="0"></div>
     </article>
@@ -352,6 +353,7 @@ ${staticCspMeta}
         <option value="3">补考</option><option value="4">缓考</option></select></label>
         <button class="desk-btn" data-desk="revision">复习计划</button>
         <button class="desk-btn" id="syncExamsOnly">更新考表</button>
+        <button class="desk-btn" id="importExams" hidden>导入考表</button>
         <button class="desk-btn" data-desk="grade">成绩与绩点</button>
         <button class="desk-btn" data-desk="room">查空教室</button></div><div id="termUpdate" hidden></div>`}
       <div id="allExamsList"></div>
@@ -628,6 +630,11 @@ ${bootstrapCode}
         text: vpn ? '打开学校 WebVPN' : '打开本科教务系统',
         target:'_blank', rel:'noopener noreferrer', className:'link'
       }));
+      if (box === $('problem') && state.brief?.principal) {
+        box.append(' 浏览器验证不会同步到控制台。', el('button', {
+          type:'button', className:'link', text:'从教务网页导入', onclick:() => desk.openAcademicImport('schedule', vpn)
+        }));
+      }
     }
   }
 
@@ -1631,6 +1638,7 @@ ${bootstrapCode}
       const data = await loadDashboard();
       if (warning) {
         $('problem').textContent = warning;
+        if (warning.includes('HTTP 202')) academicHelp($('problem'), {kind:'captcha',message:warning});
         $('problem').hidden = false;
       }
       if (type === 'refresh' && !data.local) await desk?.refreshMailbox();
@@ -1765,7 +1773,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, syncTools].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

@@ -967,6 +967,66 @@ it('distinguishes EAMS verification from expired login and exposes route prefere
     'EAMS help passed', ['--virtual-time-budget=3000']);
 });
 
+it('offers local import after HTTP 202, previews pasted data and only commits on confirmation', {skip: !browser},()=>{
+  const html=renderDashboardHtml({nonce});
+  const mock=`<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let syncs=0,previewed=0,committed=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      let data;
+      if(path==='/api/dashboard')data={brief,health:'active',courses:[]};
+      if(path==='/api/eams/sync'){
+        syncs++;
+        return {ok:false,json:async()=>({ok:false,error:{kind:'captcha',message:'直连 HTTP 202'}})};
+      }
+      if(path==='/api/academic/import'){
+        const r=JSON.parse(opts.body);
+        if(!r.owner || !(r.html.includes('TD12_0') || r.html.startsWith('activity = new TaskActivity(')) ||
+           r.html.includes('discard')) throw Error('unexpected data');
+        if(!r.confirm) {
+          previewed++;
+          data={preview:'preview',semesterLabel:'2026-2027-1',previous:2,retained:0,rows:[['测试课程','1-3周','周二','教室']]};
+        }else if(r.confirm==='preview'){
+          committed++;
+          data={saved:true};
+        }
+      }
+      if(path==='/api/campus/local')data={brief:{...brief,cacheStatus:{...brief.cacheStatus,scheduleImported:true,scheduleSyncedAt:1}},exams:[],courses:${JSON.stringify(courses)}};
+      return {ok:true,json:async()=>({ok:true,data})};
+    }
+  </script>`;
+  const probe=`<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const find=s=>document.querySelector(s), wait=()=>new Promise(done=>setTimeout(done,80));
+      try{
+        await wait();
+        find('#btnSync').click(); await wait();
+        find('#problem button').click();
+        const dialog=find('#academicImport');
+        if(!dialog?.open)throw Error('no import');
+        const save=find('#academicImport .primary');
+        if(!save.disabled) throw Error('missing preview guard');
+        const paste=html=>{
+          const data=new DataTransfer();
+          data.setData('text/html',html);
+          find('#academicImport textarea').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true}));
+        };
+        paste('discard<td id="TD12_0" title="测试课程">'); await wait();
+        if(save.disabled || previewed!==1 || committed || !dialog.innerText.includes('测试课程'))throw Error('bad preview '+dialog.innerText);
+        paste('<p>login</p>');await wait();
+        if(!save.disabled || previewed!==1)throw Error('stale preview');
+        paste('<script>discard; activity = new TaskActivity("a");table0.marshalTable();</scr'+'ipt>');await wait();
+        if(previewed!==2 || save.disabled) throw Error('missing first activity');
+        save.click();await wait();
+        if(dialog.open || committed!==1 || syncs!==1 || !find('#deskUpdates').innerText.includes('导入')) throw Error('save failed '+dialog.textContent);
+        document.body.textContent='academic import passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'academic import passed',['--virtual-time-budget=3000']);
+});
+
 it('groups all semesters, searches locally and keeps the query across grade views', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">
