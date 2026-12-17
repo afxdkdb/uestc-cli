@@ -82,7 +82,7 @@ export const coursePlan = String.raw`
   async function compareSchedule(manual = false) {
     const id = state.brief.cacheStatus?.semesterId;
     const account = owner;
-    if (!id || !account || checkingPlan || state.health !== 'active')
+    if (!/^\d+$/.test(id) || !account || checkingPlan || state.health !== 'active')
       return manual && notifyUI('请先登录并同步本学期课表');
     if (
       !manual &&

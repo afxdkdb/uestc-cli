@@ -425,6 +425,7 @@ h1 {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+#academicImport,
 #noticeDialog,
 #exportDialog {
   width: min(450px, calc(100vw - 28px));
@@ -438,6 +439,15 @@ h1 {
   box-shadow: 0 24px 84px #17163836;
   overscroll-behavior: contain;
 }
+#academicImport { width: min(650px, calc(100vw - 28px)); padding: clamp(16px, 4vw, 26px); }
+#academicImport[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+#academicImport textarea { color: var(--text); border: 1px dashed var(--accent-text); background: var(--accent-soft); border-radius: 12px; padding: 16px; font: inherit; resize: none; }
+#academicImport textarea::placeholder { color: var(--accent-text); }
+#academicImport input { max-width: 100%; }
+#academicImport .desk-scroll { max-height: 30vh; overflow: auto; }
+#academicImport [role=status] { color: var(--accent-text); font-weight: 600; }
+#academicImport [role=status]:empty, #academicImport .desk-sensitive:empty { display: none; }
+#academicImport::backdrop,
 #noticeDialog::backdrop,
 #exportDialog::backdrop { background: #12172f58; backdrop-filter: blur(4px); }
 #noticeDialog {

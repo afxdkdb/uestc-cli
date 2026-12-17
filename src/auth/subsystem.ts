@@ -1,5 +1,7 @@
 import { AppError } from '../core/errors.js';
 import type { SafeHttpClient, SafeResponse } from '../core/http.js';
+import { parseAttributes, stripHtmlTags } from '../core/html.js';
+import { toWebVpnUrl } from '../core/webvpn.js';
 import { redactUrl } from '../core/redact.js';
 import type { UestcAuth } from './idas.js';
 import { isReauthUrl } from './reauth.js';
@@ -98,6 +100,35 @@ export function assertNotAntiBotChallenge(resp: SafeResponse, label: string): vo
   }
 }
 
+// EAMS sometimes returns a successful HTTP response containing only a
+// duplicate-login notice. It has already closed the previous login at this point.
+const EAMS_LOGIN = 'https://eams.uestc.edu.cn/eams/login.action';
+
+function isDuplicateLogin(resp: SafeResponse): boolean {
+  if (resp.status !== 200 || !resp.body.includes('重复登录')) return false;
+  const text = stripHtmlTags(resp.body);
+  return text.includes('重复登录') && text.includes('已将之前的登录踢出');
+}
+
+function canContinueEams(resp: SafeResponse, vpn: boolean): boolean {
+  const route = (url: string) => vpn ? toWebVpnUrl(url) : url;
+  const source = new URL(resp.url);
+  if (source.origin + source.pathname !== route(EAMS_LOGIN)) return false;
+  const links = [...resp.body.matchAll(/(<a\b[^>]*>)([\s\S]*?)<\/a>/gi)];
+  if (links.length !== 1 || !/^(点击此处|继续|点击此处继续)$/.test(stripHtmlTags(links[0]![2]!))) return false;
+  const href = parseAttributes(links[0]![1]!).href;
+  if (!href) return false;
+  try {
+    // Some notices still spell the link as HTTP. Never request it verbatim,
+    // forward a query string, or use a proxy destination supplied by the page.
+    const target = new URL(href, source).href;
+    const legacy = EAMS_LOGIN.replace('https:', 'http:');
+    return [EAMS_LOGIN, legacy, route(EAMS_LOGIN), route(legacy)].includes(target);
+  } catch {
+    return false;
+  }
+}
+
 export class SubsystemManager {
   private readonly http: SafeHttpClient;
   private readonly inFlightReady = new Map<string, Promise<{ url: string; status: number }>>();
@@ -181,8 +212,19 @@ export class SubsystemManager {
       return this.ensureWebVpnReady();
     }
     const entry = SUBSYSTEM_REGISTRY[name];
-    const resp = await this.http.get(entry.ssoUrl, { channel: 'campus' });
+    let resp = await this.http.get(entry.ssoUrl, { channel: 'campus' });
     assertNotAntiBotChallenge(resp, entry.label);
+    if (name === 'eams' && isDuplicateLogin(resp)) {
+      if (!canContinueEams(resp, this.http.useWebVpn))
+        throw new AppError('security', '教务系统提示重复登录，无法确认继续链接，请在官方页面核实。');
+      resp = await this.http.get(EAMS_LOGIN, { channel: 'campus' });
+      assertNotAntiBotChallenge(resp, entry.label);
+      if (isDuplicateLogin(resp))
+        throw new AppError('service', '教务系统仍提示重复登录，请结束其他教务会话后重试。');
+    }
+    if (name === 'eams' && resp.status !== 200 && !looksUnauthenticated(resp)) {
+      throw new AppError(resp.status === 403 ? 'security' : 'service', '教务登录未完成（HTTP ' + resp.status + '）');
+    }
     if (looksUnauthenticated(resp)) {
       throw new AppError(
         'unauthenticated',

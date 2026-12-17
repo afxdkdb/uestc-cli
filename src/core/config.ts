@@ -91,6 +91,7 @@ export interface AcademicCacheStore {
     semesterId: string;
     semesterLabel?: string;
     syncedAt: number;
+    imported?: boolean;
     courses: Array<{
       courseId: string;
       courseName: string;
@@ -105,6 +106,7 @@ export interface AcademicCacheStore {
     semesterId: string;
     examType: string;
     syncedAt: number;
+    imported?: boolean;
     exams: Array<{
       courseCode?: string;
       courseName: string;

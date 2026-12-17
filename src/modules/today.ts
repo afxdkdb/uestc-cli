@@ -65,6 +65,8 @@ export interface TodayBriefReport {
   tomorrowWeek?: number | null;
   upcomingExams: UpcomingExamEntry[];
   cacheStatus: {
+    scheduleImported?: boolean;
+    examsImported?: boolean;
     hasSchedule: boolean;
     scheduleSyncedAt?: number;
     scheduleCourseCount: number;
@@ -431,6 +433,8 @@ export class TodayService {
       tomorrowWeek: tomorrowCal.currentWeek,
       upcomingExams,
       cacheStatus: {
+        ...(cache.schedule?.imported ? { scheduleImported: true } : {}),
+        ...(cache.exams?.imported ? { examsImported: true } : {}),
         hasSchedule: Boolean(cache.schedule),
         ...(cache.schedule?.syncedAt !== undefined ? { scheduleSyncedAt: cache.schedule.syncedAt } : {}),
         scheduleCourseCount: courses.length,

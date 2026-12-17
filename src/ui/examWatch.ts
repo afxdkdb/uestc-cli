@@ -125,6 +125,7 @@ export const examWatch = String.raw`
       result = examCheck,
       account = owner;
     if (!scope?.term || !owner || result.busy || $('loginDialog').open) return;
+    if (!/^\d+$/.test(scope.term)) return manual && notifyUI('本地导入的考表暂无教务编号，请先在线同步');
     if (
       !manual &&
       (!prefs.watchExams ||
