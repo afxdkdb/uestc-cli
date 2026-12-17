@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript';
 
@@ -186,7 +186,7 @@ async function runCliCheck() {
   if (!fs.existsSync(distDashboard)) {
     throw new Error('[check-ui-bundle] 缺少 dist/ui/dashboard.js，请先运行 npm run build');
   }
-  const { renderDashboardHtml } = await import(distDashboard);
+  const { renderDashboardHtml } = await import(pathToFileURL(distDashboard).href);
   verifyDashboardHtml('live', renderDashboardHtml({ nonce: 'verifyNonceLive123', progressive: true }));
   verifyDashboardHtml('static', renderDashboardHtml({ nonce: 'verifyNonceStatic123', staticSnapshot: staticFixture }));
   console.log('[check-ui-bundle] live & static dashboard bundles verified (all scripts, AST sinks, browser-only TS scope)');

@@ -204,6 +204,30 @@ uestc ui --profile campus2 --port 3722
 
 「今日总览」和「消息与校车」根据北京时间及内置工作日、周末参考时刻表，每分钟重新计算双向下一班车、候车分钟数和后续班次。当天停发后可在班车详情查看次日首班。倒计时按计划发车时间计算，临时调整以学校通知和预约系统为准。跨日后按页面提示刷新课程和考试数据。
 
+## 离线选课规划
+
+将下面的模拟数据保存为 `plan.json`，运行 `uestc eams planner ./plan.json`。使用本地源码时运行 `node dist/bin/uestc.js eams planner ./plan.json`。无需登录，不会提交或退选。候选班可先用 `uestc eams courses` 查找，平台、限选资格和实际班号需以选课页为准。
+
+```json
+{
+  "creditLimit": 32,
+  "courses": [
+    {"id":"X001.01","name":"实验","teacher":"甲","credits":1,"platform":"A","slots":[{"day":3,"start":9,"end":10,"weeks":[2,4]}]},
+    {"id":"X002.02","name":"数学","teacher":"乙","credits":4,"platform":"A","weight":40,"slots":[{"day":3,"start":9,"end":10,"weeks":[1,3]}],"exam":["2027-06-10T09:00","2027-06-10T11:00"]},
+    {"id":"X003.01","name":"统一安排","teacher":"","credits":2,"platform":"fixed","slots":[]}
+  ],
+  "alternatives":[{"id":"X001.03","teacher":"丙","slots":[{"day":3,"start":9,"end":10,"weeks":[1,3]}]}],
+  "history":[{"id":"X001.09","teacher":"甲","term":"2025-2026-2","minimum":8}]
+}
+```
+
+- `courses` 每门选一个班。周一为 1，节次含两端，按实际周次拆分时段。考试用校区当地时间，首尾相接不算冲突。空时段和未填考试分别进入 `unknownSchedule`、`unknownExams`。即使 `conflicts` 为空也应核实这些项。
+- A、B、C 各 100 分。预排课用 `fixed`，只计学分和时段。整数 `weight` 锁定 0–100 分。其他课按 `priority`（1–1000）比例分配余分，最大余数法取整。全部锁定时保留余额。默认学分上限 32，超限见 `overLimit`。
+- 可选的 `history` 来自自行整理的教务通记录，按点号前课程代码及教师全名匹配。仅导入想参考的学期。未指定优先级时用匹配记录中最高的最低权重加 1，缺数据用 10。此规则用于分配预算，不预测中签率。
+- `alternatives` 逐个替换同课的一个教学班，继承平台和投分设置，考试需另填。替换可能改变同平台其他课程的自动投分，请查看每个备选的 `platformWeights`。依次按冲突数、未知上课与考试项、占用天数、每天首末课间空节总数升序排列，不自动改选。示例中原方案单双周错开，改选 X001.03 后有冲突。
+- 方案含个人课表，请保存在仓库外。
+
+
 ## 文件导出
 
 ### 课表、考表和校历

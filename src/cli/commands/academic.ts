@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { planCourses } from '../../modules/course-planner.js';
 import { AppError } from '../../core/errors.js';
 import type { EamsService } from '../../modules/eams.js';
 import type { GradService } from '../../modules/grad.js';
@@ -13,8 +15,20 @@ export async function handleEamsCommand(
   if (!action) {
     throw new AppError(
       'input',
-      '缺少 eams 子命令（sync / semesters / schedule / grades / gpa / exams / profile / classroom / plan / courses / eval / textbooks / elect-log / restudy / payment）'
+      '缺少 eams 子命令（sync / semesters / schedule / grades / gpa / exams / profile / classroom / plan / planner / courses / eval / textbooks / elect-log / restudy / payment）'
     );
+  }
+
+  if (action === 'planner') {
+    const file = subArgs[1];
+    if (!file) throw new AppError('input', '用法：uestc eams planner <方案.json>');
+    let input: unknown;
+    try {
+      input = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+    } catch {
+      throw new AppError('input', '无法读取方案，请检查文件路径和 JSON 格式');
+    }
+    return planCourses(input);
   }
 
   if (action === 'sync') {
