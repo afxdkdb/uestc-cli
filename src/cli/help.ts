@@ -94,6 +94,7 @@ export function renderGroupHelp(group: string): string {
   uestc eams exams [--semester <id>] [--type 1|2|3|4|all] [--offline | --refresh] [--ics <file> | --xlsx <file>]
   uestc eams profile
   uestc eams classroom [--date YYYY-MM-DD] [--campus <id>] [--building <id>] [--sections 1-2]
+  uestc eams planner <方案.json>                     （离线选课、权重分配与冲突检查）
   uestc eams plan                                    （培养方案与毕业学分完成情况）
   uestc eams courses [--keyword <词>] [--teacher <师>] [--weekday 1-7] （全校开课与蹭课检索）
   uestc eams eval [--semester <id>]                  （学期教学评教状态检测）

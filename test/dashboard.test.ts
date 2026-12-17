@@ -109,6 +109,7 @@ function isExecutableFile(filePath: string): boolean {
 }
 
 function probeHeadlessBrowser(executable: string): boolean {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-browser-probe-'));
   try {
     execFileSync(
       executable,
@@ -117,14 +118,18 @@ function probeHeadlessBrowser(executable: string): boolean {
         '--disable-gpu',
         '--no-first-run',
         '--no-default-browser-check',
+        '--disable-background-networking',
+        '--user-data-dir=' + profile,
         '--dump-dom',
         'about:blank',
       ],
-      { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000 }
+      { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }
     );
     return true;
   } catch {
     return false;
+  } finally {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 

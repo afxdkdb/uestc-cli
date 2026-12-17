@@ -136,6 +136,7 @@ uestc eams gpa --webvpn
 uestc eams exams --webvpn [--type 1|2|3|4|all] [--offline | --refresh] [--ics exams.ics | --xlsx exams.xlsx]
 uestc eams profile --webvpn
 uestc eams classroom --webvpn [--date YYYY-MM-DD] [--campus <id>] [--building <id>] [--sections 1-2]
+uestc eams planner ./plan.json         # 离线规划，不提交；未知排课和考试须单独核实
 uestc eams plan --webvpn                      # 培养方案毕业学分完成度与缺失模块
 uestc eams courses --webvpn [--keyword 数学] [--teacher 张] [--weekday 1] # 全校本科开课与蹭课检索
 uestc eams eval --webvpn [--semester <id>]    # 学期教学评教开放与待评状态
