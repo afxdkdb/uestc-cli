@@ -147,6 +147,7 @@ ${staticCspMeta}
 #selectionDialog .lesson,#selectionDialog .clash{display:block;padding:6px;border-radius:7px;background:var(--bg);color:var(--accent)}
 #selectionDialog .clash{color:#b73818;background:#ffebd5}
 #selectionDialog button:disabled{opacity:.5}
+#main:not([data-page="today"]):not([data-page="schedule"]) :is(#btnSync,#openSelection){display:none!important}
 </style>
 </head>
 <body>
@@ -825,7 +826,7 @@ ${bootstrapCode}
         ]
           .filter(Boolean)
           .join(' · ')
-      : '查看电量记录';
+      : (b.degraded || []).find(x=>x.startsWith('power('))?.slice(6,-1) || '查看电量记录';
     add(
       'power',
       'purple',

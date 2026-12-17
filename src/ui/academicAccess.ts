@@ -39,7 +39,7 @@ async function detectRoute(deps: UiServerDeps): Promise<'direct' | 'webvpn'> {
 
 export function createAcademicAccess(deps: UiServerDeps) {
   // An explicit CLI option, configured VPN or custom test server takes precedence.
-  const fixed = deps.auth.http?.useWebVpn ? 'webvpn' : deps.directEams || deps.eamsBase ? 'direct' : undefined;
+  const fixed = deps.auth.http?.useWebVpn ? 'webvpn' : deps.directEams || deps.eamsBase ? 'direct' : deps.preferEamsVpn ? 'webvpn' : undefined;
   let mode: Route = fixed ?? 'auto';
   let vpn: EamsService | undefined;
   let selection: Promise<'direct' | 'webvpn'> | undefined;
@@ -60,7 +60,7 @@ export function createAcademicAccess(deps: UiServerDeps) {
       reset();
     },
     async service() {
-      if (fixed) return deps.eams;
+      if (fixed && (fixed === 'direct' || deps.auth.http.useWebVpn)) return deps.eams;
       let route: Route = mode;
       if (mode === 'auto') {
         if (!selection || Date.now() >= expires) {

@@ -46,6 +46,7 @@ export interface UiServerDeps {
   today: TodayService;
   eamsBase?: string;
   directEams?: boolean;
+  preferEamsVpn?: boolean;
   academicAccess?: ReturnType<typeof createAcademicAccess>;
 }
 

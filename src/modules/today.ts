@@ -287,7 +287,13 @@ export class TodayService {
       if (settled[0].status === 'fulfilled') {
         livePower = settled[0].value;
       } else {
-        degraded.push('power(实时查询失败，回退本地历史)');
+        // The portal can briefly report no room while establishing the SSO session.
+        if (settled[0].reason?.message === '学生住宿信息不存在') {
+          try { livePower = await this.power.query(); } catch { /* Keep the original diagnostic. */ }
+          if (!livePower) degraded.push('power(学校门户暂未返回住宿信息，请稍后刷新)');
+        } else {
+          degraded.push('power(电费实时查询失败，请稍后刷新)');
+        }
       }
 
       if (settled[1].status === 'fulfilled') {
