@@ -81,16 +81,14 @@ export function looksAntiBotChallenge(resp: SafeResponse): boolean {
 
 export function assertNotAntiBotChallenge(resp: SafeResponse, label: string): void {
   if (looksAntiBotChallenge(resp)) {
-    const viaWebVpn = resp.url.includes('webvpn.uestc.edu.cn');
+    const viaWebVpn = new URL(resp.url).hostname === 'webvpn.uestc.edu.cn';
     throw new AppError(
       'captcha',
-      viaWebVpn
-        ? `「${label}」经 WebVPN 访问时返回 HTTP ${resp.status} 安全网关挑战页（未返回业务数据）`
-        : `「${label}」返回 HTTP ${resp.status} 安全网关挑战页，当前直连通道被拦截（未返回业务数据）`,
+      `「${label}」${viaWebVpn ? 'WebVPN' : '直连'}收到安全验证页（HTTP ${resp.status}），未取得业务数据。请在学校官方页面完成验证，稍后重试。`,
       {
         hint: viaWebVpn
-          ? '教务网关偶发限流或节点挑战，请等待几秒后重试，或在浏览器中操作'
-          : '请尝试加上 --webvpn 通过学校 WebVPN 通道访问，或在校园网内/浏览器中操作',
+          ? '请打开 https://webvpn.uestc.edu.cn/ 核实访问权限，完成学校要求的验证后再试'
+          : '请在学校官方页面核实访问权限并完成安全验证后再试',
         details: {
           status: resp.status,
           url: redactUrl(resp.url),

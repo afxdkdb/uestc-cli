@@ -123,14 +123,13 @@ export const syncTools = String.raw`
   async function hydrate(connected) {
     moduleErrors.clear();
     const list = connected ? ['card', 'inbox', 'power', 'profile', 'loans', 'news'] : ['news'];
-    const b = state.brief;
+    // Portal cookies can outlive the central login. Check IDAS separately before EAMS reads.
+    const session = apiGet('/api/session').catch(() => ({ health: 'unknown' }));
     const tasks = list.map((k) => moduleLoad(k));
     renderKpis();
     await Promise.allSettled(tasks);
-    state.health =
-      connected && (b.ecard || b.inbox)
-        ? 'active'
-        : (await apiGet('/api/session').catch(() => ({ health: 'unknown' }))).health;
+    const health = (await session).health;
+    state.health = health || 'unknown';
     sessionBanner(state.health);
     scheduleTray();
     renderKpis();

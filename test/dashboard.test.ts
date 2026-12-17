@@ -921,6 +921,52 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
 });
 
+it('distinguishes EAMS verification from expired login and exposes route preferences', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    let route = 'auto', expired = false, attempts = 0;
+    const brief = ${JSON.stringify(snapshot.brief)};
+    window.fetch = async (url, options) => {
+      const {pathname, searchParams} = new URL(url, 'http://localhost');
+      let data = {};
+      if (pathname === '/api/dashboard') data = {brief, health:'active', courses:[]};
+      if (pathname === '/api/campus/terms') data = [];
+      if (pathname === '/api/academic/route') {
+        if (options.method === 'POST') route = searchParams.get('mode');
+        data = {mode:route, selected:route, fixed:false};
+      }
+      if (pathname === '/api/eams/sync' || pathname === '/api/campus/grades') {
+        attempts++;
+        const error = expired ? {kind:'unauthenticated', message:'请重新登录'} : {kind:'captcha',message:'WebVPN 安全验证 HTTP 202'};
+        return {ok:false, json: async () => ({ok:false,error})};
+      }
+      return {ok:true, json: async () => ({ok:true, data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const find = (s) => document.querySelector(s);
+      const wait = () => new Promise(resolve => setTimeout(resolve, 60));
+      try {
+        await wait();
+        find('#btnSync').click(); await wait();
+        if (find('#problem a')?.hostname !== 'webvpn.uestc.edu.cn' || attempts !== 1) throw Error('unhandled challenge');
+        find('[data-desk=settings]').click(); await wait();
+        const option = find('select[aria-label="本科教务连接"]');
+        if (option.disabled || option.value !== 'auto') throw Error('missing route');
+        option.value = 'direct'; option.dispatchEvent(new Event('change')); await wait();
+        if (route !== 'direct' || option.disabled) throw Error('route not applied');
+        expired = true;
+        find('[data-desk=grade]').click(); await wait();
+        if (find('#deskContent [role=status] button')?.textContent !== '重新登录') throw Error('missing login button');
+        document.body.textContent = 'EAMS help passed';
+      } catch (e) { document.body.textContent = e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'EAMS help passed', ['--virtual-time-budget=3000']);
+});
+
 it('groups all semesters, searches locally and keeps the query across grade views', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

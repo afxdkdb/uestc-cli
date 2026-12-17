@@ -6,7 +6,7 @@ import {
 } from '../auth/subsystem.js';
 import type { AcademicCacheStore } from '../core/config.js';
 import { AppError } from '../core/errors.js';
-import type { SafeHttpClient } from '../core/http.js';
+import type { SafeHttpClient, SafeResponse } from '../core/http.js';
 import {
   decodeHtmlEntities,
   extractHtmlTables,
@@ -755,7 +755,38 @@ export function buildExamIcsEvents(exams: readonly ExamItem[]): {
   return { events, skippedUnparseable: skipped };
 }
 
+function checkEamsResponse(response: SafeResponse) {
+  // A challenge can itself be served at a login URL. Never try a silent login for it.
+  assertNotAntiBotChallenge(response, '本科教务系统 (EAMS)');
+  if (looksUnauthenticated(response)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
+  if (response.status === 403) throw new AppError('security', '教务系统拒绝了本次查询（403），请到教务系统确认权限。');
+  if (response.status !== 200) {
+    throw new AppError('service', '教务系统暂时不可用（HTTP ' + response.status + '）');
+  }
+}
+
+function needsUserAction(err: unknown) {
+  return err instanceof AppError && ['captcha', 'unauthenticated', 'mfa_required', 'security'].includes(err.kind);
+}
+
 export class EamsService {
+  private challenge?: { until: number; error: AppError; owner: string | undefined };
+
+  private async read<T>(query: () => Promise<T>): Promise<T> {
+    const owner = this.auth.getPrincipal();
+    if (this.challenge && this.challenge.owner === owner && Date.now() < this.challenge.until) {
+      throw this.challenge.error;
+    }
+    try {
+      return await this.subsystems.withReadRetry('eams', query);
+    } catch (error) {
+      if (error instanceof AppError && error.kind === 'captcha' && error.details?.status === 202) {
+        this.challenge = { owner, until: Date.now() + 60000, error };
+      }
+      throw error;
+    }
+  }
+
   private readonly http: SafeHttpClient;
 
   constructor(
@@ -777,7 +808,7 @@ export class EamsService {
   }
 
   async listSemesters(seedValue = '183'): Promise<SemesterInfo[]> {
-    const list = await this.subsystems.withReadRetry('eams', async () => {
+    const list = await this.read(async () => {
       const resp = await this.http.postForm(
         `${this.eamsBase}/dataQuery.action`,
         {
@@ -788,10 +819,7 @@ export class EamsService {
         },
         { channel: 'campus' }
       );
-      if (looksUnauthenticated(resp)) {
-        throw new AppError('unauthenticated', 'EAMS 会话已过期');
-      }
-      assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
+      checkEamsResponse(resp);
       return parseSemestersLiteral(resp.body);
     });
     if (list.length > 0) {
@@ -896,14 +924,11 @@ export class EamsService {
         fromCache = true;
         syncedAt = cache.schedule.syncedAt;
       } else {
-        courses = await this.subsystems.withReadRetry('eams', async () => {
+        courses = await this.read(async () => {
           const entry = await this.http.get(`${this.eamsBase}/courseTableForStd.action`, {
             channel: 'campus',
           });
-          if (looksUnauthenticated(entry)) {
-            throw new AppError('unauthenticated', 'EAMS 会话已过期');
-          }
-          assertNotAntiBotChallenge(entry, '本科教务系统 (EAMS)');
+          checkEamsResponse(entry);
           const ids = extractEamsStdIds(entry.body);
           const isWebVpn = this.http.useWebVpn;
           if (/^\d+$/.test(semesterId!)) {
@@ -928,10 +953,7 @@ export class EamsService {
             },
             { channel: 'campus' }
           );
-          if (looksUnauthenticated(resp)) {
-            throw new AppError('unauthenticated', 'EAMS 会话已过期');
-          }
-          assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
+          checkEamsResponse(resp);
           return parseEamsSchedule(resp.body);
         });
         if (options.requireResults && !courses.length) throw new AppError('service', '未返回课程，已保留本地课表');
@@ -1007,39 +1029,36 @@ export class EamsService {
 
     const semesterId = await this.resolveSemesterId(options.semesterId);
     if (options.usual) {
-      const items = await this.subsystems.withReadRetry('eams', async () => {
+      const items = await this.read(async () => {
         const resp = await this.http.postForm(
           `${this.eamsBase}/teach/grade/usual/usual-grade-std!search.action`,
           { 'semester.id': semesterId },
           { channel: 'campus' }
         );
-        if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
-        assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
+        checkEamsResponse(resp);
         return parseEamsUsualGrades(resp.body);
       });
       return { mode: 'usual', semesterId, count: items.length, items };
     }
 
-    const items = await this.subsystems.withReadRetry('eams', async () => {
+    const items = await this.read(async () => {
       const resp = await this.http.get(
         `${this.eamsBase}/teach/grade/course/person!search.action?semesterId=${encodeURIComponent(semesterId)}&projectType=`,
         { channel: 'campus' }
       );
-      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
-      assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
+      checkEamsResponse(resp);
       return parseEamsGrades(resp.body);
     });
     return { mode: 'semester', semesterId, count: items.length, items };
   }
 
   private async gradeHistoryPage(): Promise<string> {
-    return this.subsystems.withReadRetry('eams', async () => {
+    return this.read(async () => {
       const resp = await this.http.get(
         `${this.eamsBase}/teach/grade/course/person!historyCourseGrade.action?projectType=MAJOR`,
         { channel: 'campus' }
       );
-      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
-      assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
+      checkEamsResponse(resp);
       return resp.body;
     });
   }
@@ -1123,7 +1142,7 @@ export class EamsService {
         const types =
           requestedType === 'all' ? [1, 2, 3, 4] : [Number.parseInt(requestedType, 10)];
 
-        exams = await this.subsystems.withReadRetry('eams', async () => {
+        exams = await this.read(async () => {
           const all: ExamItem[] = [];
           for (let i = 0; i < types.length; i++) {
             if (i > 0) {
@@ -1134,8 +1153,7 @@ export class EamsService {
               `${this.eamsBase}/stdExamTable!examTable.action?examType.id=${t}&semester.id=${encodeURIComponent(semesterId!)}`,
               { channel: 'campus' }
             );
-            if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
-            assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
+            checkEamsResponse(resp);
             all.push(...parseEamsExams(resp.body, t));
           }
           return all;
@@ -1195,6 +1213,7 @@ export class EamsService {
       const list = await this.listSemesters();
       semestersCount = list.length;
     } catch (err) {
+      if (needsUserAction(err)) throw err;
       listSemFailed = true;
       warnings.push(`学期表同步失败：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -1214,6 +1233,7 @@ export class EamsService {
       const s = await this.getSchedule({ semesterId: targetSem, refresh: true, activate: !semesterId });
       coursesSynced = s.count;
     } catch (err) {
+      if (needsUserAction(err)) throw err;
       warnings.push(`课表同步失败：${err instanceof Error ? err.message : String(err)}`);
     }
     await new Promise((r) => setTimeout(r, 800));
@@ -1221,6 +1241,7 @@ export class EamsService {
       const e = await this.getExams({ semesterId: targetSem, examType, refresh: true, activate: !semesterId });
       examsSynced = e.count;
     } catch (err) {
+      if (!coursesSynced && needsUserAction(err)) throw err;
       warnings.push(`考表同步失败：${err instanceof Error ? err.message : String(err)}`);
     }
     return {
@@ -1233,12 +1254,11 @@ export class EamsService {
   }
 
   async getProfile(): Promise<{ profile: Record<string, string> }> {
-    const profile = await this.subsystems.withReadRetry('eams', async () => {
+    const profile = await this.read(async () => {
       const resp = await this.http.get(`${this.eamsBase}/stdDetail.action`, {
         channel: 'campus',
       });
-      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
-      assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
+      checkEamsResponse(resp);
       return parseEamsProfile(resp.body);
     });
     return { profile };
@@ -1273,7 +1293,7 @@ export class EamsService {
       }
     }
 
-    return this.subsystems.withReadRetry('eams', async () => {
+    return this.read(async () => {
       const params = new URLSearchParams({
         'classroom.campus.id': options.campusId ?? '',
         'classroom.building.id': options.buildingId ?? '',
@@ -1284,13 +1304,10 @@ export class EamsService {
       });
       const url = `${this.eamsBase}/classroom/apply/free!search.action`;
       const resp = await this.http.postForm(url, params, { channel: 'campus' });
-      if (looksUnauthenticated(resp)) throw new AppError('unauthenticated', 'EAMS 会话已过期');
-      assertNotAntiBotChallenge(resp, '本科教务系统 (EAMS)');
-
       if (resp.status === 403) {
         throw new AppError('service', '教务系统拒绝了空教室查询（403）。当前账号暂时无法核实空闲情况，请到教务系统确认权限。');
       }
-      if (resp.status !== 200) throw new AppError('service', '空教室查询失败，请稍后再试');
+      checkEamsResponse(resp);
       const tables = extractHtmlTables(resp.body);
       const target = tables.find((t) => t.headers.some((h) => h.includes('教室') || h.includes('容量')));
       if (!target) {

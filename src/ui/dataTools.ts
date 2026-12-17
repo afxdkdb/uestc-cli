@@ -226,13 +226,15 @@ export const dataTools = String.raw`
             status.textContent = hint + ' · ' + Math.round(performance.now() - start) + ' ms';
           } catch (e) {
             status.textContent =
-              e.kind === 'unauthenticated'
-                ? '请重新登录'
-                : e.kind === 'schema_changed'
-                  ? '接口格式已变化'
-                  : e.kind === 'security'
-                    ? '请从快捷方式重新打开控制台'
-                    : '请求失败，请检查网络、权限或服务状态';
+              e.kind === 'captcha'
+                ? '需在学校官方页面完成安全验证（HTTP 202）'
+                : e.kind === 'unauthenticated'
+                  ? '请重新登录'
+                  : e.kind === 'schema_changed'
+                    ? '接口格式已变化'
+                    : e.kind === 'security'
+                      ? '请核对服务权限或从快捷方式重新打开控制台'
+                      : '请求失败，请检查网络、权限或服务状态';
           }
         }
         run.disabled = false;

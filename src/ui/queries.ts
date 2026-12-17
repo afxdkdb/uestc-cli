@@ -1,21 +1,11 @@
 import { currentAcademic } from '../modules/terms.js';
 import { AppError } from '../core/errors.js';
 import { parseIsoDate } from '../core/ics.js';
-import { isLoopbackHost } from '../core/http.js';
-import { EamsService } from '../modules/eams.js';
-import { SubsystemManager } from '../auth/subsystem.js';
+import { academicService } from './academicAccess.js';
 import { getJwcNotices } from '../modules/jwc.js';
 import { extraNotices } from '../modules/news.js';
 import { renderBillsXlsx, renderGradesXlsx } from '../core/calendar-xlsx.js';
 import type { UiServerDeps } from './server.js';
-
-export function academicService(deps: UiServerDeps) {
-  if (deps.auth.http.useWebVpn || (deps.eamsBase && isLoopbackHost(new URL(deps.eamsBase).hostname))) {
-    return deps.eams;
-  }
-  const http = deps.auth.http.clone({ useWebVpn: true });
-  return new EamsService(deps.auth, new SubsystemManager(deps.auth, http), deps.eamsBase, http);
-}
 
 export async function campusQuery(deps: UiServerDeps, url: URL) {
   const query = url.searchParams;
@@ -24,7 +14,6 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
   const semesterId = query.get('term') || '';
   if (url.pathname !== '/api/campus/graduate' && semesterId && !/^\d{1,10}$/.test(semesterId))
     throw new AppError('input', '学期编号无效');
-  const academic = academicService(deps);
   switch (url.pathname) {
     case '/api/campus/jwc':
       return getJwcNotices(deps.auth.http);
@@ -56,14 +45,14 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
         !(examType === '1' || examType === '2' || examType === '3' || examType === '4' || examType === 'all')
       )
         throw new AppError('input', '请选择学期和考试类型');
-      return academic.getExams({ semesterId, examType, refresh: true, preview: true });
+      return (await academicService(deps)).getExams({ semesterId, examType, refresh: true, preview: true });
     }
     case '/api/campus/compare':
     case '/api/campus/week':
       if (!semesterId) throw new AppError('input', '请选择学期');
-      return academic.getSchedule({ semesterId, preview: true, refresh: url.pathname.endsWith('compare') });
+      return (await academicService(deps)).getSchedule({ semesterId, preview: true, refresh: url.pathname.endsWith('compare') });
     case '/api/campus/terms':
-      return academic.listSemesters();
+      return (await academicService(deps)).listSemesters();
     case '/api/campus/graduate': {
       if (!deps.grad) throw new AppError('service', '未启用研究生教务');
       const mode = query.get('mode');
@@ -73,11 +62,12 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       return deps.grad.getSchedule(semesterId ? { term: semesterId } : {});
     }
     case '/api/campus/gpa':
-      return academic.getGpa();
+      return (await academicService(deps)).getGpa();
     case '/api/campus/grades':
     case '/api/campus/grades.xlsx': {
       const usual = query.get('mode') === 'usual';
-      const result = await academic.getGrades({
+      const service = await academicService(deps);
+      const result = await service.getGrades({
         ...(semesterId ? { semesterId } : {}),
         usual,
         all: !usual && !semesterId && query.get('mode') === 'all',
@@ -89,7 +79,8 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       const buildingId = query.get('building') || '';
       if (![campusId, buildingId].every((x) => /^\d{0,10}$/.test(x)))
         throw new AppError('input', '校区或楼栋编号无效');
-      const result = await academic.queryFreeClassrooms({
+      const service = await academicService(deps);
+      const result = await service.queryFreeClassrooms({
         date: query.get('date') || '',
         sections: query.get('sections') || '1-2',
         campusId,
