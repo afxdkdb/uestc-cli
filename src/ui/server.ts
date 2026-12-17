@@ -1,3 +1,4 @@
+import { planCourses } from '../modules/course-planner.js';
 import { createAcademicSync } from './academicSync.js';
 import { beginDesktopChecks } from './desktopSync.js';
 import { demoQuery } from './demo.js';
@@ -45,6 +46,7 @@ export interface UiServerDeps {
   today: TodayService;
   eamsBase?: string;
   directEams?: boolean;
+  preferEamsVpn?: boolean;
   academicAccess?: ReturnType<typeof createAcademicAccess>;
 }
 
@@ -355,6 +357,10 @@ export async function startUiServer(
   const academicAccess = createAcademicAccess(deps);
   deps = { ...deps, academicAccess };
   const login = dashboardLogin(deps);
+  let selectionEpoch = crypto.randomUUID();
+  const selectionKey = (principal: string) =>
+    crypto.createHmac('sha256', selectionEpoch).update(principal).digest('hex');
+
   const mailbox = studentMailSession(deps.auth);
   let requests = 0;
   const idle = () => !requests && !syncInFlight && !login.busy();
@@ -449,15 +455,27 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, url.pathname === '/api/academic/import' ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : url.pathname === '/api/academic/import' ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce, progressive: !options.mode });
+      const html = renderDashboardHtml({ nonce, progressive: !options.mode, offlinePlanner: options.mode === 'offline' });
       applySecurityHeaders(res, nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
+      return;
+    }
+
+    if (options.mode === 'offline' && url.pathname === '/api/local-planner' && postBody) {
+      let value;
+      try { value = JSON.parse(postBody.toString()); }
+      catch { throw new AppError('input', '无法读取本地方案'); }
+      if (!value || !['create','open','save'].includes(value.action))
+        throw new AppError('input', '无效的本地操作');
+      if (value.action === 'save' && value.draft !== null) planCourses(value.draft);
+      const draft = deps.auth.store.localPlanner(value.action, value.name, value.passphrase, value.draft);
+      sendJson(res, 200, { ok: true, data: { draft } }, extraSecrets());
       return;
     }
 
@@ -479,7 +497,7 @@ export async function startUiServer(
     }
 
     if (url.pathname.startsWith('/api/')) {
-      const isLogin = req.method === 'POST' && ['/api/login/start', '/api/login/poll'].includes(url.pathname);
+      const isLogin = req.method === 'POST' && ['/api/login/start', '/api/login/poll','/api/login/send','/api/login/verify','/api/login/wechat'].includes(url.pathname);
       if ((backgroundBusy && isLogin) || login.busy() || (isLogin && requests > 1)) {
         throw new AppError('service', '有请求尚未完成，请稍后重试');
       }
@@ -489,10 +507,11 @@ export async function startUiServer(
         return;
       }
       if (isLogin) {
+        selectionEpoch = crypto.randomUUID();
         options.tray?.({reset:true});
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
-        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined);
+        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined, url.pathname.slice('/api/login/'.length), postBody);
         if ('status' in data && data.status === 'authenticated') academicSync.restore();
         sendJson(res, 200, { ok: true, data }, extraSecrets());
         return;
@@ -508,6 +527,48 @@ export async function startUiServer(
           else academicAccess.set(mode);
         }
         sendJson(res, 200, { ok: true, data: academicSync.info() }, extraSecrets());
+        return;
+      }
+      if (url.pathname === '/api/selection') {
+        const principal = deps.auth.getPrincipal();
+        if (!principal || !deps.auth.cookies.hasCookie('CASTGC'))
+          throw new AppError('unauthenticated', '请登录后打开选课规划');
+        const owner = selectionKey(principal);
+        const op = url.searchParams.get('op');
+        if (op !== 'open' && req.headers['x-selection-owner'] !== owner)
+          throw new AppError('unauthenticated', '账号已切换，请重新打开选课规划');
+        const verify = () => {
+          if (principal !== deps.auth.getPrincipal() || owner !== selectionKey(principal) ||
+              !deps.auth.cookies.hasCookie('CASTGC'))
+            throw new AppError('unauthenticated', '登录状态已变化，请重新打开');
+        };
+        let data: unknown;
+        if (op === 'check' && req.method === 'GET') {
+          data = { owner };
+        } else {
+          if (await sessionHealth(deps) !== 'active')
+            throw new AppError('unauthenticated', '无法验证登录，请检查网络或重新登录');
+          verify();
+          if (op === 'open' && req.method === 'GET') {
+            data = { owner, draft: deps.auth.store.readSelection(principal) };
+          } else if (op === 'save' && postBody && req.method === 'POST') {
+            let draft;
+            try { draft = JSON.parse(postBody.toString()); }
+            catch { throw new AppError('input', '无法解析方案'); }
+            if (draft !== null) planCourses(draft);
+            deps.auth.store.writeSelection(principal, draft);
+            data = { owner };
+          } else if (req.method === 'GET' && ['terms','plan','compare','courses'].includes(op ?? '')) {
+            const target = new URL('/api/campus/' + op, url);
+            for (const key of ['term','keyword','page']) {
+              const value = url.searchParams.get(key);
+              if (value) target.searchParams.set(key, value);
+            }
+            data = await campusQuery(deps, target);
+            verify();
+          } else throw new AppError('input','不支持的选课操作');
+        }
+        sendJson(res, 200, {ok:true,data}, extraSecrets());
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/session') {

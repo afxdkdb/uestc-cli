@@ -370,6 +370,7 @@ export const syncTools = String.raw`
     const b = data.brief;
     const key = b.principal && crypto.subtle ? 'uestc-campus-v1-' + (await digest(String(b.principal))) : '';
     if (key !== owner) {
+      document.dispatchEvent(new Event('selection-reset'));
       owner = key;
       lastValues.clear();
       trayOnline = false;

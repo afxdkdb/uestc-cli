@@ -143,6 +143,9 @@ export function parsePowerResponseBody(
     }
   }
 
+  if (d === '学生住宿信息不存在') {
+    return { businessError: '学生住宿信息不存在' };
+  }
   if (typeof d === 'string') {
     const retryUrl = extractPowerRetryUrl(d);
     if (retryUrl) {

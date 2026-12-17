@@ -9,3 +9,4 @@ export {
   type SessionHealth,
 } from './sessionGuard.js';
 export { initCampusExtensions } from './campusExtensions.js';
+export { initSelection } from './selection.js';

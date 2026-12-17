@@ -502,3 +502,30 @@ npm pack --dry-run
 本项目基于公开 HTTP 协议，以 TypeScript 独立实现。协议研究参考了 `The-Brotherhood-of-SCU/SCU-CLI`、`kasuha07/uestc-client`、`kasuha07/uestc-power-monitor`、`fumiama/go-nd-portal`、`H3CoF6/uestc-login`、`Saafo/uestc-coursetable-parser`、`Vizards/uestc-api` 等社区项目的公开文档与接口约定。
 
 本项目按 [MIT 许可证](LICENSE) 开源。请仅使用本人获授权的账号，遵守学校相关规定。严禁用于高频刷课、绕过安全验证、密码爆破或其他违规行为。
+
+### 控制台内试排
+
+启动 `uestc ui`，在顶部打开「选课规划」。验证登录后可查询修读进度、学期个人课表和全校开课记录。候选班需自行核对选课资格、平台和时段。新账号默认空白，导入 JSON 或添加课程后点「保存到本账号」，下次验证同一账号可继续编辑。草稿加密保存在本机，可单独删除。导出文件是明文，请妥善保管。不会提交选课。
+
+### 离线验证与本地档案
+
+运行 `uestc ui --offline`，进入「本地选课规划」。使用独立档案名和至少 8 位的本地口令，不要填写学校密码。档案使用 scrypt 和 AES-256-GCM 在本机加密。锁定或关闭规划面板后需要重新解锁，遗失口令无法恢复。首次可手动添加课程或导入 JSON。只有点击「保存到本机」才更新档案，导出的 JSON 仍是明文。本地档案与校园账号草稿相互独立，不会迁移个人文件。离线模式不登录学校，不查询实时数据，也不提交选课。档案锁只保护选课草稿，控制台已有的其他教务缓存仍遵循原账号配置。
+
+### Windows 内嵌窗口
+
+从 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases/latest) 下载文件名含 `embedded` 的 Windows x64 ZIP。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
+
+#### 从源码构建
+
+在 Windows x64 上安装 Node.js 20+、.NET Framework 4.x 和 Edge WebView2 Runtime。在仓库根目录执行以下命令。
+
+```powershell
+npm ci
+npm run build
+.\scripts\windows\build.ps1
+.\scripts\windows\CampusLauncher.exe
+```
+
+启动器依赖当前仓库的 dist 目录。可为生成的 EXE 创建桌面快捷方式。默认从 Office 16 的 Power Query 目录加载 WebView2 组件。其他安装方式请设置环境变量 `UESTC_WEBVIEW2_LIB`，指向同时包含 Microsoft.Web.WebView2.Core.dll、Microsoft.Web.WebView2.WinForms.dll 和 x64 WebView2Loader.dll 的目录。
+
+使用控制台微信登录。学校独立网页的登录状态与控制台分开。此入口默认仅将本科教务请求经学校 WebVPN 发送。电费、校园卡等服务保持直连。校徽用于识别学校，项目由学生维护。

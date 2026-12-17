@@ -162,6 +162,7 @@ export async function runCli(
             auth,
             eams,
             grad,
+            preferEamsVpn: process.env.UESTC_CLI_EAMS_WEBVPN === '1',
             directEams: webVpnFlag === false || (webVpnFlag === undefined && process.env.UESTC_CLI_WEBVPN === '0'),
             power,
             life,

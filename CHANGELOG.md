@@ -2,6 +2,12 @@
 
 All notable changes to `uestc-cli` are documented in this file.
 
+## [1.3.0] - 2026-12-18
+
+- Integrated course planning, conflict checks and encrypted per-account drafts.
+- Added in-app MFA and a Windows WebView2 launcher with separate academic and campus service routes.
+- Improved dorm power recovery and limited course actions to relevant pages.
+
 ## [1.2.0] - 2026-12-17
 
 - **成电学堂 MOOC 全链路接入**：新增 `uestc mooc semesters / courses / todos / course <id>` 与今日简报待办提醒，支持课程、作业/考试 DDL 与课程公告只读同步。

@@ -78,11 +78,30 @@ jobs:
         run: |
           $ver = (node -p "require('./package.json').version").Trim()
           python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out release-win
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
           & "release-win/uestc-campus-$ver-windows-x64-setup.exe" --verify
+          if ($LASTEXITCODE) { throw 'Installer verification failed' }
+          ./scripts/windows/build.ps1
+          $target = 'embedded/scripts/windows'
+          New-Item -ItemType Directory -Path "$target/webview2" -Force | Out-Null
+          Copy-Item dist,assets,package.json,README.md,LICENSE embedded -Recurse
+          Copy-Item scripts/windows/CampusLauncher.exe,scripts/windows/CampusWindow.ps1,scripts/windows/campus.mjs,scripts/windows/uestc.ico $target
+          Expand-Archive node-v22.24.0-win-x64.zip -DestinationPath node-runtime
+          Copy-Item node-runtime/node-v22.24.0-win-x64/node.exe $target
+          Copy-Item node-runtime/node-v22.24.0-win-x64/LICENSE "$target/NODE-LICENSE.txt"
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2365.46/microsoft.web.webview2.1.0.2365.46.nupkg -OutFile sdk.zip
+          if ((Get-FileHash sdk.zip).Hash -ne '1B0146D842344B8462520FB38AD8EFF46E52031C19B955376C227BEC619FAEFD') { throw 'WebView2 checksum mismatch' }
+          $sdk = 'sdk'
+          Expand-Archive sdk.zip -DestinationPath $sdk
+          Copy-Item "$sdk/lib/net45/Microsoft.Web.WebView2.Core.dll","$sdk/lib/net45/Microsoft.Web.WebView2.WinForms.dll","$sdk/runtimes/win-x64/native/WebView2Loader.dll" "$target/webview2"
+          Copy-Item "$sdk/LICENSE.txt" "$target/webview2"
+          Compress-Archive embedded/* "release-win/uestc-campus-$ver-windows-x64-embedded.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: release-win
-          path: release-win/uestc-campus-*-windows-x64-setup.exe
+          path: |
+            release-win/uestc-campus-*-windows-x64-setup.exe
+            release-win/uestc-campus-*-windows-x64-embedded.zip
 
   publish:
     runs-on: ubuntu-latest
@@ -105,7 +124,7 @@ jobs:
       - name: Generate SHA256SUMS.txt
         run: |
           cd release-assets
-          sha256sum *.exe *.tgz > SHA256SUMS.txt
+          sha256sum *.exe *.zip *.tgz > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish to npm (if NPM_TOKEN is configured)
         if: env.HAS_NPM_TOKEN == 'true'
@@ -116,7 +135,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          make_latest: 'true'
+          body: |
+            Windows 内嵌窗口版请下载 embedded.zip，完整解压后启动 scripts/windows/CampusLauncher.exe。
+            传统安装版请下载 setup.exe。
           files: |
             release-assets/*.exe
+            release-assets/*.zip
             release-assets/*.tgz
             release-assets/SHA256SUMS.txt

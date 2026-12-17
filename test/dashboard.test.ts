@@ -1530,3 +1530,9 @@ function checkInBrowser(html: string, expected: string, extraArgs: string[] = []
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
+
+it('never embeds account drafts in the dashboard HTML', () => {
+  const html = renderDashboardHtml({ nonce });
+  assert.ok(html.includes('id="openSelection"'));
+  assert.ok(!html.includes('UESTC_SELECTION_FILE'));
+});

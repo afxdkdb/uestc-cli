@@ -24,13 +24,16 @@ export function dashboardLogin(deps: UiServerDeps) {
   let attempt = '';
   let expires = 0;
   let running = false;
+  let challenge = false;
+  let secondScan = false;
 
-  async function request(start: boolean, id: string | undefined) {
+  async function request(start: boolean, id: string | undefined, action = 'poll', body?: Buffer) {
     if (running) throw new AppError('service', '正在核验微信登录，请稍候');
     running = true;
     try {
       if (start) {
         attempt = '';
+        challenge = secondScan = false;
         const qr = await auth.startWechatLogin();
         attempt = randomUUID();
         expires = Date.now() + 5 * 60_000;
@@ -44,15 +47,51 @@ export function dashboardLogin(deps: UiServerDeps) {
       const previous = auth.getPrincipal();
       const cache = previous ? auth.store.loadAcademicCache() : undefined;
       const power = previous ? auth.store.loadPowerHistory() : undefined;
-      const result = await auth.pollWechatOnceAndFinish();
-      if (result.status !== 'authenticated') return { status: result.status };
+      if (action !== 'poll') {
+        if (!challenge || secondScan) throw new AppError('input','验证会话无效，请重新扫码');
+        let payload;
+        try { payload = JSON.parse(body?.toString() || '{}'); }
+        catch { throw new AppError('input','请求格式不正确'); }
+        const method = auth.getPendingReauth().availableMethods.find(m=>m.id===payload?.methodId);
+        if (!method) throw new AppError('input','请选择学校提供的验证方式');
+        if (method.kind === 'wechat' && action === 'wechat') {
+          const qr = await auth.startDashboardReauth();
+          secondScan = true;
+          return { status:'scan', modules:encodeQrMatrix(qr).modules };
+        }
+        if (method.kind !== 'dynamic_code') throw new AppError('input','请在统一身份认证页继续验证');
+        if (action === 'send') {
+          await auth.mfaSendCode(method.id);
+          return { status:'sent' };
+        }
+        if (action !== 'verify' || typeof payload.code !== 'string' || !/^[a-zA-Z0-9]{4,12}$/.test(payload.code))
+          throw new AppError('input','请输入收到的动态码');
+        try { await auth.mfaVerify({methodId:method.id,code:payload.code,trustDevice:false}); }
+        catch { throw new AppError('login','未能完成验证，请检查动态码与有效期'); }
+      } else {
+        if (challenge && !secondScan) throw new AppError('input','请选择验证方式');
+        try {
+          const result = await auth.pollWechatOnceAndFinish();
+          if (result.status !== 'authenticated') return { status:result.status };
+        } catch (e) {
+          if (!(e instanceof AppError) || e.kind !== 'mfa_required') throw e;
+          const methods = auth.getPendingReauth().availableMethods
+            .filter(m=>m.kind==='wechat'||m.kind==='dynamic_code')
+            .map(({id,name,kind})=>({id,name,kind}));
+          challenge = true;
+          secondScan = false;
+          return { status:'challenge',methods };
+        }
+      }
       attempt = '';
+      if (challenge) auth.finishDashboardReauth();
+      challenge = secondScan = false;
       await deps.life.getPortalUserInfo().catch(() => undefined);
       if (previous && previous === auth.getPrincipal()) {
         if (cache?.principal === previous) auth.store.saveAcademicCache(cache);
         if (power?.principal === previous) auth.store.restorePowerHistory(power);
       }
-      return { status: result.status };
+      return { status: 'authenticated' };
     } finally {
       running = false;
     }

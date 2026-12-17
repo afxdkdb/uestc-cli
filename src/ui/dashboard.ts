@@ -97,6 +97,7 @@ const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 export function renderDashboardHtml(options: {
   nonce: string;
   progressive?: boolean;
+  offlinePlanner?: boolean;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
@@ -127,7 +128,27 @@ ${staticCspMeta}
   }
 </script>
 <title>成电校园 · UESTC Campus</title>
-<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle}</style>
+<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle}
+#loginChallenge input,#loginChallenge select,#loginChallenge button{margin:5px;padding:8px;max-width:100%}
+#selectionDialog{width:min(1080px,96vw);max-height:92dvh;border:1px solid var(--border);border-radius:20px;background:var(--surface);color:var(--text);padding:20px;margin:auto;overflow:auto}
+#selectionDialog::backdrop{background:rgba(11,22,48,.5)}
+#selectionDialog header{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#selectionDialog h2{margin-right:auto}
+#selectionDialog h3{margin:22px 0 8px}
+#selectionDialog p{margin:12px 0;line-height:1.7}
+#selectionDialog .desk-sensitive>div{overflow-x:auto}
+#selectionDialog strong{display:inline-block;margin:0 8px 10px 0;padding:10px 14px;border-radius:12px;color:var(--accent);background:var(--bg)}
+#selectionDialog table{width:100%;min-width:700px;border-collapse:collapse;font-size:14px}
+#selectionDialog td,#selectionDialog th{padding:8px;text-align:left;border-bottom:1px solid var(--border)}
+#selectionDialog th,#selectionDialog small{color:var(--muted)}
+#selectionDialog input:not([type=file]),#selectionDialog select{font:inherit;padding:6px;border-radius:8px;color:var(--text);background:var(--bg);border:1px solid var(--border)}
+#selectionDialog input[type=number]{width:76px}
+#selectionDialog summary{cursor:pointer}
+#selectionDialog .lesson,#selectionDialog .clash{display:block;padding:6px;border-radius:7px;background:var(--bg);color:var(--accent)}
+#selectionDialog .clash{color:#b73818;background:#ffebd5}
+#selectionDialog button:disabled{opacity:.5}
+#main:not([data-page="today"]):not([data-page="schedule"]) :is(#btnSync,#openSelection){display:none!important}
+</style>
 </head>
 <body>
 <a class="skip" href="#main">跳至主要内容</a>
@@ -215,7 +236,8 @@ ${staticCspMeta}
       <h1 id="heroTitle">成电校园</h1>
       <div id="hdrMeta" class="meta">${icon('calendar')}正在读取校园数据…</div>
       <div class="actions">
-        <button class="btn btn-primary" id="btnSync" title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
+        <button class="btn btn-primary" id="btnSync" ${options.offlinePlanner ? 'hidden' : ''} title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
+        ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button">' + (options.offlinePlanner ? '本地选课规划' : '选课规划') + '</button>'}
         <button class="btn glass" id="btnRefresh">${icon('refresh')}刷新数据</button>
         <span id="status" role="status"></span>
       </div>
@@ -501,7 +523,7 @@ ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading"
   <div class="section-head"><h2 id="loginHeading">微信登录</h2>
     <button class="icon-btn" id="cancelLogin" aria-label="关闭微信登录">${icon('close')}</button></div>
   <canvas id="loginQr" hidden aria-label="微信扫码登录二维码"></canvas>
-  <p id="loginStatus" role="status"></p>
+  <p id="loginStatus" role="status"></p><div id="loginChallenge"></div>
   <button id="retryLogin" class="btn btn-primary" hidden>重新获取二维码</button>
   <p class="meta">二维码仅供本人使用，登录后自动刷新。切换账号会清除旧账号的教务缓存和电费历史。</p>
 </dialog>`}
@@ -632,7 +654,7 @@ ${bootstrapCode}
         target:'_blank', rel:'noopener noreferrer', className:'link'
       }));
       if (box === $('problem') && state.brief?.principal) {
-        box.append(' 浏览器验证不会同步到控制台。', el('button', {
+        box.append(' 学校验证页与控制台会话独立，完成后可在学校页继续操作或导入表格。', el('button', {
           type:'button', className:'link', text:'从教务网页导入', onclick:() => desk.openAcademicImport('schedule', vpn)
         }));
       }
@@ -804,7 +826,7 @@ ${bootstrapCode}
         ]
           .filter(Boolean)
           .join(' · ')
-      : '查看电量记录';
+      : (b.degraded || []).find(x=>x.startsWith('power('))?.slice(6,-1) || '查看电量记录';
     add(
       'power',
       'purple',
@@ -1705,8 +1727,53 @@ ${bootstrapCode}
     };
     setInterval(check, 300000);
     document.addEventListener('visibilitychange', check);
+    const challengeBox = $('loginChallenge');
+    let cancelChallenge;
+    function verifyInWindow(methods,id,run) {
+      canvas.hidden = true;
+      clear(challengeBox);
+      status.textContent = '学校要求二次验证，请选择方式';
+      if (!methods.length) throw Error('学校未提供扫码或动态码方式，请使用窗口内的统一身份认证页。');
+      return new Promise(resolve=>{
+        cancelChallenge=()=>resolve(null);
+        const pick=el('select',{'aria-label':'验证方式'});
+        for(const m of methods)pick.append(el('option',{value:String(m.id),text:m.name}));
+        const code=el('input',{type:'text',placeholder:'输入动态码',autocomplete:'one-time-code','aria-label':'动态码'});
+        const send=el('button',{type:'button',className:'btn btn-primary',text:'获取动态码'});
+        const submit=el('button',{type:'button',className:'btn btn-primary',text:'验证'});
+        function update(){
+          code.value='';
+          const qr=methods[pick.selectedIndex].kind==='wechat';
+          code.hidden=submit.hidden=qr;
+          send.textContent=qr?'获取二次扫码二维码':'获取动态码';
+        }
+        async function act(action) {
+          try {
+            const payload={methodId:Number(pick.value)};
+            if(action==='verify'){payload.code=code.value.trim();code.value='';}
+            pick.disabled=send.disabled=submit.disabled=true;
+            status.textContent='正在联系学校认证服务…';
+            const reply=await apiPost('/api/login/'+action,payload,id);
+            if(run!==generation)return;
+            if(reply.status==='sent'){status.textContent='动态码已发送，请在此输入';code.focus();return;}
+            clear(challengeBox);
+            cancelChallenge=null;
+            resolve(reply);
+          }catch(e){
+            if(run===generation){status.textContent=e.message||'验证未完成';$('retryLogin').hidden=false;}
+          }finally{pick.disabled=send.disabled=submit.disabled=false;}
+        }
+        pick.onchange=update;
+        send.onclick=()=>act(methods[pick.selectedIndex].kind==='wechat'?'wechat':'send');
+        submit.onclick=()=>act('verify');
+        code.onkeydown=e=>{if(e.key==='Enter'&&!submit.disabled)submit.click();};
+        challengeBox.append(pick,send,code,submit);
+        update();
+      });
+    }
     async function begin() {
       if (busy || pendingMessageReads.size) return showToast('请等待当前操作完成');
+      clearLogin();
       const run = ++generation;
       closeMenus();
       if (!dialog.open) dialog.showModal();
@@ -1714,8 +1781,10 @@ ${bootstrapCode}
       $('retryLogin').hidden = true;
       status.textContent = '正在获取学校登录二维码…';
       try {
+        document.dispatchEvent(new Event('selection-reset'));
         const { id, modules } = await apiPost('/api/login/start');
         if (generation !== run) return;
+        function drawQr(modules){
         const size = modules.length, ctx = canvas.getContext('2d');
         canvas.width = canvas.height = (size + 8) * 6;
         ctx.fillStyle = 'white';
@@ -1725,11 +1794,19 @@ ${bootstrapCode}
           if (dark) ctx.fillRect(24 + x * 6, 24 + y * 6, 6, 6);
         }));
         canvas.hidden = false;
+        }
+        drawQr(modules);
         status.textContent = '请使用微信扫一扫，在手机上确认登录';
         while (generation === run) {
           await new Promise(resolve => setTimeout(resolve, 1200));
           if (generation !== run) return;
-          const r = await apiPost('/api/login/poll', {}, id);
+          let r = await apiPost('/api/login/poll', {}, id);
+          if (generation !== run) return;
+          if(r.status==='challenge'){
+            r=await verifyInWindow(r.methods,id,run);
+            if(!r||generation!==run)return;
+            if(r.status==='scan'){drawQr(r.modules);status.textContent='请用微信扫码完成二次验证';continue;}
+          }
           if (generation !== run) return;
           if (r.status === 'authenticated') {
             canvas.hidden = true;
@@ -1752,6 +1829,9 @@ ${bootstrapCode}
     dialog.oncancel = clearLogin;
     function clearLogin() {
       generation++;
+      if(cancelChallenge)cancelChallenge();
+      cancelChallenge=null;
+      clear(challengeBox);
       canvas.width = 0;
       canvas.hidden = true;
     };
@@ -1774,7 +1854,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ');', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;
