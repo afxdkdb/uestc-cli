@@ -332,19 +332,19 @@ export const academicHub = String.raw`
     }
     return result;
   }
-  function roomTimeline(name, query, first, last, busy) {
+  function roomTimeline(name, query, first, last, slots) {
     const group = box('room-track');
-    if (busy) {
+    if (slots) {
       for (const [i, start] of PERIODS) {
-        const taken = busy.includes(Number(i));
+        const taken = slots.get(Number(i));
         const selected = i >= +first && i <= +last;
-        group.append(node('span', i + ' ' + start + ' · ' + (taken ? '有课' : '未排课'),
+        group.append(node('span', i + ' ' + start + ' · ' + (taken || '未排课'),
           'room-slot' + (taken ? ' occupied' : '') + (selected ? ' selected' : '')));
       }
       return el('details', {}, [
         node('summary', name + ' · 全天节次'),
         group,
-        help('描边为所选节次。仅显示本科排课，开放情况以现场为准。'),
+        help('描边为所选节次。考区按公告范围避开，实际开放情况以现场为准。'),
       ]);
     }
     for (const [i, start] of PERIODS) {

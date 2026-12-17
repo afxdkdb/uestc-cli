@@ -86,7 +86,7 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
         campusId,
         buildingId,
       });
-      return { rooms: result.classrooms, note: result.note };
+      return { rooms: result.classrooms, note: result.note, examNotice: result.examNotice };
     }
     case '/api/campus/bills.xlsx':
     case '/api/campus/bills': {
