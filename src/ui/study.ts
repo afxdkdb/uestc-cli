@@ -397,6 +397,7 @@ export const study = String.raw`
         ['', '全部校区'],
         ['清水河', '清水河'],
         ['沙河', '沙河'],
+        ['海南', '海南'],
       ],
       '',
       '校区'
@@ -409,21 +410,22 @@ export const study = String.raw`
     const custom = inp('text', '', { placeholder: '教务校区编号', maxlength: 10, size: 12 });
     const buildingId = inp('text', '', { placeholder: '教务楼栋编号', maxlength: 10, size: 12 });
     const ids = el('details', {}, [
-      node('summary', '按教务系统编号精确查询（可选）'),
+      node('summary', '按教务编号查询（楼栋编号需额外权限）'),
       flex(label('校区', custom), label('楼栋', buildingId)),
     ]);
     const out = box(''),
-      msg = help('选择日期、时段查询，绿色表示在空闲列表中，黄色表示状态待核实。');
+      msg = help('按本科全校开课表找未排课教室，临时借用和考试请现场核实。');
     const search = btn('查询空教室', load, 'primary');
-    const now = btn('现在可用', () => {
-      const n = PERIODS.findIndex((p) => minute(p[1]) + 45 > minute(nowTime));
+    const now = btn('查当前或下一节', () => {
+      const current = bj();
+      const n = PERIODS.findIndex((p) => minute(p[1]) + 45 > minute(current.slice(11, 16)));
       if (n < 0) {
         msg.textContent = '今天的课程时段已结束。';
         return;
       }
       session = null;
       hints.replaceChildren();
-      date.value = nowDay;
+      date.value = current.slice(0, 10);
       first.value = last.value = String(n + 1);
       load();
     });
@@ -465,12 +467,15 @@ export const study = String.raw`
     );
     main.append(flex(campus, label('日期', date), first, '至', last), flex(building, search, now), ids, msg, out);
     let rooms = [],
+      page = 1,
       queried = false;
+    const pageSize = 10;
     const render = () => {
       const fav = prefs.rooms || [];
       const list = rooms.filter(
         (r) =>
-          (!campus.value || !r.campus || r.campus.includes(campus.value)) && r.text.includes(building.value.trim())
+          (!campus.value || !r.campus || r.campus.includes(campus.value)) &&
+          (r.schedule ? r.name : r.text).toUpperCase().includes(building.value.trim().toUpperCase())
       );
       if (session?.near)
         list.sort((a, b) => Number(b.name.includes(session.near)) - Number(a.name.includes(session.near)));
@@ -481,6 +486,7 @@ export const study = String.raw`
             '★ ' + name,
             () => {
               building.value = name;
+              page = 1;
               render();
             },
             'selected'
@@ -489,18 +495,33 @@ export const study = String.raw`
       out.replaceChildren(node('h3', '常用自习室'), favs);
       if (!fav.length) favs.append(help('点查询结果中的星号收藏教室。'));
       if (!queried) return;
-      out.append(node('h3', '匹配 ' + list.length + ' 间'));
-      for (const r of list) {
+      if (!list.length) {
+        out.append(help('未找到匹配的教室。试试其他节次，或放宽校区和楼名筛选。'));
+        return;
+      }
+      const pages = Math.ceil(list.length / pageSize);
+      const heading = node('h3', '匹配 ' + list.length + ' 间');
+      const turn = (step) => {
+        page += step;
+        render();
+        out.querySelector('.room-page')?.scrollIntoView({ block: 'nearest' });
+      };
+      const prev = btn('上一页', () => turn(-1)), next = btn('下一页', () => turn(1));
+      prev.disabled = page === 1;
+      next.disabled = page === pages;
+      out.append(pages > 1 ? box('desk-flex room-page', heading, prev,
+        el('span', { text: page + ' / ' + pages, 'aria-live': 'polite' }), next) : heading);
+      for (const r of list.slice((page - 1) * pageSize, page * pageSize)) {
         const taken = /已占用|不可用|使用中|不空闲/.test(r.status),
           unknown = (campus.value && !r.campus && !custom.value) || /未知|待定/.test(r.status);
         out.append(
           line(
             r.name,
-            r.text,
+            r.schedule ? r.campus + ' · ' + (r.busy.length ? '当天有课 ' + r.busy.length + ' 节' : '当天未见排课') : r.text,
             node(
               'span',
-              taken ? '占用' : unknown ? '校区或状态待核实' : '空闲',
-              'desk-room ' + (taken ? 'taken' : unknown ? 'unknown' : '')
+              taken ? '占用' : unknown ? '校区或状态待核实' : r.schedule ? '未排课' : '空闲',
+              'desk-room ' + (taken ? 'taken' : unknown || r.schedule ? 'unknown' : '')
             ),
             ...(!taken && !unknown
               ? [
@@ -523,13 +544,17 @@ export const study = String.raw`
             })
           )
         );
-        if (!taken && !unknown) out.append(roomTimeline(r.name, requested, first.value, last.value));
+        if (!taken && !unknown) out.append(roomTimeline(r.name, requested, first.value, last.value, r.busy));
       }
     };
-    campus.onchange = building.oninput = render;
+    campus.onchange = building.oninput = () => {
+      page = 1;
+      render();
+    };
     const invalidate = () => {
       session = null;
       requested = null;
+      msg.textContent = '条件已更改，请重新查询。';
       hints.replaceChildren();
       queried = false;
       render();
@@ -547,9 +572,10 @@ export const study = String.raw`
       }
       search.disabled = now.disabled = true;
       rooms = [];
+      page = 1;
       queried = false;
       render();
-      msg.textContent = '查询中…';
+      msg.textContent = buildingId.value ? '正在按楼栋编号查询…' : '正在核对全校开课表，首次查询需要几秒钟…';
       const query = {
         date: date.value,
         sections: first.value + '-' + last.value,
@@ -561,10 +587,13 @@ export const study = String.raw`
         const res = await get('rooms', query);
         if (requested !== query) return;
         rooms = res.rooms.map((r) => {
+          const schedule = r['状态'] === '未排课';
           const pick = (pat) => Object.entries(r).find(([k]) => pat.test(k))?.[1] || '';
           const text = Object.values(r).join(' · ');
           return {
             text,
+            schedule,
+            busy: schedule ? String(r['有课节次'] || '').split(',').filter(Boolean).map(Number) : null,
             name: pick(/教室名称|房间|地点|^教室$|教室号/) || text,
             campus: pick(/校区/) || text.match(/沙河|清水河/)?.[0] || '',
             status: pick(/状态|占用/),
@@ -582,6 +611,7 @@ export const study = String.raw`
             ' 查询。未返回的教室不推断为占用。';
         render();
       } catch (e) {
+        if (requested !== query) return;
         msg.replaceChildren(
           document.createTextNode(e.message + ' '),
           el('a', {

@@ -23,7 +23,8 @@ import {
 } from '../core/ics.js';
 import { sanitizeExternalText } from '../core/redact.js';
 import { WEBVPN_HOST } from '../core/webvpn.js';
-import { UESTC_CALENDAR_REFERENCE } from './life.js';
+import { RoomSchedule } from './rooms.js';
+import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from './life.js';
 
 export const EAMS_BASE = 'https://eams.uestc.edu.cn/eams';
 
@@ -1264,6 +1265,8 @@ export class EamsService {
     return { profile };
   }
 
+  private readonly roomSchedule = new RoomSchedule();
+
   async queryFreeClassrooms(options: {
     date?: string;
     campusId?: string;
@@ -1277,7 +1280,9 @@ export class EamsService {
   }> {
     const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
     const date = options.date ?? today;
-    parseIsoDate(date);
+    const day = parseIsoDate(date);
+    if (![options.campusId, options.buildingId].every(id => !id || /^\d{1,10}$/.test(id)))
+      throw new AppError('input', '校区或楼栋编号无效');
 
     let timeBegin = 1;
     let timeEnd = 2;
@@ -1293,6 +1298,36 @@ export class EamsService {
       }
     }
 
+    // The student loan form has a minimum booking date and does not describe today's occupancy.
+    // The campus-wide course list covers today. EAMS building IDs only exist on the separate
+    // permissioned room search, so never drop an explicit building constraint or retry a 403.
+    if (!options.buildingId) {
+      const { currentTerm, currentWeek } = new CampusLifeService(this.auth, this.subsystems).getCalendar({
+        nowDate: day,
+        overrides: this.loadOwnAcademicCache().calendar ?? [],
+      });
+      if (!currentTerm || !currentWeek)
+        throw new AppError('input', '该日期不在已知教学周内，请选择学期内的日期或校正校历。');
+      const term = currentTerm.academicYear + '学年' + currentTerm.semester.slice(0, 4);
+      const queryUrl = this.eamsBase + '/publicSearch.action';
+      return this.read(async () => {
+        const owner = this.auth.getPrincipal();
+        const result = await this.roomSchedule.query(
+          { date, term, week: currentWeek, weekday: day.getUTCDay() || 7 },
+          owner, options.campusId ?? '', timeBegin, timeEnd, async (params) => {
+            if (this.auth.getPrincipal() !== owner) throw new AppError('input', '账号已切换，请重新查询。');
+            const response = params
+              ? await this.http.postForm(this.eamsBase + '/publicSearch!search.action', params, { channel: 'campus' })
+              : await this.http.get(queryUrl, { channel: 'campus' });
+            checkEamsResponse(response);
+            return response.body;
+          }
+        );
+        if (this.auth.getPrincipal() !== owner) throw new AppError('input', '账号已切换，请重新查询。');
+        return { ...result, queryUrl };
+      });
+    }
+
     return this.read(async () => {
       const params = new URLSearchParams({
         'classroom.campus.id': options.campusId ?? '',
@@ -1305,7 +1340,7 @@ export class EamsService {
       const url = `${this.eamsBase}/classroom/apply/free!search.action`;
       const resp = await this.http.postForm(url, params, { channel: 'campus' });
       if (resp.status === 403) {
-        throw new AppError('service', '教务系统拒绝了空教室查询（403）。当前账号暂时无法核实空闲情况，请到教务系统确认权限。');
+        throw new AppError('security', '教务系统未允许按楼栋编号查询（403）。请清空楼栋编号，按楼名筛选未排课教室。');
       }
       checkEamsResponse(resp);
       const tables = extractHtmlTables(resp.body);
