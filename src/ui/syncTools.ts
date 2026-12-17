@@ -37,6 +37,14 @@ export const syncTools = String.raw`
       };
       updates.append(button);
     }
+    if (state.academic?.autoSync) {
+      const info = state.academic;
+      const note = info.running ? '正在自动同步' : info.message ? '自动同步未完成' : info.completedAt ? '自动同步 · ' + fmt(info.completedAt) : '等待自动同步';
+      const button = btn(note, () => open('settings'));
+      button.title = info.message || '每 6 小时自动更新课表和考表，点击查看偏好';
+      button.classList.toggle('desk-error', !!info.message);
+      updates.append(button);
+    }
   }
 
   function refreshWarnings(b) {
@@ -157,6 +165,13 @@ export const syncTools = String.raw`
       );
       const data = await get('local');
       if (data.brief.principal !== b.principal) throw Error('账号已切换，请刷新页面');
+      applyAcademicData(b, data, key, saveImport);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function applyAcademicData(b, data, key, saveImport) {
+      const previous = state.exams;
       state.exams = data.exams;
       for (const prop of [
         'todayClasses',
@@ -173,21 +188,52 @@ export const syncTools = String.raw`
       ];
       state.currentWeek = b.term?.currentWeek;
       resetExamCheck(data.examScope);
-      if (key === 'schedule') changeNotice(comparePlans(original, data.courses));
+      if (key === 'both' && previous.length && prefs.watchExams) {
+        examCheck.changes = examDiff(previous.map(toExam), state.exams.map(toExam));
+        examCheck.checked = Date.now();
+        examCheck.applied = true;
+        void notifyExamChanges(examCheck, owner);
+        examCheck.message = '已自动更新本地考表';
+        showExamChange();
+        if (examCheck.changes.length) notifyUI('考表已自动更新，有 ' + examCheck.changes.length + ' 处变化');
+      }
+      if (key !== 'exams') changeNotice(comparePlans(original, data.courses), true);
       applyLessons(data.courses);
       makeIndex();
       updateTrips();
       lastMinute = '';
-      stamps[key] = b.cacheStatus?.[key + 'SyncedAt'] || Date.now();
+      state.academic = data.academic || state.academic;
+      stamps.schedule = b.cacheStatus?.scheduleSyncedAt;
+      stamps.exams = b.cacheStatus?.examsSyncedAt;
       if (saveImport && !$('problem').hidden && $('problem').textContent.includes('HTTP 202')) {
         $('problem').textContent = '在线同步未完成。' + (key === 'schedule' ? '课表' : '考表') + '已从教务网页导入。';
       }
       showUpdates();
       renderAll();
-    } finally {
-      setBusy(false);
-    }
   }
+  let pollingAcademic = false;
+  async function readAutoSync() {
+    if (!state.academic?.autoSync || document.hidden || pollingAcademic || state.mode || busy || archive ||
+        document.querySelector('dialog[open]') || pendingMessageReads.size) return;
+    const b = state.brief;
+    pollingAcademic = true;
+    try {
+      const info = await apiGet('/api/academic/route');
+      if (busy || state.brief !== b || archive || document.querySelector('dialog[open]')) return;
+      state.academic = info;
+      showUpdates();
+      if (!info.autoSync || !info.completedAt ||
+          (info.completedAt <= stamps.schedule && info.completedAt <= stamps.exams)) return;
+      const data = await get('local');
+      if (busy || b !== state.brief || archive || data.brief.principal !== b.principal ||
+          document.querySelector('dialog[open]')) return;
+      applyAcademicData(b, data, 'both');
+      scheduleTray();
+    } catch { /* Keep the last known timetable while the local service is unavailable. */ }
+    finally { pollingAcademic = false; }
+  }
+  document.addEventListener('visibilitychange', readAutoSync);
+  setInterval(readAutoSync, 60000);
   function liveTable() {
     const next = archive ? null : index.find((e) => e.kind === '课程' && e.date + e.from > nowDay + nowTime);
     for (const n of document.querySelectorAll('.tt-block[data-start]')) {
@@ -305,6 +351,7 @@ export const syncTools = String.raw`
       termList = [];
       if (modal.open) modal.close();
     }
+    state.academic = data.academic;
     $('importSchedule').hidden = $('importExams').hidden = !!state.mode || !owner;
     nowDay = b.beijingDate || bj().slice(0, 10);
     nowTime = b.beijingTime || bj().slice(11, 16);

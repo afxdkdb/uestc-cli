@@ -123,28 +123,39 @@ export const preferences = String.raw`
   function academicConnection() {
     const options = [['auto', '自动选择'], ['direct', '校园直连'], ['webvpn', '学校 WebVPN']];
     const choice = select(options, 'auto', '本科教务连接');
+    const automatic = inp('checkbox', '', {'aria-label':'自动同步课表和考表'});
     const status = help('正在读取教务连接设置…');
+    const account = owner;
     const render = (data) => {
+      if (account !== owner) return;
+      state.academic = data;
       choice.value = data.mode;
       choice.disabled = data.fixed;
+      automatic.checked = !!data.autoSync;
+      automatic.disabled = !owner;
       const route = options.find(([k]) => k === data.selected)?.[1];
-      status.textContent = data.fixed ? '启动参数已指定连接方式。' :
+      status.textContent = (data.fixed ? '启动参数已指定连接方式。' :
         (data.selected === 'auto' ? '优先直连，网络不可达时使用学校 WebVPN。' : '当前使用' + route + '。') +
-        '仅对本次控制台生效，切换后请重新查询。';
+        (owner ? '设置已按账号保存在本机。' : '登录后可保存设置。')) +
+        (data.autoSync ? data.running ? '正在同步…' : data.message || (data.completedAt ? '上次自动同步 ' + fmt(data.completedAt) : '将在服务空闲时首次同步。') : '');
+      showUpdates();
     };
-    choice.disabled = true;
+    choice.disabled = automatic.disabled = true;
     apiGet('/api/academic/route').then(render).catch(() => status.textContent = '暂时无法读取教务连接设置。');
-    choice.onchange = async () => {
-      choice.disabled = true;
+    choice.onchange = automatic.onchange = async () => {
+      if (account !== owner) return;
+      choice.disabled = automatic.disabled = true;
       try {
-        render(await apiPost('/api/academic/route?mode=' + choice.value));
+        const body = owner ? { owner, autoSync: automatic.checked } : {};
+        render(await apiPost('/api/academic/route?mode=' + choice.value, body));
       } catch (e) {
         const data = await apiGet('/api/academic/route').catch(() => null);
         if (data) render(data);
         status.textContent = e.message;
       }
     };
-    return box('desk-box', flex(label('本科教务连接', choice)), status);
+    return box('desk-box', flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)), status,
+      help('在线控制台或托盘运行时，每 6 小时同步本学期课表和全部类型的考试。两项都取得有效数据才更新，保留本机调课记录。'));
   }
   panels.settings = () => {
     const t = flex();

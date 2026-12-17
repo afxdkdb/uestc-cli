@@ -2,6 +2,7 @@ export const coursePlan = String.raw`
   let original = [],
     archive = null,
     differences = [],
+    alreadySynced = false,
     checkingPlan = false;
   const currentTerm = () =>
     state.brief.cacheStatus?.semesterId ||
@@ -72,7 +73,8 @@ export const coursePlan = String.raw`
     for (const c of rest) report.push([c.courseName, '新增', lessonText(c)]);
     return report;
   }
-  function changeNotice(diff) {
+  function changeNotice(diff, synced = false) {
+    alreadySynced = synced;
     differences = diff;
     const n = $('lessonChanges');
     n.hidden = !diff.length;
@@ -86,7 +88,7 @@ export const coursePlan = String.raw`
       return manual && notifyUI('请先登录并同步本学期课表');
     if (
       !manual &&
-      (differences.length || prefs.autoCheck === false || Date.now() - (prefs.lastCompare || 0) < 43200000)
+      (state.academic?.autoSync || differences.length || prefs.autoCheck === false || Date.now() - (prefs.lastCompare || 0) < 43200000)
     )
       return;
     checkingPlan = true;
@@ -205,14 +207,14 @@ export const coursePlan = String.raw`
     main.append(
       flex(
         btn('检查课表变化', () => compareSchedule(true)),
-        check('每 12 小时检查课表', 'autoCheck')
+        state.academic?.autoSync ? help('已开启每 6 小时自动同步') : check('每 12 小时检查课表', 'autoCheck')
       )
     );
     if (differences.length)
       main.append(
         table(['课程', '调整前', '调整后'], differences),
         flex(
-          btn('同步课表', async () => {
+          alreadySynced ? help('本地课表已更新') : btn('同步课表', async () => {
             try {
               await partial('schedule');
               notifyUI('已同步教务课表');

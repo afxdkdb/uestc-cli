@@ -924,16 +924,20 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
 it('distinguishes EAMS verification from expired login and exposes route preferences', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">
-    let route = 'auto', expired = false, attempts = 0;
-    const brief = ${JSON.stringify(snapshot.brief)};
+    let route = 'auto', autoSync = false, expired = false, attempts = 0;
+    const brief = {...${JSON.stringify(snapshot.brief)},principal:'fixture'};
     window.fetch = async (url, options) => {
       const {pathname, searchParams} = new URL(url, 'http://localhost');
       let data = {};
       if (pathname === '/api/dashboard') data = {brief, health:'active', courses:[]};
       if (pathname === '/api/campus/terms') data = [];
       if (pathname === '/api/academic/route') {
-        if (options.method === 'POST') route = searchParams.get('mode');
-        data = {mode:route, selected:route, fixed:false};
+        if (options.method === 'POST') {
+          route = searchParams.get('mode');
+          const request = JSON.parse(options.body);
+          autoSync = request.autoSync && !!request.owner;
+        }
+        data = {mode:route, selected:route, fixed:false,autoSync};
       }
       if (pathname === '/api/eams/sync' || pathname === '/api/campus/grades') {
         attempts++;
@@ -956,6 +960,9 @@ it('distinguishes EAMS verification from expired login and exposes route prefere
         if (option.disabled || option.value !== 'auto') throw Error('missing route');
         option.value = 'direct'; option.dispatchEvent(new Event('change')); await wait();
         if (route !== 'direct' || option.disabled) throw Error('route not applied');
+        const sync = find('[aria-label="自动同步课表和考表"]');
+        sync.click(); await wait();
+        if (!autoSync || !sync.checked || sync.disabled) throw Error('auto sync not applied');
         expired = true;
         find('[data-desk=grade]').click(); await wait();
         if (find('#deskContent [role=status] button')?.textContent !== '重新登录') throw Error('missing login button');
@@ -965,6 +972,47 @@ it('distinguishes EAMS verification from expired login and exposes route prefere
   </script>`;
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
     'EAMS help passed', ['--virtual-time-budget=3000']);
+});
+
+it('refreshes an open dashboard from the local automatic sync without another EAMS request', { skip: !browser }, () => {
+  const html = renderDashboardHtml({nonce});
+  const mock = `<script nonce="${nonce}">
+    const brief = {...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    const old = {autoSync:true,completedAt:0}, updated = {autoSync:true,completedAt:2000};
+    let reads=0, school=0;
+    window.fetch=async url=>{
+      const path = new URL(url,'http://localhost').pathname;
+      let data={};
+      if(path==='/api/dashboard') data={brief,health:'active',courses:[],academic:old};
+      if(path==='/api/academic/route') data=updated;
+      if(path==='/api/campus/local') {
+        reads++;
+        const cacheStatus={...brief.cacheStatus,scheduleSyncedAt:2000,examsSyncedAt:2000};
+        data={brief:{...brief,cacheStatus},courses:${JSON.stringify(courses)},exams:[],academic:updated};
+      }
+      if(path==='/api/eams/sync'||path==='/api/campus/compare'||path==='/api/campus/exam-check')school++;
+      return {ok:true,json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe=`<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const wait=()=>new Promise(done=>setTimeout(done,100));
+      try{
+        await wait();
+        for(let i=0;i<2;i++){
+          document.dispatchEvent(new Event('visibilitychange'));
+          await wait();
+        }
+        const status=document.getElementById('deskUpdates').textContent;
+        if(reads!==1 || school || !status.includes('自动同步 ·') ||
+          !document.getElementById('ttContainer').textContent.includes('课程 A'))
+          throw Error('auto refresh failed '+reads+' '+school+' '+status);
+        document.body.textContent='local auto refresh passed';
+      }catch(err){document.body.textContent=err.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'local auto refresh passed',['--virtual-time-budget=3000']);
 });
 
 it('offers local import after HTTP 202, previews pasted data and only commits on confirmation', {skip: !browser},()=>{
