@@ -6,7 +6,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
   return node;
 }
 
-export function initSelection(offline = false) {
+export function initSelection(offline: boolean, downloadFile: (blob: Blob, name: string) => void) {
   const open = document.getElementById('openSelection');
   if (!open) return;
   const dialog = el('dialog');
@@ -35,11 +35,11 @@ export function initSelection(offline = false) {
     return button;
   };
   const save = action('导出方案', () => {
-    const a = el('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(plan, null, 2)], { type: 'application/json' }));
-    a.download = 'plan.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    try {
+      downloadFile(new Blob([JSON.stringify(plan, null, 2)], { type: 'application/json' }), 'plan.json');
+    } catch (err) {
+      notice.textContent = err instanceof Error ? err.message : '导出失败';
+    }
   });
   const reset = action('还原', () => load(original));
   bar.append(

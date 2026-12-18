@@ -98,6 +98,7 @@ export function renderDashboardHtml(options: {
   nonce: string;
   progressive?: boolean;
   offlinePlanner?: boolean;
+  android?: boolean;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
@@ -129,6 +130,10 @@ ${staticCspMeta}
 </script>
 <title>成电校园 · UESTC Campus</title>
 <style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle}
+#phoneLogin:not([hidden]){display:grid;gap:14px;margin-top:12px}
+#phoneLogin label{display:grid;gap:7px;text-align:left;font-size:14px;font-weight:600}
+#phoneLogin input{width:100%;border:1px solid var(--border);padding:12px;border-radius:12px;background:var(--bg);color:var(--text);font-size:16px}
+#phoneLogin button{justify-self:stretch;justify-content:center}
 #loginChallenge input,#loginChallenge select,#loginChallenge button{margin:5px;padding:8px;max-width:100%}
 #selectionDialog{width:min(1080px,96vw);max-height:92dvh;border:1px solid var(--border);border-radius:20px;background:var(--surface);color:var(--text);padding:20px;margin:auto;overflow:auto}
 #selectionDialog::backdrop{background:rgba(11,22,48,.5)}
@@ -532,10 +537,17 @@ ${staticCspMeta}
 ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading">
   <div class="section-head"><h2 id="loginHeading">微信登录</h2>
     <button class="icon-btn" id="cancelLogin" aria-label="关闭微信登录">${icon('close')}</button></div>
+  ${options.android ? `<div id="phoneLogin">
+    <label>学号 / 工号<input id="phoneAccount" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80"></label>
+    <label>统一身份认证密码<input id="phonePassword" type="password" autocomplete="off" maxlength="512"></label>
+    <button id="phoneSubmit" class="btn btn-primary" type="button">登录</button>
+    <button id="phoneScan" class="link" type="button">改用微信扫码</button>
+    <p class="meta">社区开发的非官方应用。使用学校统一身份认证，密码仅用于本次登录。</p>
+  </div>` : ''}
   <canvas id="loginQr" hidden aria-label="微信扫码登录二维码"></canvas>
   <p id="loginStatus" role="status"></p><div id="loginChallenge"></div>
   <button id="retryLogin" class="btn btn-primary" hidden>重新获取二维码</button>
-  <p class="meta">二维码仅供本人使用，登录后自动刷新。切换账号会清除旧账号的教务缓存和电费历史。</p>
+  <p class="meta">登录后自动刷新。切换账号会清除旧账号的教务缓存和电费历史。</p>
 </dialog>`}
 ${staticSnapshot ? '' : deskModal}
 <dialog id="noticeDialog" aria-labelledby="noticeTitle">
@@ -1156,6 +1168,28 @@ ${bootstrapCode}
     });
   }
 
+  // A port transferred by the APK can only open a document picker on this origin.
+  let documentPort;
+  if ($('phoneLogin')) window.addEventListener('message', (event) => {
+    if (event.data === 'campus-save' && event.ports.length === 1 && !event.source) {
+      documentPort?.close();
+      documentPort = event.ports[0];
+    }
+  });
+  function downloadFile(blob, name) {
+    if ($('phoneLogin')) {
+      if (!documentPort) throw Error('文件保存服务未就绪，请稍后再试');
+      if (blob.size > 8 * 1024 * 1024) throw Error('手机端单次最多导出 8 MB');
+      const reader = new FileReader();
+      reader.onload = () => documentPort.postMessage(name + '\\n' + String(reader.result).split(',')[1]);
+      reader.onerror = () => showToast('文件读取失败');
+      reader.readAsDataURL(blob);
+      return;
+    }
+    const link = el('a', { href: URL.createObjectURL(blob), download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
   const dialog = $('exportDialog');
   const exportForm = $('exportForm');
   const download = $('downloadExport');
@@ -1241,12 +1275,11 @@ ${bootstrapCode}
       const blob = await response.blob();
       if (request.signal.aborted || !dialog.open) return;
       if (!blob.size) throw new Error('没有可下载的内容');
-      const link = el('a', { href: URL.createObjectURL(blob), download: 'uestc-' + kind + '.' + format });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      const filename = 'uestc-' + kind + '.' + format;
+      downloadFile(blob, filename);
       dialog.close();
       const skipped = Number(response.headers.get('X-Skipped-Events'));
-      showToast(skipped ? '已跳过 ' + skipped + ' 条日期或时间不明的考试' : '已开始下载 ' + link.download);
+      showToast(skipped ? '已跳过 ' + skipped + ' 条日期或时间不明的考试' : '已开始下载 ' + filename);
     } catch (err) {
       if (!request.signal.aborted) exportStatus.textContent = err.message;
     } finally {
@@ -1746,7 +1779,7 @@ ${bootstrapCode}
       ? '校园登录已过期，余额和消息暂时无法更新。'
       : health === 'signed-out' ? '登录校园账号，查看余额、课表和消息。'
       : '暂时无法核验登录状态，请检查网络后刷新。';
-    $('loginButton').textContent = health === 'expired' ? '重新登录' : '微信登录';
+    $('loginButton').textContent = health === 'expired' ? '重新登录' : $('phoneLogin') ? '账号登录' : '微信登录';
   }
 
   if (!state.isStatic) {
@@ -1809,7 +1842,34 @@ ${bootstrapCode}
         update();
       });
     }
-    async function begin() {
+    const phone = $('phoneLogin');
+    const chooseLogin = () => {
+      if (!phone) return void begin();
+      clearLogin();
+      closeMenus();
+      if (!dialog.open) dialog.showModal();
+      $('loginHeading').textContent = '校园账号登录';
+      status.textContent = '';
+      phone.hidden = false;
+      $('retryLogin').hidden = true;
+      $('phoneAccount').focus();
+    };
+    if (phone) {
+      $('profileLogin').textContent = '校园账号登录';
+      $('phoneScan').onclick = () => begin();
+      $('phoneSubmit').onclick = () => {
+        const username = $('phoneAccount').value.trim();
+        const password = $('phonePassword').value;
+        if (!username || !password) {
+          status.textContent = '请填写学号或工号和密码';
+          return;
+        }
+        $('phonePassword').value = '';
+        void begin({ username, password });
+      };
+      $('phonePassword').onkeydown = e => { if (e.key === 'Enter') $('phoneSubmit').click(); };
+    }
+    async function begin(account) {
       if (busy || pendingMessageReads.size) return showToast('请等待当前操作完成');
       clearLogin();
       const run = ++generation;
@@ -1817,10 +1877,18 @@ ${bootstrapCode}
       if (!dialog.open) dialog.showModal();
       canvas.hidden = true;
       $('retryLogin').hidden = true;
-      status.textContent = '正在获取学校登录二维码…';
+      if (phone) {
+        phone.hidden = true;
+        $('loginHeading').textContent = account ? '校园账号登录' : '微信登录';
+        $('retryLogin').textContent = '返回登录';
+      }
+      status.textContent = account ? '正在联系学校认证服务…' : '正在获取学校登录二维码…';
       try {
         document.dispatchEvent(new Event('selection-reset'));
-        const { id, modules } = await apiPost('/api/login/start');
+        const start = account ? apiPost('/api/login/account', account) : apiPost('/api/login/start');
+        if (account) account.password = '';
+        let r = await start;
+        const id = r.id;
         if (generation !== run) return;
         function drawQr(modules){
         const size = modules.length, ctx = canvas.getContext('2d');
@@ -1833,17 +1901,15 @@ ${bootstrapCode}
         }));
         canvas.hidden = false;
         }
-        drawQr(modules);
-        status.textContent = '请使用微信扫一扫，在手机上确认登录';
+        if (r.modules) {
+          drawQr(r.modules);
+          status.textContent = '请使用微信扫一扫，在手机上确认登录';
+        }
         while (generation === run) {
-          await new Promise(resolve => setTimeout(resolve, 1200));
-          if (generation !== run) return;
-          let r = await apiPost('/api/login/poll', {}, id);
-          if (generation !== run) return;
           if(r.status==='challenge'){
             r=await verifyInWindow(r.methods,id,run);
             if(!r||generation!==run)return;
-            if(r.status==='scan'){drawQr(r.modules);status.textContent='请用微信扫码完成二次验证';continue;}
+            if(r.status==='scan'){drawQr(r.modules);status.textContent='请用微信扫码完成二次验证';}
           }
           if (generation !== run) return;
           if (r.status === 'authenticated') {
@@ -1854,6 +1920,9 @@ ${bootstrapCode}
             return;
           }
           if (r.status === 'scanned') status.textContent = '已扫码，请在微信中确认';
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          if (generation !== run) return;
+          r = await apiPost('/api/login/poll', {}, id);
         }
       } catch (error) {
         if (generation !== run) return;
@@ -1862,10 +1931,11 @@ ${bootstrapCode}
         $('retryLogin').hidden = false;
       }
     }
-    for (const id of ['loginButton', 'retryLogin', 'profileLogin']) $(id).onclick = begin;
+    for (const id of ['loginButton', 'retryLogin', 'profileLogin']) $(id).onclick = chooseLogin;
     $('cancelLogin').onclick = () => { clearLogin(); dialog.close(); };
     dialog.oncancel = clearLogin;
     function clearLogin() {
+      if (phone) $('phonePassword').value = $('phoneAccount').value = '';
       generation++;
       if(cancelChallenge)cancelChallenge();
       cancelChallenge=null;
@@ -1892,7 +1962,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ');', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

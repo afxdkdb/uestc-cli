@@ -27,10 +27,42 @@ export function dashboardLogin(deps: UiServerDeps) {
   let challenge = false;
   let secondScan = false;
 
+  function requireChallenge() {
+    const methods = auth.getPendingReauth().availableMethods
+      .filter(m => m.kind === 'wechat' || m.kind === 'dynamic_code')
+      .map(({ id, name, kind }) => ({ id, name, kind }));
+    challenge = true;
+    secondScan = false;
+    return { status: 'challenge', methods };
+  }
+
   async function request(start: boolean, id: string | undefined, action = 'poll', body?: Buffer) {
     if (running) throw new AppError('service', '正在核验微信登录，请稍候');
     running = true;
     try {
+      if (action === 'account') {
+        attempt = '';
+        challenge = secondScan = false;
+        let input;
+        try { input = JSON.parse(body?.toString() || '{}'); }
+        catch { throw new AppError('input', '请检查登录信息'); }
+        body?.fill(0);
+        if (typeof input?.username !== 'string' || !input.username.trim() || input.username.length > 80 ||
+            typeof input?.password !== 'string' || !input.password || input.password.length > 512)
+          throw new AppError('input', '请填写学号或工号和密码');
+        try {
+          await auth.loginWithPassword(input.username, input.password, { force: true, rememberPassword: false });
+        } catch (err) {
+          if (!(err instanceof AppError) || err.kind !== 'mfa_required')
+            throw new AppError('login', '学校账号登录未完成，请检查登录信息和网络，或改用微信扫码。');
+          attempt = randomUUID();
+          expires = Date.now() + 5 * 60_000;
+          return { id: attempt, ...requireChallenge() };
+        } finally {
+          input.password = '';
+        }
+        return { status: 'authenticated' };
+      }
       if (start) {
         attempt = '';
         challenge = secondScan = false;
@@ -75,12 +107,7 @@ export function dashboardLogin(deps: UiServerDeps) {
           if (result.status !== 'authenticated') return { status:result.status };
         } catch (e) {
           if (!(e instanceof AppError) || e.kind !== 'mfa_required') throw e;
-          const methods = auth.getPendingReauth().availableMethods
-            .filter(m=>m.kind==='wechat'||m.kind==='dynamic_code')
-            .map(({id,name,kind})=>({id,name,kind}));
-          challenge = true;
-          secondScan = false;
-          return { status:'challenge',methods };
+          return requireChallenge();
         }
       }
       attempt = '';

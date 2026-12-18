@@ -47,6 +47,7 @@ it('guards dashboard login, never returns QR links and restores data only to the
       hostOnly: true, path: '/', secure: true, httpOnly: true });
     assert.equal(await health(), 'unknown');
     assert.equal((await rawHttpGet(server.port, '/api/login/start', { Cookie }, 'POST')).status, 403);
+    assert.equal((await post('account')).status, 404, 'account form is only available in the APK');
     auth.startWechatLogin = async () => ({ qrUrl: 'https://example.org/demo', qrAscii: '', mode: 'login' });
     auth.pollWechatOnceAndFinish = async () => {
       store.clearAcademicCache();

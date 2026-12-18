@@ -173,6 +173,44 @@ function detectTestBrowser(): string | undefined {
 }
 
 const browser = detectTestBrowser();
+it('only offers in-app account login on Android and clears credentials before MFA', { skip: !browser }, () => {
+  assert.ok(!renderDashboardHtml({ nonce }).includes('id="phonePassword"'));
+  const html = renderDashboardHtml({ nonce, android: true });
+  const mock = `<script nonce="${nonce}">
+    window.fetch = async (url, opts) => {
+      let data = {};
+      if (url === '/api/dashboard') data = { health:'signed-out', brief:${JSON.stringify(snapshot.brief)} };
+      if (url === '/api/login/account') {
+        const form = JSON.parse(opts.body);
+        if (form.username !== 'example' || form.password !== 'fixture' || opts.headers['X-Uestc-Ui'] !== '1')
+          throw Error('invalid account request');
+        data = {status:'challenge', id:'verification', methods:[{id:1, kind:'dynamic_code', name:'动态码'}]};
+      }
+      return {ok:true, json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const field = id => document.getElementById(id);
+      try {
+        field('loginButton').click();
+        if (field('phoneLogin').hidden || field('phonePassword').type !== 'password') throw Error('missing form');
+        field('phoneAccount').value = 'example';
+        field('phonePassword').value = 'fixture';
+        field('phoneSubmit').click();
+        await new Promise(resolve => setTimeout(resolve, 40));
+        if (field('phonePassword').value || field('phoneAccount').value ||
+            !field('loginChallenge').querySelector('input')) throw Error('MFA transition');
+        field('cancelLogin').click();
+        if (field('loginDialog').open || field('loginChallenge').childElementCount) throw Error('cancel');
+        document.body.textContent = 'mobile login passed';
+      } catch (e) { document.body.textContent = e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'mobile login passed', ['--virtual-time-budget=2000']);
+});
+
 it('offers QR sign-in on expiry and retries failed QR requests', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

@@ -155,7 +155,8 @@ export const preferences = String.raw`
       }
     };
     return box('desk-box', flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)), status,
-      help('在线控制台或托盘运行时，每 6 小时同步本学期课表和全部类型的考试。两项都取得有效数据才更新，保留本机调课记录。'));
+      help(($('phoneLogin') ? '应用运行时' : '在线控制台或托盘运行时') +
+        '，每 6 小时同步本学期课表和全部类型的考试。两项都取得有效数据才更新，保留本机调课记录。'));
   }
   panels.settings = () => {
     const t = flex();
@@ -260,17 +261,16 @@ export const preferences = String.raw`
       deckEditor(),
       btn('研究生教务', () => open('grad')),
       btn('通知收藏与标签', () => open('collections')),
-      node('h3', '桌面提醒与免打扰'),
-      settings,
-      trayControls(),
+      ...($('phoneLogin') ? [] : [node('h3', '桌面提醒与免打扰'), settings, trayControls()]),
       node('h3', '数据更新'),
       updateList(),
       btn('校园服务诊断', () => open('diagnostics')),
       vaultControls(),
       calendarSettings(),
       dataSettings(),
-      help(
-        '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
+      help($('phoneLogin')
+        ? '日程、收藏和偏好保存在本机。卸载或清除应用数据前请先备份。隐私模式不会加密导出的文件。'
+        : '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
       )
     );
   };
