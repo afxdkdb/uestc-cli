@@ -10,6 +10,8 @@
 
 ## 安装与更新
 
+**Android 独立版（预览）**　在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 找到 Android 版本，下载 `uestc-campus-android.apk`。适用于支持安装安卓应用的手机，目标包括 HarmonyOS 4.2。安装后点「成电校园」图标，选择「账号登录」或微信扫码。应用内置运行环境，无需 Termux、电脑或手动输入本地地址。请先阅读[手机端说明和签名核对方法](scripts/android/README.md)。
+
 **Windows x64 独立版**可从 [v1.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.1.0) 下载 `uestc-campus-1.1.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
 **macOS 独立版** 支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 下载以 `macos-universal.dmg` 结尾的文件，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。

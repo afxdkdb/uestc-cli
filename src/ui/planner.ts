@@ -100,13 +100,8 @@ export const planner = String.raw`
       lines.push('END:VEVENT');
     }
     lines.push('END:VCALENDAR');
-    const href = URL.createObjectURL(
-      new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' })
-    );
-    const a = el('a', { href, download: 'campus-plan.ics' });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(href), 15000);
-    notifyUI('已下载 ICS，打开文件即可导入系统日历');
+    downloadFile(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' }), 'campus-plan.ics');
+    notifyUI('保存 ICS 后，打开文件即可导入系统日历');
   }
   function editTask(e = {}) {
     const form = box('desk-box');

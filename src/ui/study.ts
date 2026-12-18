@@ -247,9 +247,7 @@ export const study = String.raw`
         if (!resp.ok) throw Error('导出失败，请检查登录或网络');
         const blob = await resp.blob();
         if (seq !== fetchId) return;
-        const href = URL.createObjectURL(blob);
-        el('a', { href, download: 'uestc-grades.xlsx' }).click();
-        setTimeout(() => URL.revokeObjectURL(href), 20000);
+        downloadFile(blob, 'uestc-grades.xlsx');
       } catch (e) {
         if (seq === fetchId) notifyUI(e.message);
       } finally {

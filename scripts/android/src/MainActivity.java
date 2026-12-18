@@ -1,0 +1,132 @@
+package io.github.uestccli.campus;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.io.ByteArrayInputStream;
+
+public final class MainActivity extends Activity {
+    private final Documents docs = new Documents(this);
+    private WebView browser;
+    private FrameLayout root;
+    private String origin;
+    private TextView status;
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().setStatusBarColor(0xfff6f7fc);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(0xfff6f7fc);
+        if (Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets p = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(p.left, p.top, p.right, p.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(root);
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setTextSize(18);
+        status.setTextColor(0xff433e8b);
+        status.setText("成电校园\n\n正在启动…");
+        int size = (int)(76 * getResources().getDisplayMetrics().density);
+        android.graphics.drawable.Drawable crest = getDrawable(R.drawable.crest);
+        crest.setBounds(0, 0, size, size);
+        status.setCompoundDrawables(null, crest, null, null);
+        status.setCompoundDrawablePadding(size / 4);
+        root.addView(status);
+        Engine.start(this).whenComplete((engine, error) -> runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (error != null) {
+                status.setText("启动未完成，请检查可用空间并重新启动应用。");
+                return;
+            }
+            try { open(engine); }
+            catch (RuntimeException e) { status.setText("无法加载网页组件，请更新系统 WebView 后重试。"); }
+        }));
+    }
+
+    private boolean local(Uri uri) {
+        return "http".equals(uri.getScheme()) && origin.equals("http://" + uri.getEncodedAuthority());
+    }
+
+    private void open(Engine engine) {
+        origin = engine.base;
+        browser = new WebView(this);
+        WebSettings settings = browser.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setDomStorageEnabled(true);
+        settings.setJavaScriptEnabled(true);
+        settings.setSaveFormData(false);
+        browser.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        browser.setWebChromeClient(docs);
+        browser.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (local(uri)) return false;
+                if (request.isForMainFrame() && "https".equals(uri.getScheme()) && uri.getHost() != null &&
+                        uri.getUserInfo() == null && !uri.getHost().equals("127.0.0.1") && !uri.getHost().equals("localhost")) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
+                    catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, "未找到可用浏览器", Toast.LENGTH_SHORT).show(); }
+                }
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (local(request.getUrl())) return null;
+                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (isDestroyed() || !local(Uri.parse(url))) return;
+                docs.connect(view, Uri.parse(origin));
+                status.setVisibility(View.GONE);
+                view.setVisibility(View.VISIBLE);
+            }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                recreate();
+                return true;
+            }
+        });
+        browser.setVisibility(View.INVISIBLE);
+        root.addView(browser);
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptThirdPartyCookies(browser, false);
+        cookies.setCookie(origin + "/", engine.cookie, ok -> {
+            if (isDestroyed()) return;
+            if (ok) browser.loadUrl(origin + "/");
+            else status.setText("本机会话创建失败，请重新启动。");
+        });
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        docs.result(request, result == RESULT_OK && data != null ? data.getData() : null);
+    }
+
+    @Override public void onBackPressed() {
+        if (browser == null) { super.onBackPressed(); return; }
+        browser.evaluateJavascript("(function(){const d=document.querySelector('dialog[open]');" +
+            "if(!d)return false;if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true;})()", closed -> {
+            if (isDestroyed() || "true".equals(closed)) return;
+            if (browser.canGoBack()) browser.goBack();
+            else moveTaskToBack(true);
+        });
+    }
+
+    @Override protected void onDestroy() {
+        docs.close();
+        if (browser != null) {
+            root.removeView(browser);
+            browser.destroy();
+        }
+        super.onDestroy();
+    }
+}

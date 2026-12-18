@@ -1,9 +1,5 @@
 export const finance = String.raw`
-  function saveBlob(blob, name) {
-    const href = URL.createObjectURL(blob);
-    el('a', { href, download: name }).click();
-    setTimeout(() => URL.revokeObjectURL(href), 20000);
-  }
+  function saveBlob(blob, name) { downloadFile(blob, name); }
   function spendSummary(range, spent, days, month, metric) {
     const out = box('desk-box');
     const amount = (rows) => rows.reduce((s, r) => s + r.amt, 0);
