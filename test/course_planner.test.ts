@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planCourses } from '../src/modules/course-planner.js';
+import { parsePlannerSchedule, planCourses } from '../src/modules/course-planner.js';
 
 const a = {
   id: 'X.01',
@@ -11,6 +11,29 @@ const a = {
   slots: [{ day: 1, start: 1, end: 2, weeks: [1, 3] }],
 };
 const b = { ...a, id: 'Y.01', slots: [{ day: 1, start: 2, end: 3, weeks: [2, 4] }] };
+test('planner parses split weeks, trailing separators and odd/even EAMS meetings', () => {
+  const result = parsePlannerSchedule(
+    '星期四 5-6 [10] | 星期四 5-6 [7-9单] | 星期四 5-6 [3] | 星期四 5-6 [2-6双] | 星期四 5-6 [1] |',
+  );
+  assert.deepEqual(result.slots.map((s) => s.weeks), [[10], [7, 9], [3], [2, 4, 6], [1]]);
+  assert.equal(result.partialSchedule, undefined);
+  assert.deepEqual(parsePlannerSchedule('周日 第12节 ［1，3-5，5］ | 周二 1-2 [1-4双] |', '甲室 | 乙室 |').slots, [
+    { day: 7, start: 12, end: 12, weeks: [1, 3, 4, 5], room: '甲室' },
+    { day: 2, start: 1, end: 2, weeks: [2, 4], room: '乙室' },
+  ]);
+});
+
+test('planner checks only verified time slots and keeps incomplete schedules flagged', () => {
+  for (const spec of ['', '待定', '周八 1-2 [1]', '周一 1-13 [1]', '周三 2-1 [1]', '周一 1 [0,1]', '周一 1 [1-54]', '周一 1 [3-1]', '周五 1-2 [1,待定]'])
+    assert.deepEqual(parsePlannerSchedule(spec), { slots: [] });
+  const partial = parsePlannerSchedule('周一 2 [3] | 待定', '甲室');
+  assert.deepEqual(partial.slots, [{ day: 1, start: 2, end: 2, weeks: [3] }]);
+  const result = planCourses({ courses: [a, { ...b, ...partial }], alternatives: [{ ...b, id: 'Y.02' }] });
+  assert.deepEqual(result.unknownSchedule, ['Y.01']);
+  assert.deepEqual(result.conflicts[0]?.weeks, [3]);
+  assert.deepEqual(result.alternatives[0]?.unknownSchedule, []);
+});
+
 test('independent budgets, fixed classes and largest remainder', () => {
   const p = planCourses({
     courses: [

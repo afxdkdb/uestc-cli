@@ -1,6 +1,6 @@
 import { AppError } from '../core/errors.js';
 
-type Slot = { day: number; start: number; end: number; weeks: number[] };
+type Slot = { day: number; start: number; end: number; weeks: number[]; room?: string };
 type Course = {
   id: string;
   name: string;
@@ -10,6 +10,7 @@ type Course = {
   weight?: number;
   priority?: number;
   slots: Slot[];
+  partialSchedule?: boolean;
   exam?: [string, string];
 };
 type History = { id: string; teacher: string; term: string; minimum: number };
@@ -21,6 +22,45 @@ const integer = (v: number, max: number) => Number.isInteger(v) && v >= 1 && v <
 const label = (s: unknown) => typeof s === 'string' && s.trim().length > 0;
 const validId = (id: string) => label(id) && /^[^.\s]+(?:\.[^.\s]+)?$/.test(id);
 const code = (id: string) => id.split('.')[0];
+function parseWeeks(spec: string) {
+  const weeks = new Set<number>();
+  for (const part of spec.split(/[,、]/)) {
+    const m = /^(\d{1,2})(?:\s*[-~至–—]\s*(\d{1,2}))?\s*([单双]?)周?$/.exec(part.trim());
+    if (!m) return [];
+    const first = Number(m[1]), last = Number(m[2] ?? m[1]);
+    if (!integer(first, 53) || !integer(last, 53) || first > last) return [];
+    for (let w = first; w <= last; w++) {
+      if (!m[3] || m[3] === (w % 2 ? '单' : '双')) weeks.add(w);
+    }
+  }
+  return [...weeks].sort((a, b) => a - b);
+}
+
+// EAMS renders one line per meeting, often with an extra trailing <br>.
+export function parsePlannerSchedule(schedule: string, room = ''): Pick<Course, 'slots' | 'partialSchedule'> {
+  const lines = (text: string) => text.normalize('NFKC').trim()
+    .replace(/[|;]\s*$/, '').split(/[|;\n]/).map((x) => x.trim());
+  const times = lines(schedule);
+  const rooms = lines(room);
+  const slots: Slot[] = [];
+  let missing = false;
+  for (const [i, text] of times.entries()) {
+    if (!text) continue;
+    const m = /^(?:星期|周)([一二三四五六日天1-7])\s*第?\s*(\d{1,2})(?:\s*[-~至–—]\s*(\d{1,2}))?\s*节?\s*\[([^\]]+)\]$/.exec(text);
+    const start = Number(m?.[2]), end = Number(m?.[3] ?? m?.[2]);
+    const weeks = parseWeeks(m?.[4] ?? '');
+    if (!m || !integer(start, 12) || !integer(end, 12) || end < start || !weeks.length) {
+      missing = true;
+      continue;
+    }
+    const day = Number(m[1]) || '一二三四五六日'.indexOf(m[1]!.replace('天', '日')) + 1;
+    // Don't guess a room when rows can't be matched to meetings.
+    const location = rooms.length === times.length ? rooms[i] : undefined;
+    slots.push({ day, start, end, weeks, ...(location ? { room: location } : {}) });
+  }
+  return { slots, ...(missing && slots.length ? { partialSchedule: true } : {}) };
+}
+
 function validDate(s: string) {
   return (
     typeof s === 'string' &&
@@ -53,12 +93,14 @@ function validate(raw: unknown): asserts raw is Input {
       c.id + ' 权重或优先级无效',
     );
     check(Array.isArray(c.slots), c.id + ' 缺少 slots，未知时间请填 []');
+    check(c.partialSchedule === undefined || typeof c.partialSchedule === 'boolean', c.id + ' 排课标记无效');
     for (const s of c.slots) {
       check(
         integer(s?.day, 7) &&
           integer(s.start, 12) &&
           integer(s.end, 12) &&
           s.start <= s.end &&
+          (s.room === undefined || typeof s.room === 'string') &&
           Array.isArray(s.weeks) &&
           s.weeks.length && new Set(s.weeks).size === s.weeks.length &&
           s.weeks.every((w) => integer(w, 53)),
@@ -154,7 +196,7 @@ function evaluate(raw: unknown) {
     overLimit: credits > creditLimit,
     budgets,
     conflicts,
-    unknownSchedule: courses.filter((c) => !c.slots.length).map((c) => c.id),
+    unknownSchedule: courses.filter((c) => !c.slots.length || c.partialSchedule).map((c) => c.id),
     unknownExams: courses.filter((c) => !c.exam).map((c) => c.id),
     occupiedDays: byDay.size,
     gapSections: gaps,
@@ -179,6 +221,8 @@ export function planCourses(raw: unknown) {
       '备选班必须对应唯一的非预排课程',
     );
     const replacement = { ...original, id: candidate.id, teacher: candidate.teacher, slots: candidate.slots };
+    delete replacement.partialSchedule;
+    if (candidate.partialSchedule !== undefined) replacement.partialSchedule = candidate.partialSchedule;
     delete replacement.exam;
     if (candidate.exam !== undefined) replacement.exam = candidate.exam;
     const result = evaluate({
@@ -208,4 +252,4 @@ export function planCourses(raw: unknown) {
   );
   return { ...baseline, alternatives: ranked };
 }
-export type PlannerInput = Input & { alternatives?: Pick<Course, 'id' | 'teacher' | 'slots' | 'exam'>[] };
+export type PlannerInput = Input & { alternatives?: Pick<Course, 'id' | 'teacher' | 'slots' | 'partialSchedule' | 'exam'>[] };

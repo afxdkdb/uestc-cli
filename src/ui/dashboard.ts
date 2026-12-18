@@ -144,8 +144,18 @@ ${staticCspMeta}
 #selectionDialog input:not([type=file]),#selectionDialog select{font:inherit;padding:6px;border-radius:8px;color:var(--text);background:var(--bg);border:1px solid var(--border)}
 #selectionDialog input[type=number]{width:76px}
 #selectionDialog summary{cursor:pointer}
-#selectionDialog .lesson,#selectionDialog .clash{display:block;padding:6px;border-radius:7px;background:var(--bg);color:var(--accent)}
-#selectionDialog .clash{color:#b73818;background:#ffebd5}
+#selectionDialog .desk-btn{white-space:nowrap}
+#selectionDialog h3 small{margin-left:12px;font-size:14px;font-weight:400}
+#selectionDialog .selection-week{table-layout:fixed;min-width:850px;border-collapse:separate;border-spacing:3px}
+#selectionDialog .selection-week :is(td,th){height:42px;text-align:center;vertical-align:middle;background:var(--bg);border:0;border-radius:7px}
+#selectionDialog .selection-week th:first-child{width:52px;position:sticky;left:0;background:var(--surface)}
+#selectionDialog .selection-week .lesson{background:var(--soft);color:var(--ink);box-shadow:inset 3px 0 var(--ink);border-radius:10px;line-height:1.5;overflow-wrap:anywhere}
+#selectionDialog .lesson b,#selectionDialog .lesson span{display:block}
+#selectionDialog .lesson b{margin:3px 0;font-size:15px}
+#selectionDialog .lesson span{font-size:12px;text-wrap:balance}
+#selectionDialog .lesson span:first-child{font-variant-numeric:tabular-nums}
+#selectionDialog .lesson b+span{line-height:1.4}
+#selectionDialog .clash span:first-child{font-weight:700}
 #selectionDialog button:disabled{opacity:.5}
 #main:not([data-page="today"]):not([data-page="schedule"]) :is(#btnSync,#openSelection){display:none!important}
 </style>

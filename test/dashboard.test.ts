@@ -1018,6 +1018,85 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
 });
 
+it('renders live planner meetings on add, repair, week change and removal', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    let draft = { courses: [{ id:'X.01', name:'甲课', teacher:'甲', platform:'A', credits:2, slots:[], weight:15 }] };
+    const items = [
+      {courseNo:'X.01', courseName:'甲课', teacher:'甲 简介', credits:'2', schedule:'星期五 11-11 [1-3,6-12] | 星期五 9-10 [1-3,6-13] |'},
+      {courseNo:'Y.01', courseName:'乙课', teacher:'乙 简介', credits:'1', schedule:'星期五 10-11 [2-6双]', room:'教室甲'},
+      {courseNo:'Z.01', courseName:'丙课', teacher:'丙', credits:'1', schedule:'待定'},
+    ];
+    window.fetch = async (path, options) => {
+      const url = new URL(path, 'http://localhost');
+      let data = {};
+      if (url.pathname === '/api/dashboard') data = {brief: ${JSON.stringify(snapshot.brief)}, health:'active', courses:[]};
+      if (url.pathname === '/api/campus/terms') data = [];
+      if (url.pathname === '/api/selection') {
+        const op = url.searchParams.get('op');
+        if (op === 'save') draft = JSON.parse(options.body);
+        data = op === 'terms' ? [{id:'1',label:'示例学期'}] : op === 'courses' ? {items} : {owner:'fixture', draft};
+      }
+      return {ok:true, json:async () => ({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+      try {
+        await wait();
+        document.getElementById('openSelection').click();
+        await wait();
+        const dialog = document.querySelector('#selectionDialog');
+        const btn = label => [...dialog.querySelectorAll('button')].find(b => b.textContent === label);
+        const week = dialog.querySelector('[aria-label="教学周"]');
+        const change = w => { week.value = w; week.dispatchEvent(new Event('change')); };
+        const lesson = () => dialog.querySelector('.selection-week .lesson');
+        dialog.querySelector('[aria-label="教务学期"]').value = '1';
+        dialog.querySelector('input[placeholder="课程名称"]').value = '课';
+        btn('查全校开课').click();
+        await wait();
+        if (lesson()) throw Error('unexpected initial lesson');
+        btn('补全时间').click();
+        const cell = lesson();
+        if (cell.rowSpan !== 3 || cell.cellIndex !== 5 || cell.parentElement.sectionRowIndex !== 8 ||
+            !cell.textContent.includes('甲课') || !cell.getBoundingClientRect().height) throw Error('week 1');
+        btn('定位课程').click();
+        if (dialog.querySelectorAll('output').length !== 1 || dialog.querySelector('output').textContent !== '15')
+          throw Error('duplicate or changed weight');
+        change(13);
+        if (lesson().rowSpan !== 2) throw Error('week 13');
+        change(4);
+        if (lesson()) throw Error('week 4');
+        change(1);
+        dialog.querySelector('[aria-label="Y.01 选课平台"]').value = 'B';
+        btn('加入草稿').click();
+        const clash = dialog.querySelector('.selection-week .clash');
+        if (week.value !== '2' || lesson().rowSpan !== 1 || clash.rowSpan !== 2 ||
+            !['甲课','乙课','教室甲','时间冲突'].every(s => clash.textContent.includes(s)) ||
+            clash.textContent.includes('简介') || !dialog.textContent.includes('上课冲突')) throw Error('overlap');
+        btn('保存到本账号').click();
+        await wait();
+        if (draft.courses.length !== 2 || draft.courses[0].weight !== 15 || draft.courses[0].slots.length !== 2 ||
+            draft.courses[1].platform !== 'B') throw Error('save');
+        btn('移除').click();
+        if (dialog.querySelector('.clash') || !lesson().textContent.includes('乙课')) throw Error('stale conflict');
+        btn('移除').click();
+        if (lesson()) throw Error('last removal');
+        const z = dialog.querySelector('[aria-label="Z.01 选课平台"]');
+        z.value = 'fixed';
+        z.closest('tr').querySelector('button').click();
+        if (lesson() || !dialog.textContent.includes('待排时间 · 丙课')) throw Error('unverified schedule');
+        btn('还原').click();
+        if (!lesson() || week.value !== '1') throw Error('restore');
+        document.body.textContent = 'planner passed';
+      } catch (e) { document.body.textContent = 'planner failed ' + e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'planner passed', ['--virtual-time-budget=4000']);
+});
+
 it('cancels course searches immediately and ignores stale successes and errors', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">
