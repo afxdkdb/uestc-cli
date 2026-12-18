@@ -1,4 +1,4 @@
-import { planCourses, type PlannerInput } from '../../modules/course-planner.js';
+import { parsePlannerSchedule, planCourses, type PlannerInput } from '../../modules/course-planner.js';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
   const node = document.createElement(tag);
@@ -50,7 +50,9 @@ export function initSelection(offline = false) {
     action('关闭', () => dialog.close()),
   );
   const when = el('h3', '每周课表　');
-  when.append(week);
+  const weekInfo = el('small');
+  weekInfo.setAttribute('role', 'status');
+  when.append(week, weekInfo);
   pane.append(summary, choices, compare, when, grid);
   dialog.append(
     bar,
@@ -77,26 +79,61 @@ export function initSelection(offline = false) {
     }
     return t;
   }
-  function calendar() {
-    const cells = Array.from({ length: 12 }, (_, j) => [
-      String(j + 1),
-      ...Array.from({ length: 7 }, (_, i) => {
-        const active = plan.courses.filter((c) =>
-          c.slots.some(
-            (s) =>
-              s.day === i + 1 && s.weeks.includes(Number(week.value)) && s.start <= j + 1 && s.end >= j + 1,
-          ),
-        );
-        const cell = el('span', active.map((c) => c.name).join(' / '));
-        if (active.length) cell.className = active.length > 1 ? 'clash' : 'lesson';
-        cell.title = active.map((c) => c.id + ' ' + c.teacher).join(' / ');
-        return cell;
-      }),
-    ]);
-    grid.replaceChildren(table(['节次', ...'一二三四五六日'], cells));
+  type Course = PlannerInput['courses'][number];
+  const refreshActions: (() => void)[] = [];
+  const teacherName = (text: string) => text.replace(/\s+简介\s*$/, '');
+  function calendar(focus?: Course) {
+    const w = Number(week.value);
+    const days = Array.from('一二三四五六日', (d) => '周' + d);
+    const t = table(['节次', ...days], []);
+    t.className = 'selection-week';
+    const rows = Array.from({ length: 12 }, (_, j) => {
+      const tr = t.tBodies[0]!.insertRow();
+      const label = el('th', String(j + 1));
+      label.scope = 'row';
+      tr.append(label);
+      return tr;
+    });
+    const active = plan.courses.map((c, index) => ({
+      c, index, slots: c.slots.filter((s) => s.weeks.includes(w)),
+    })).filter((item) => item.slots.length);
+    weekInfo.textContent = active.length ? '本周 ' + active.length + ' 门课' : '本周暂无已排课程';
+    let target: HTMLElement | undefined;
+    for (let day = 1; day <= 7; day++) {
+      const periods = rows.map((_, j) => active.filter(({ slots }) =>
+        slots.some((s) => s.day === day && s.start <= j + 1 && s.end >= j + 1),
+      ));
+      for (let j = 0; j < rows.length; j++) {
+        const cell = rows[j]!.insertCell();
+        const lessons = periods[j]!;
+        if (!lessons.length) continue;
+        // Merge consecutive periods only while the same set of courses occupies them.
+        const start = j + 1;
+        while (periods[j + 1]?.length === lessons.length &&
+          lessons.every((item, i) => periods[j + 1]![i] === item)) j++;
+        cell.rowSpan = j + 2 - start;
+        const clash = lessons.length > 1;
+        cell.className = clash ? 'lesson clash c5' : 'lesson c' + (1 + lessons[0]!.index % 4);
+        const range = start === j + 1 ? start : start + '–' + (j + 1);
+        if (clash) cell.append(el('span', '时间冲突'));
+        cell.append(el('span', days[day - 1] + ' · 第 ' + range + ' 节'));
+        for (const { c, slots } of lessons) {
+          if (focus === c) target ??= cell;
+          const rooms = slots.filter((s) => s.day === day && s.start <= j + 1 && s.end >= start)
+            .map((s) => s.room).filter(Boolean);
+          const name = el('b', c.name);
+          name.title = c.id;
+          cell.append(name);
+          if (c.teacher) cell.append(el('span', teacherName(c.teacher)));
+          if (rooms.length) cell.append(el('span', [...new Set(rooms)].join('、')));
+        }
+      }
+    }
+    grid.replaceChildren(t);
+    target?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
-  week.onchange = calendar;
-  function update() {
+  week.onchange = () => calendar();
+  function update(focus?: Course) {
     try {
       const p = planCourses(plan);
       persist.disabled = save.disabled = false;
@@ -142,17 +179,20 @@ export function initSelection(offline = false) {
                 id: cur.id,
                 teacher: cur.teacher,
                 slots: cur.slots,
+                ...(cur.partialSchedule ? { partialSchedule: true } : {}),
                 ...(cur.exam ? { exam: cur.exam } : {}),
               };
               delete cur.exam;
+              delete cur.partialSchedule;
               Object.assign(cur, {
                 id: alt.id,
                 teacher: alt.teacher,
                 slots: alt.slots,
+                ...(alt.partialSchedule ? { partialSchedule: true } : {}),
                 ...(alt.exam ? { exam: alt.exam } : {}),
               });
               plan.alternatives![plan.alternatives!.indexOf(alt)] = prior;
-              render();
+              render(cur);
             }),
             '　' +
               candidate.teacher +
@@ -167,7 +207,7 @@ export function initSelection(offline = false) {
           compare.append(line);
         }
       }
-      calendar();
+      calendar(focus);
     } catch (err) {
       showError(err);
       summary.replaceChildren();
@@ -175,7 +215,8 @@ export function initSelection(offline = false) {
       choices.querySelectorAll('output').forEach((x) => (x.textContent = '—'));
     }
   }
-  function render() {
+  function render(focus?: Course) {
+    for (const refresh of refreshActions) refresh();
     pane.hidden = false;
     reset.disabled = !original;
     const current = week.value;
@@ -186,6 +227,12 @@ export function initSelection(offline = false) {
     );
     for (let w = 1; w <= weeks; w++) week.add(new Option('第 ' + w + ' 周', String(w)));
     if (current && Number(current) <= weeks) week.value = current;
+    if (focus || !current) {
+      const targetWeeks = (focus ? [focus] : plan.courses).flatMap((c) => c.slots.flatMap((s) => s.weeks));
+      if (targetWeeks.length && !targetWeeks.includes(Number(week.value))) {
+        week.value = String(targetWeeks.reduce((a, b) => Math.min(a, b)));
+      }
+    }
     choices.replaceChildren(
       table(
         ['课程', '教师', '课序号', '平台', '锁定分', '分配', '历史最低分范围', ''],
@@ -214,7 +261,7 @@ export function initSelection(offline = false) {
           for (const h of records) info.append(el('div', h.term + ' ' + h.id + ' · ' + h.minimum));
           return [
             c.name,
-            c.teacher || '待核',
+            teacherName(c.teacher) || '待核',
             c.id,
             c.platform === 'fixed' ? '预排' : c.platform,
             c.platform === 'fixed' ? '—' : edit,
@@ -225,8 +272,12 @@ export function initSelection(offline = false) {
               plan.alternatives = (plan.alternatives ?? []).filter(
                 (x) => x.id.split('.')[0] !== c.id.split('.')[0],
               );
+              status.textContent = '';
               if (plan.courses.length) render();
               else {
+                for (const refresh of refreshActions) refresh();
+                grid.replaceChildren();
+                choices.replaceChildren();
                 pane.hidden = true;
                 save.disabled = persist.disabled = true;
                 notice.textContent = '草稿已空。';
@@ -236,12 +287,13 @@ export function initSelection(offline = false) {
         }),
       ),
     );
-    update();
+    update(focus);
   }
   function load(value: unknown) {
     planCourses(value);
     original = value;
     plan = structuredClone(value) as PlannerInput;
+    week.replaceChildren();
     render();
   }
 
@@ -327,19 +379,28 @@ export function initSelection(offline = false) {
   const title = el('input'),
     id = el('input'),
     credits = el('input'),
+    time = el('input'),
     platform = el('select');
   title.placeholder = '课程名称';
   id.placeholder = '课序号';
   credits.type = 'number';
   credits.placeholder = '学分';
   credits.step = '0.5';
+  time.placeholder = '时间（选填）如 周五 9-11 [1-8]';
+  time.setAttribute('aria-label', '上课时间');
   for (const v of ['A', 'B', 'C', 'fixed']) platform.add(new Option(v === 'fixed' ? '预排' : v, v));
   localTools.append(
     title,
     id,
     credits,
+    time,
     platform,
     action('加入草稿', () => {
+      const schedule = parsePlannerSchedule(time.value);
+      if (time.value.trim() && (!schedule.slots.length || schedule.partialSchedule)) {
+        status.textContent = '请按「周五 9-11 [1-8]」填写，多个时段用 | 分隔，也可暂时留空。';
+        return;
+      }
       const next = {
         ...plan,
         courses: [
@@ -350,15 +411,16 @@ export function initSelection(offline = false) {
             credits: credits.value === '' ? NaN : Number(credits.value),
             platform: platform.value,
             teacher: '',
-            slots: [],
+            ...schedule,
           },
         ],
       };
       try {
         planCourses(next);
         plan = next;
-        render();
-        title.value = id.value = credits.value = '';
+        render(next.courses.at(-1));
+        status.textContent = '';
+        title.value = id.value = credits.value = time.value = '';
       } catch {
         status.textContent = '请检查课程名称、课序号、学分和重复项';
       }
@@ -373,7 +435,9 @@ export function initSelection(offline = false) {
   }
   function clear() {
     unlocked = undefined;
-    localName.value = password.value = title.value = id.value = credits.value = '';
+    refreshActions.length = 0;
+    weekInfo.textContent = '';
+    localName.value = password.value = title.value = id.value = credits.value = time.value = '';
     localTools.hidden = gate.hidden = true;
     revision++;
     owner = '';
@@ -447,6 +511,7 @@ export function initSelection(offline = false) {
       term.value = '';
     });
   }
+  let lookupId = 0;
   function lookup(op: string) {
     if (op !== 'plan' && !term.value) {
       status.textContent = '请先选择学期';
@@ -456,13 +521,14 @@ export function initSelection(offline = false) {
       status.textContent = '请输入课程名称';
       return;
     }
+    refreshActions.length = 0;
     result.replaceChildren();
-    const selected = term.value;
+    const selected = term.value, lookupTicket = ++lookupId;
     void run(async () => {
       const data = await request(
         op + '&term=' + encodeURIComponent(selected) + '&keyword=' + encodeURIComponent(keyword.value.trim()),
       );
-      if (selected !== term.value) return;
+      if (selected !== term.value || lookupTicket !== lookupId) return;
       if (op === 'plan') {
         const s = data.summary;
         result.replaceChildren(
@@ -515,47 +581,67 @@ export function initSelection(offline = false) {
         return;
       }
       result.replaceChildren(
-        el('p', '全校开课记录 · 请核对限选资格和平台。新增班次未核实的时间不参与冲突检查。'),
+        el('p', '按教务系统核对资格和平台，再点「加入草稿」查看每周课表。未识别的时段不参与冲突检查。'),
         table(
           ['课程', '课序号', '教师', '时间', '平台', ''],
           data.items.map((c: Record<string, string>) => {
             const platform = el('select');
+            platform.setAttribute('aria-label', c.courseNo + ' 选课平台');
             for (const label of ['请选择', 'A', 'B', 'C', 'fixed'])
               platform.add(new Option(label === 'fixed' ? '预排' : label, label));
-            return [
-              c.courseName,
-              c.courseNo,
-              c.teacher,
-              c.schedule,
-              platform,
-              action('加入草稿', () => {
-                if (!owner || platform.selectedIndex < 1) {
-                  status.textContent = '请选择平台';
-                  return;
-                }
-                if (!c.credits?.trim() || !c.courseNo) {
-                  status.textContent = '学分或课序号缺失';
-                  return;
-                }
-                const item = {
-                  id: c.courseNo,
-                  name: c.courseName || '',
-                  credits: Number(c.credits),
-                  teacher: c.teacher || '',
-                  platform: platform.value,
-                  slots: [],
-                };
-                const next = { ...plan, courses: [...plan.courses, item] };
-                try {
-                  planCourses(next);
-                  plan = next;
-                  render();
-                  status.textContent = '已加入试排，时间待核。';
-                } catch {
-                  status.textContent = '请检查是否重复、课号或学分是否完整';
-                }
-              }),
-            ];
+            const schedule = parsePlannerSchedule(c.schedule || '', c.room);
+            const teacher = teacherName(c.teacher || '');
+            const find = () => plan.courses.find((x) => x.id === c.courseNo);
+            const canFill = (x: Course) => x.name === c.courseName && !x.slots.length && schedule.slots.length > 0;
+            const add = action('加入草稿', () => {
+              if (!owner) return;
+              const existing = find();
+              if (existing && !canFill(existing)) {
+                render(existing);
+                return;
+              }
+              if (!existing && platform.selectedIndex < 1) {
+                status.textContent = '请选择平台';
+                return;
+              }
+              if (!existing && (!c.credits?.trim() || !c.courseNo)) {
+                status.textContent = '学分或课序号缺失';
+                return;
+              }
+              const item = existing ? { ...existing, ...schedule, partialSchedule: schedule.partialSchedule } : {
+                id: c.courseNo || '',
+                name: c.courseName || '',
+                credits: Number(c.credits),
+                teacher,
+                platform: platform.value,
+                ...schedule,
+              };
+              const courses = existing
+                ? plan.courses.map((x) => x === existing ? item : x)
+                : [...plan.courses, item];
+              const next = { ...plan, courses };
+              try {
+                planCourses(next);
+              } catch (err) {
+                status.textContent = err instanceof Error ? err.message : '请检查课序号和学分';
+                return;
+              }
+              plan = next;
+              status.textContent = item.name + (existing ? '已补全时间' : '已加入草稿') +
+                (!item.slots.length ? '，上课时间待核。' : item.partialSchedule ? '，部分时段待核。' : '。');
+              render(item);
+            });
+            const refresh = () => {
+              const existing = find();
+              platform.disabled = !!existing;
+              if (existing) platform.value = existing.platform;
+              add.textContent = !existing ? '加入草稿' : canFill(existing) ? '补全时间' :
+                existing.slots.length ? '定位课程' : '已加入';
+              add.disabled = !!existing && !canFill(existing) && !existing.slots.length;
+            };
+            refreshActions.push(refresh);
+            refresh();
+            return [c.courseName, c.courseNo, teacher, c.schedule || '时间待核', platform, add];
           }),
         ),
       );
@@ -571,7 +657,11 @@ export function initSelection(offline = false) {
     result,
   );
   if (offline) localTools.append(remove);
-  term.onchange = () => result.replaceChildren();
+  term.onchange = () => {
+    lookupId++;
+    refreshActions.length = 0;
+    result.replaceChildren();
+  };
   open.onclick = () => {
     dialog.showModal();
     void start();
