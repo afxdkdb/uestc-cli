@@ -1888,6 +1888,82 @@ it('Android stops at the first verification page without requesting other tables
   }
 });
 
+it('Android uses an unambiguous EAMS account header and checks the live account again before saving', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const source = fs.readFileSync(path.join(root, 'scripts/android/sync-school.js'), 'utf8');
+  const sync = new Script('(' + source + ')("2026-2027-1", report)');
+  const { webcrypto } = await import('node:crypto');
+  const header = '示例同学(100000000001) 本科 中文 切换 退出';
+  const paths: string[] = [];
+  const steps: number[] = [];
+  function run(before: string, after: string, challenge = false) {
+    paths.length = steps.length = 0;
+    return sync.runInNewContext({
+      URL, URLSearchParams, TextEncoder, btoa, crypto: webcrypto,
+      location: { origin: 'https://eams.uestc.edu.cn', pathname: '/eams/home.action' },
+      document: { title: '教务首页', body: { innerText: before }, querySelector: () => null },
+      report: (step: number) => steps.push(step),
+      setTimeout: (fn: () => void) => fn(),
+      DOMParser: class {
+        parseFromString(text: string) {
+          return { body: { textContent: text }, querySelectorAll: () => [], querySelector: () => null };
+        }
+      },
+      fetch: async (url: string) => {
+        const path = new URL(url).pathname.slice(6);
+        paths.push(path);
+        const bodies: Record<string, string> = {
+          'home.action': after,
+          'dataQuery.action': "{id:123,schoolYear:'2026-2027',name:'1'}",
+          'courseTableForStd.action': 'bg.form.addInput(form,"ids","1234")',
+          'courseTableForStd!courseTable.action': 'activity = new TaskActivity("1","T","2","sample(C01)","3","R","01110"); index = 1 * unitCount + 1;',
+          'stdExamTable!examTable.action': '暂无数据',
+        };
+        return { status: challenge || !bodies[path] ? 202 : 200, text: async () => bodies[path] };
+      },
+    });
+  }
+  const result = await run(header, header.replace('(', '（').replace(')', '）'));
+  assert.equal(result.semesterId, '123');
+  assert.deepEqual(steps, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(paths.includes('stdDetail.action'), false);
+  assert.equal(paths.at(-1), 'home.action');
+  assert.doesNotMatch(JSON.stringify(result), /示例同学|100000000001/);
+  await assert.rejects(run(header, header.replace('001)', '002)')), /identity/);
+  await assert.rejects(run('其他(100000000002) ' + header, header), /identity/);
+  assert.equal(paths.length, 0);
+  await assert.rejects(run(header, header, true), /verify/);
+  assert.deepEqual(paths, ['dataQuery.action']);
+});
+
+it('Android school sync reports its step and stops an in-flight read when cancelled', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const source = fs.readFileSync(path.join(root, 'scripts/android/sync-school.js'), 'utf8');
+  const sync = new Script('(' + source + ')("2026-2027-1", report, signal)');
+  const controller = new AbortController();
+  const steps: number[] = [];
+  let requests = 0;
+  const result = sync.runInNewContext({
+    URL,
+    location: { origin: 'https://eams.uestc.edu.cn', pathname: '/eams/home.action' },
+    document: { title: '教务首页', body: { innerText: '退出' }, querySelector: () => null },
+    signal: controller.signal,
+    report: (step: number) => steps.push(step),
+    fetch: (url: string, options: { signal: AbortSignal }) => {
+      requests++;
+      assert.equal(new URL(url).pathname, '/eams/stdDetail.action');
+      assert.equal(options.signal, controller.signal);
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true });
+      });
+    },
+  });
+  controller.abort();
+  await assert.rejects(result, /cancelled/);
+  assert.deepEqual(steps, [1]);
+  assert.equal(requests, 1);
+});
+
 it('Android pauses expired school sessions across foreground events until the user verifies', {skip: !browser}, () => {
   const html = renderDashboardHtml({ nonce, android:true });
   const mock = `<script nonce="${nonce}">

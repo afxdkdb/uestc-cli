@@ -6,16 +6,13 @@ import android.net.Uri;
 import android.os.*;
 import android.webkit.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.util.function.Consumer;
-import org.json.JSONObject;
 
 /** Short-lived job bound only by this app. Uses the same school process as the visible login. */
 public final class SchoolService extends Service {
     private static boolean initialized;
     private WebView web;
     private ResultReceiver receiver;
-    private boolean started;
+    private SchoolRead current;
 
     static void initProfile() {
         if (!initialized) {
@@ -31,39 +28,6 @@ public final class SchoolService extends Service {
         return "https".equals(uri.getScheme()) && SchoolActivity.EAMS.equals(uri.getEncodedAuthority()) &&
             ("/eams/home.action".equals(path) || "/eams/courseTableForStd.action".equals(path) ||
              "/eams/stdExamTable.action".equals(path));
-    }
-
-    // One result on an origin-scoped message channel. No JavaScript interface or cookie access.
-    static void read(WebView view, String term, Consumer<String> callback) {
-        if (term == null || !term.matches("20[0-9]{2}-20[0-9]{2}-[12]") || !verifiedPage(view.getUrl())) {
-            callback.accept("verify");
-            return;
-        }
-        StringBuilder source = new StringBuilder();
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(
-                view.getContext().getAssets().open("sync-school.js"), StandardCharsets.UTF_8))) {
-            for (String s; (s = in.readLine()) != null;) source.append(s).append('\n');
-        } catch (IOException e) { callback.accept("format"); return; }
-        String setup = "(()=>{if(location.origin!=='https://" + SchoolActivity.EAMS + "')return false;" +
-            "window.addEventListener('message',function receive(e){" +
-            "if(e.source||e.data!=='school-pair'||e.ports.length!==1)return;" +
-            "window.removeEventListener('message',receive);const port=e.ports[0];(" + source +
-            ")(" + JSONObject.quote(term) + ").then(data=>port.postMessage(JSON.stringify(data)))" +
-            ".catch(err=>port.postMessage(['identity','denied','verify','term','format'].includes(err.message)" +
-            "?err.message:'network'));});return true})()";
-        view.evaluateJavascript(setup, ok -> {
-            if (!"true".equals(ok) || !verifiedPage(view.getUrl())) { callback.accept("verify"); return; }
-            WebMessagePort[] pair = view.createWebMessageChannel();
-            pair[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
-                @Override public void onMessage(WebMessagePort p, WebMessage msg) {
-                    p.close();
-                    String data = msg.getData();
-                    callback.accept(data != null && data.length() <= 160000 && verifiedPage(view.getUrl()) ? data : "format");
-                }
-            });
-            view.postWebMessage(new WebMessage("school-pair", new WebMessagePort[]{pair[1]}),
-                    Uri.parse("https://" + SchoolActivity.EAMS));
-        });
     }
 
     @Override public IBinder onBind(Intent intent) {
@@ -96,10 +60,10 @@ public final class SchoolService extends Service {
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (started || receiver == null || !url.equals(v.getUrl())) return;
-                started = true;
-                if (!verifiedPage(url)) complete("verify");
-                else read(v, term, SchoolService.this::complete);
+                if (current != null || receiver == null || !url.equals(v.getUrl())) return;
+                if (!verifiedPage(url)) { complete("verify"); return; }
+                current = new SchoolRead(v, stage -> {}, SchoolService.this::complete);
+                current.start(term);
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) complete("network");
@@ -126,6 +90,7 @@ public final class SchoolService extends Service {
 
     @Override public void onDestroy() {
         receiver = null;
+        if (current != null) current.cancel();
         if (web != null) web.destroy();
         super.onDestroy();
     }

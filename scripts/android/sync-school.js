@@ -1,14 +1,19 @@
 // Called only in the HTTPS EAMS WebView, after a user has opted in.
 // Same-origin, read-only business requests. Do not follow redirects or answer challenges.
-async function syncSchool(label) {
+async function syncSchool(label, report = () => {}, signal) {
   const base = 'https://eams.uestc.edu.cn/eams/';
   if (location.origin !== new URL(base).origin || !location.pathname.startsWith('/eams/') ||
       !document.body || document.querySelector('input[type=password]') ||
       !/退出|注销|教务|课程管理|我的课表|学籍管理/.test(document.title + ' ' + document.body.innerText) ||
       /安全验证|人机验证|请完成验证|访问验证|重复登录/.test(document.body.innerText)) throw Error('verify');
+  function page(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script,style,noscript,template').forEach(node => node.remove());
+    return doc;
+  }
   async function read(path, fields) {
     const response = await fetch(base + path, {
-      mode: 'same-origin', credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
+      signal, mode: 'same-origin', credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
       ...(fields ? { method: 'POST', body: new URLSearchParams(fields) } : {})
     });
     if (response.status === 403) throw Error('denied');
@@ -16,7 +21,12 @@ async function syncSchool(label) {
     if (response.status !== 200) throw Error('network');
     const text = await response.text();
     if (text.length > 2 * 1024 * 1024) throw Error('format');
-    if (/pwdEncryptSalt|authserver\/login|type\s*=\s*["']password|重复登录|安全验证/.test(text)) throw Error('verify');
+    // A link to SSO in a menu or a script does not mean the session expired.
+    if (/pwdEncryptSalt|authserver\/login|type\s*=\s*["']?password|重复登录|安全验证|人机验证|请完成验证|访问验证/i.test(text)) {
+      const doc = page(text);
+      if (doc.querySelector('input[type=password],form[action*="/authserver/login"],#pwdEncryptSalt') ||
+          /安全验证|人机验证|请完成验证|访问验证|重复登录/.test(doc.body.textContent)) throw Error('verify');
+    }
     return text;
   }
   function rows(html) {
@@ -25,17 +35,34 @@ async function syncSchool(label) {
     return Array.from(doc.querySelectorAll('tr'), tr =>
       Array.from(tr.cells, td => td.textContent.replace(/\s+/g, ' ').trim()));
   }
-  async function identity() {
+  // The EAMS home header identifies the logged-in student before the logout
+  // link. Do not scan course tables, scripts, or arbitrary numbers on the page.
+  function headerNumber(text) {
+    const header = text.slice(0, 512);
+    const end = header.search(/退出|注销/);
+    if (end < 0) return null;
+    const before = header.slice(0, end);
+    const numbers = before.match(/[（(]\s*\d{8,16}\s*[)）]/g) || [];
+    if (numbers.length > 1) throw Error('identity');
+    if (numbers.length !== 1 || !/[)）]\s*本科/.test(before)) return null;
+    return numbers[0].replace(/\D/g, '');
+  }
+  async function profileNumber() {
     const lines = rows(await read('stdDetail.action'));
     for (const line of lines) {
       const n = line.findIndex(key => /^学号[:：]?$/.test(key.replace(/\s/g, '')));
-      if (n < 0 || !line[n + 1] || !/^[a-zA-Z0-9_-]{3,40}$/.test(line[n + 1])) continue;
-      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(line[n + 1]));
-      return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+      if (n >= 0 && line[n + 1] && /^[a-zA-Z0-9_-]{3,40}$/.test(line[n + 1])) return line[n + 1];
     }
     throw Error('identity');
   }
-  const student = await identity();
+  async function digest(number) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(number));
+    return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  }
+  report(1);
+  const header = location.pathname === '/eams/home.action' && headerNumber(document.body.innerText);
+  const student = await digest(header || await profileNumber());
+  report(2);
   const calendar = await read('dataQuery.action', {
     tagId: 'semesterBar00000000000Semester', dataType: 'semesterCalendar', value: '183', empty: 'false'
   });
@@ -48,10 +75,12 @@ async function syncSchool(label) {
   }
   if (ids.size !== 1) throw Error('term');
   const semesterId = Array.from(ids)[0];
+  report(3);
   const entry = await read('courseTableForStd.action');
   const own = /bg\.form\.addInput\s*\([^,]+,\s*["']ids["']\s*,\s*["'](\d+)["']\s*\)/.exec(entry) ||
     /["']ids["']\s*[:,=]\s*["']?(\d{3,})/.exec(entry);
   if (!own) throw Error('format');
+  report(4);
   const html = await read('courseTableForStd!courseTable.action', {
     ignoreHead: '1', 'setting.kind': 'std', startWeek: '', 'semester.id': semesterId, ids: own[1]
   });
@@ -91,8 +120,13 @@ async function syncSchool(label) {
   const exams = [];
   for (let kind = 1; kind <= 4; kind++) {
     if (kind !== 1) await new Promise(resolve => setTimeout(resolve, 350));
+    report(4 + kind);
     exams.push(exam(await read('stdExamTable!examTable.action?examType.id=' + kind + '&semester.id=' + semesterId)));
   }
-  if (student !== await identity()) throw Error('identity');
+  report(9);
+  // Reconfirm the account with a fresh response. Never trust a stale header
+  // twice, even if the visible page did not navigate during the requests.
+  const fresh = header && headerNumber(page(await read('home.action')).body.textContent);
+  if (student !== await digest(fresh || await profileNumber())) throw Error('identity');
   return { student, label, semesterId, schedule, exams };
 }
