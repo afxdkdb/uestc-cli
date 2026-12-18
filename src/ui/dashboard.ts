@@ -100,6 +100,7 @@ export function renderDashboardHtml(options: {
   progressive?: boolean;
   offlinePlanner?: boolean;
   android?: boolean;
+  mobile?: boolean;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
@@ -538,7 +539,7 @@ ${staticCspMeta}
 ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading">
   <div class="section-head"><h2 id="loginHeading">微信登录</h2>
     <button class="icon-btn" id="cancelLogin" aria-label="关闭微信登录">${icon('close')}</button></div>
-  ${options.android ? `<div id="phoneLogin">
+  ${(options.mobile || options.android) ? `<div id="phoneLogin">
     <label>学号 / 工号<input id="phoneAccount" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80"></label>
     <label>统一身份认证密码<input id="phonePassword" type="password" autocomplete="off" maxlength="512"></label>
     <button id="phoneSubmit" class="btn btn-primary" type="button">登录</button>

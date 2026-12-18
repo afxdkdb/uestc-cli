@@ -12,6 +12,11 @@
 
 ## 安装与更新
 
+### 手机独立应用
+
+- [iPhone 使用和安装说明](scripts/ios/README.md) · iOS 17 及以上，ARM64 真机 IPA，需个人签名。支持用 Windows 和 iPhone 完成安装。
+- [Android 使用和安装说明](scripts/android/README.md) · 支持安装 APK 的 Android 设备。两端使用相同的校园控制台和本机服务，支持账号登录与教务网页同步。
+
 ### 通过 npm 安装
 
 Windows、macOS 和 Linux 均可使用。请先安装 Node.js 20 或更高版本及 npm。安装脚本默认向用户目录写入 Agent 技能，如需跳过，请在安装前设置环境变量 `UESTC_CLI_NO_SKILL=1`。详见 [AI 助手接入](#ai-助手接入)。
