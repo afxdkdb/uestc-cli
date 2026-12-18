@@ -1,0 +1,27 @@
+name: macOS App
+on:
+  push:
+    branches: [feat/macos-app, main]
+    paths:
+      - 'scripts/macos/**'
+      - '.github/workflows/macos-app.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: bash scripts/macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-macos-universal
+          path: uestc-campus-*-macos-universal.dmg*
+          if-no-files-found: error
