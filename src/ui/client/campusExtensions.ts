@@ -579,10 +579,48 @@ function mountLibraryCard(mount: HTMLElement): void {
   mount.appendChild(card);
 }
 
+interface PortalEntry {
+  name: string;
+  pcUrl?: string;
+  mobileUrl?: string;
+  clicks?: number;
+  tip?: string;
+}
+
+function portalLink(name: string, url: string): HTMLAnchorElement {
+  const link = el('a', 'desk-ext-link desk-item-title', name);
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+function portalRow(entry: PortalEntry): HTMLElement {
+  const row = el('div', 'desk-item');
+  const top = el('div', 'desk-item-top');
+  const pc = safeHttpsUrl(entry.pcUrl);
+  const mobile = safeHttpsUrl(entry.mobileUrl);
+  const url = pc ?? mobile;
+  if (url) {
+    top.appendChild(portalLink(entry.name, url));
+    if (!pc && !entry.name.includes('移动端')) top.appendChild(createBadge('移动端'));
+    if (mobile && mobile !== url) top.appendChild(portalLink('移动端', mobile));
+    if (new URL(url).hostname === 'eams.uestc.edu.cn') {
+      top.appendChild(portalLink('学校 WebVPN', 'https://webvpn.uestc.edu.cn/'));
+    }
+  } else {
+    top.append(el('span', 'desk-item-title', entry.name), createBadge('暂无 HTTPS 入口', 'warn'));
+  }
+  if (entry.clicks !== undefined) top.appendChild(el('span', 'muted', `热度 ${toCount(entry.clicks)}`));
+  row.appendChild(top);
+  if (entry.tip) row.appendChild(el('div', 'muted', entry.tip));
+  return row;
+}
+
 function mountResourcesCard(mount: HTMLElement): void {
   const { card, btn, body } = createExtCard(
     '校内正版软件与学习资源',
-    '融合门户在线资源直达入口（仅保留 https 安全外链）',
+    '从融合门户获取资源，点击名称在新标签页打开',
     '加载资源'
   );
   setStatusText(body, '点击「加载资源」获取校内正版软件与学习资源入口');
@@ -601,26 +639,10 @@ function mountResourcesCard(mount: HTMLElement): void {
         appendNote(body, '暂无校内资源条目');
         return;
       }
-      appendNote(body, `共 ${items.length} 条资源，点击名称在新标签页打开`);
+      appendNote(body, `共 ${items.length} 条资源`);
       const list = el('div', 'desk-list');
       for (const item of items.slice(0, 20)) {
-        const name = field(item?.name);
-        const url = safeHttpsUrl(item?.url);
-        const row = el('div', 'desk-item');
-        const top = el('div', 'desk-item-top');
-        if (url) {
-          const link = el('a', 'desk-ext-link', name);
-          link.href = url;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          top.appendChild(link);
-        } else {
-          top.appendChild(el('span', 'desk-item-title', name));
-          top.appendChild(createBadge('无安全入口', 'warn'));
-        }
-        row.appendChild(top);
-        if (!url) row.appendChild(el('div', 'muted', '该条目未提供 https 外链，仅展示名称'));
-        list.appendChild(row);
+        list.appendChild(portalRow({ name: field(item?.name), pcUrl: item?.url }));
       }
       body.appendChild(list);
     } catch (err) {
@@ -933,26 +955,15 @@ export function initCampusExtensions(): void {
       setStatusText(appCard.body, '正在检索融合门户应用...');
       try {
         const res = await bridge.api(`/api/campus/apps?q=${encodeURIComponent(aKw.value.trim())}&limit=15`);
-        const data = payloadOf<{
-          items?: Array<{ name: string; pcUrl?: string; clicks: number; tip: string }>;
-        }>(res);
+        const data = payloadOf<{ items?: PortalEntry[] }>(res);
         const items = Array.isArray(data?.items) ? data.items : [];
-        renderListItems(
-          appCard.body,
-          items.map((app) => {
-            const safeUrl = safeHttpsUrl(app.pcUrl);
-            return {
-              title: app.name,
-              meta: [app.tip, `热度 ${app.clicks}`].filter(Boolean).join(' · '),
-              onClick: safeUrl
-                ? () => {
-                    window.open(safeUrl, '_blank', 'noopener,noreferrer');
-                  }
-                : undefined,
-            };
-          }),
-          '未找到匹配的校园应用'
-        );
+        if (!items.length) {
+          setStatusText(appCard.body, '未找到匹配的校园应用');
+          return;
+        }
+        const list = el('div', 'desk-list');
+        for (const app of items) list.appendChild(portalRow(app));
+        appCard.body.replaceChildren(list);
       } catch (err) {
         setStatusText(appCard.body, err instanceof Error ? err.message : '检索失败', true);
       } finally {

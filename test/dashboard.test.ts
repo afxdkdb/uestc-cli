@@ -1018,6 +1018,61 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
 });
 
+it('opens portal apps and campus resources using only safe desktop or mobile links', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    window.fetch = async (url) => {
+      const path = new URL(url, 'http://localhost').pathname;
+      let data = {};
+      if (path === '/api/dashboard') data = {brief: ${JSON.stringify(snapshot.brief)}, health:'active', courses:[]};
+      if (path === '/api/campus/terms') data = [];
+      if (path === '/api/campus/apps') data = {items:[
+        {name:'教务系统（移动端）', mobileUrl:'https://eams.uestc.edu.cn/eams/', clicks:5, tip:'请使用手机浏览器'},
+        {name:'学生邮箱', pcUrl:'https://edu.icoremail.net/', mobileUrl:'https://edu.icoremail.net/'},
+        {name:'微教务', pcUrl:'http://example.org/', mobileUrl:'https://eamsapp.uestc.edu.cn/'},
+        {name:'双端', pcUrl:'https://example.org/pc', mobileUrl:'https://example.org/mobile'},
+        {name:'不可用', pcUrl:'javascript:alert(1)', mobileUrl:'https://user@example.org/'}
+      ]};
+      if (path === '/api/campus/resources') data = {items:[
+        {name:'校园图库', url:'https://www.photo.uestc.edu.cn/home'},
+        {name:'普通 HTTP', url:'http://example.org/'}
+      ]};
+      return {ok:true, json:async () => ({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const wait = () => new Promise(resolve => setTimeout(resolve, 60));
+      const root = document.getElementById('view-search');
+      try {
+        await wait();
+        for (const label of ['检索应用','加载资源']) {
+          [...root.querySelectorAll('button')].find(b=>b.textContent === label).click();
+          await wait();
+        }
+        const links = [...root.querySelectorAll('.desk-item a')];
+        const expected = [
+          ['教务系统（移动端）','https://eams.uestc.edu.cn/eams/'], ['学校 WebVPN','https://webvpn.uestc.edu.cn/'],
+          ['学生邮箱','https://edu.icoremail.net/'], ['微教务','https://eamsapp.uestc.edu.cn/'],
+          ['双端','https://example.org/pc'], ['移动端','https://example.org/mobile'],
+          ['校园图库','https://www.photo.uestc.edu.cn/home']
+        ];
+        if (links.length !== expected.length) throw Error('unexpected links: ' + links.length);
+        for (const [title, href] of expected) {
+          const a = links.find(link => link.textContent === title && link.href === href);
+          if (!a || a.target !== '_blank' || !a.relList.contains('noopener') || !a.relList.contains('noreferrer'))
+            throw Error('bad link: ' + title);
+        }
+        if (!root.textContent.includes('请使用手机浏览器') || !root.textContent.includes('热度 5') ||
+            !root.textContent.includes('暂无 HTTPS 入口')) throw Error('missing portal information');
+        document.body.textContent = 'portal links passed';
+      } catch (e) { document.body.textContent = e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'portal links passed', ['--virtual-time-budget=4000', '--window-size=390,844']);
+});
+
 it('distinguishes EAMS verification from expired login and exposes route preferences', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

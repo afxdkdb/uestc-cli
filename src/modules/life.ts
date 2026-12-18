@@ -2,7 +2,7 @@ import type { UestcAuth } from '../auth/idas.js';
 import { assertNotAntiBotChallenge, looksUnauthenticated, SUBSYSTEM_REGISTRY, type SubsystemManager, type SubsystemName } from '../auth/subsystem.js';
 import { CookieJar } from '../core/cookies.js';
 import { AppError } from '../core/errors.js';
-import { extractHtmlTables, stripHtmlTags } from '../core/html.js';
+import { decodeHtmlEntities, extractHtmlTables, stripHtmlTags } from '../core/html.js';
 import { addDaysUtc, formatUtcYmd, parseIsoDate, writeCalendarFile, type IcsEvent } from '../core/ics.js';
 import { redactUrl, sanitizeExternalText } from '../core/redact.js';
 import { toWebVpnUrl } from '../core/webvpn.js';
@@ -177,6 +177,21 @@ function sanitizeExternalHttpUrl(raw: unknown): string | undefined {
     return `${u.origin}${u.pathname}`;
   } catch {
     return undefined;
+  }
+}
+
+// Only replace verified legacy destinations. The mail alias has no matching TLS certificate.
+function portalEntryUrl(raw: unknown): string | undefined {
+  const url = sanitizeExternalHttpUrl(raw);
+  switch (url) {
+    case 'http://mail.std.uestc.edu.cn/':
+    case 'https://mail.std.uestc.edu.cn/':
+      return 'https://edu.icoremail.net/';
+    case 'http://www.photo.uestc.edu.cn/home':
+    case 'http://www.photo.uestc.edu.cn/':
+      return url.replace('http:', 'https:');
+    default:
+      return url;
   }
 }
 
@@ -1412,15 +1427,16 @@ export class CampusLifeService {
     const q = keyword.trim().toLowerCase();
     const mapped: PortalAppItem[] = rawList
       .map((row) => {
-        const pc = sanitizeExternalHttpUrl(row.pc_url);
-        const mob = sanitizeExternalHttpUrl(row.mobile_url);
+        const pc = portalEntryUrl(row.pc_url);
+        const mob = portalEntryUrl(row.mobile_url);
         return {
           id: String(row.id ?? ''),
           name: sanitizeExternalText(String(row.name || ''), 120),
           ...(pc ? { pcUrl: pc } : {}),
           ...(mob ? { mobileUrl: mob } : {}),
           clicks: Number.isFinite(Number(row.click)) ? Number(row.click) : 0,
-          tip: sanitizeExternalText(String(row.tishi_content || ''), 200),
+          // Remove markup before truncation so long image attributes cannot spill into search results.
+          tip: sanitizeExternalText(stripHtmlTags(decodeHtmlEntities(String(row.tishi_content || ''))), 200),
         };
       })
       .filter((item) => item.name && (!q || item.name.toLowerCase().includes(q) || item.tip.toLowerCase().includes(q)))
@@ -1482,17 +1498,7 @@ export class CampusLifeService {
     const list = Array.isArray(raw) ? raw : [];
     const items: CampusResourceItem[] = list
       .map((row) => {
-        const rawUrl = typeof row.url === 'string' ? row.url.trim() : '';
-        let safeUrl: string | undefined;
-        if (/^https?:\/\//i.test(rawUrl)) {
-          try {
-            const u = new URL(rawUrl);
-            // 剥离门户下发的一次性签名参数，仅保留干净入口地址
-            safeUrl = `${u.origin}${u.pathname}`;
-          } catch {
-            safeUrl = undefined;
-          }
-        }
+        const safeUrl = portalEntryUrl(row.url);
         return {
           id: String(row.id ?? ''),
           name: sanitizeExternalText(String(row.name ?? ''), 120),
