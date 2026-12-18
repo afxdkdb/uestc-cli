@@ -117,6 +117,7 @@ public final class SchoolActivity extends Activity {
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
+        if (automatic) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -212,10 +213,27 @@ public final class SchoolActivity extends Activity {
             current = new SchoolRead(web, this::progress, result -> {
                 if (isFinishing() || isDestroyed() || navigation != page) return;
                 current = null;
+                String path = web.getUrl() == null ? null : Uri.parse(web.getUrl()).getPath();
+                boolean onCourse = "/eams/courseTableForStd.action".equals(path);
+                boolean onExam = "/eams/stdExamTable.action".equals(path);
+                String stage = STEPS[step] + "（" + step + "/9）";
+                if (step == 0 && "format".equals(result)) {
+                    retry("学校页面尚未加载完整。等页面显示后点「重新同步」。本地安排未变。");
+                    return;
+                }
+                if (step == 2 && "term".equals(result)) {
+                    retry("没有找到唯一的本学期编号。请核对「学年学期」，再点「重新同步」。本地安排未变。");
+                    return;
+                }
                 if ("verify".equals(result)) {
                     if (step == 0) {
                         retry("请在学校网页完成验证，再点右上角「继续同步」。");
                         read.setText("继续同步");
+                    } else if ((onCourse && step >= 2 && step <= 4) || (onExam && step >= 5 && step <= 8)) {
+                        // The user already opened this form. Don't send them back to the same URL.
+                        retry(stage + "未完成，学校请求验证。" + (step == 2 ?
+                                "若「学年学期」为空，请等选项加载或点「切换学期」核对本学期。" : "") +
+                                "如有验证，请完成后点「重新同步」。本地安排未变。");
                     } else {
                         // Only navigate after a user tap, and never follow a URL from the response.
                         boolean schedule = step >= 2 && step <= 4;
@@ -223,18 +241,18 @@ public final class SchoolActivity extends Activity {
                         verificationPath = schedule ? "courseTableForStd.action" :
                                 exams ? "stdExamTable.action" : "login.action";
                         String action = schedule ? "打开课表" : exams ? "打开考表" : "学校登录";
-                        retry(STEPS[step] + "时学校要求验证。点「" + action +
+                        retry(stage + "时学校要求验证。点「" + action +
                                 "」进入学校页面。若仍无验证入口，可关闭后手动读取。");
                         read.setText(action);
                     }
                     return;
                 }
                 if ("network".equals(result) || "unavailable".equals(result)) {
-                    retry(STEPS[step] + "未完成，请检查网络后点「重新同步」。本地安排未变。");
+                    retry(stage + "未完成，请检查网络后点「重新同步」。本地安排未变。");
                     return;
                 }
                 if ("format".equals(result) || "term".equals(result) || "identity".equals(result)) {
-                    retry(STEPS[step] + "时未识别到完整数据，请核对账号与学期，或关闭后手动读取。");
+                    retry(stage + "时未识别到完整数据，请核对账号与学期，或关闭后手动读取。");
                     return;
                 }
                 setResult(RESULT_OK, new Intent().putExtra("table", result));

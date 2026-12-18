@@ -2007,3 +2007,61 @@ it('Android pauses expired school sessions across foreground events until the us
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
     'phone pause passed',['--virtual-time-budget=3000']);
 });
+
+it('Android reads the standalone student selector without treating empty term controls as a login prompt', {skip: !browser}, () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const source = fs.readFileSync(path.join(root, 'scripts/android/sync-school.js'), 'utf8');
+  const html = `<!doctype html><html><head><meta charset="UTF-8"><title></title></head><body>
+    <script>
+    (async () => {
+      const paths = [], steps = [];
+      const live = { origin: 'https://eams.uestc.edu.cn', pathname: '/eams/courseTableForStd.action' };
+      const option = '<option value="345">2026-2027学年第1学期</option>';
+      const menu = '<select name="semester.id"><option selected value="678">2026-2027学年第2学期</option>' + option + '</select>';
+      const label = '课表类型：<select><option>学生课表</option></select>选择教学周：<select><option>全部</option></select>项目：学年学期：';
+      let mode;
+      async function mock(url, opts) {
+        if (new URL(url).origin !== live.origin || opts.redirect !== 'manual') throw Error('bad origin');
+        const key = new URL(url).pathname.slice(6);
+        paths.push(key);
+        if (key === 'home.action') return new Response('<a>示例同学(100000000001)</a> 本科 <a>退出</a>');
+        if (key === 'publicSearch.action') {
+          if (mode === 'challenge') return new Response('', {status:202});
+          return new Response(menu);
+        }
+        if (key === 'courseTableForStd!courseTable.action' &&
+            opts.body.get('semester.id') === '345' && opts.body.get('ids') === '6789')
+          return new Response('activity = new TaskActivity("1","T","2","sample(C01)","3","R","01110"); index = 1 * unitCount + 1;');
+        if (key === 'stdExamTable!examTable.action') return new Response('暂无数据');
+        throw Error('unexpected request ' + key);
+      }
+      const sync = ((location,fetch) => (${source}))(live,mock);
+      const run = async (kind) => {
+        mode = kind;
+        paths.length = steps.length = 0;
+        document.body.innerHTML = label + '<input id="semesterBar123Semester" value=""><button>切换学期</button>';
+        const code = document.createElement('script');
+        code.type = 'text/plain';
+        code.textContent = 'bg.form.addInput(form,"ids","6789")';
+        document.body.appendChild(code);
+        if (kind === 'late') setTimeout(() => document.body.insertAdjacentHTML('beforeend', menu), 350);
+        if (kind === 'ambiguous') document.body.insertAdjacentHTML('beforeend', menu + menu.replace('345','789'));
+        if (kind === 'password') document.body.insertAdjacentHTML('beforeend','<input type="password">');
+        if (kind === 'unknown') document.body.textContent = '未加载';
+        if (kind === 'verify') document.body.insertAdjacentText('beforeend','安全验证');
+        try { return (await sync('2026-2027-1', s => steps.push(s))).semesterId; }
+        catch (error) { return error.message; }
+      };
+      if (await run('blank') !== '345' || !paths.includes('publicSearch.action') ||
+          paths.at(-1) !== 'home.action' || steps.join('') !== '123456789') throw Error('blank field');
+      if (await run('late') !== '345' || paths.includes('publicSearch.action')) throw Error('late options');
+      if (await run('ambiguous') !== 'term' || paths.length !== 1) throw Error('term ambiguity');
+      if (await run('challenge') !== 'verify' || paths.join(',') !== 'home.action,publicSearch.action') throw Error('challenge');
+      for (const key of ['verify','password','unknown']) {
+        if (await run(key) !== (key === 'unknown' ? 'format' : 'verify') || paths.length) throw Error(key);
+      }
+      document.body.textContent = 'pass';
+    })().catch(e => document.body.textContent = e.message);
+    </script></body></html>`;
+  checkInBrowser(html, 'pass', ['--virtual-time-budget=15000']);
+});
