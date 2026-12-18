@@ -1018,6 +1018,68 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
 });
 
+it('cancels course searches immediately and ignores stale successes and errors', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce });
+  const mock = `<script nonce="${nonce}">
+    const pendingCourses = [];
+    window.fetch = async (url, options) => {
+      const path = new URL(url, 'http://localhost').pathname;
+      if (path === '/api/campus/courses') {
+        // Deliberately deliver a late response even after aborting.
+        return new Promise((resolve, reject) => pendingCourses.push({
+          signal: options.signal, reject,
+          finish: courseName => resolve({ok:true, json:async () => ({ok:true,data:{items:[{courseName}]}})})
+        }));
+      }
+      let data = {};
+      if (path === '/api/dashboard') data = {brief: ${JSON.stringify(snapshot.brief)}, health:'active', courses:[]};
+      if (path === '/api/campus/terms') data = [];
+      return {ok:true, json:async () => ({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+      try {
+        await wait();
+        const btn = [...document.querySelectorAll('#view-search button')].find(b => b.textContent === '搜索课程');
+        const card = btn.closest('.desk-card');
+        const [keyword, teacher] = card.querySelectorAll('input');
+        keyword.value = '数学';
+        teacher.value = '示例教师';
+        const check = (condition, detail) => { if (!condition) throw Error(detail); };
+        btn.click();
+        check(!btn.disabled && btn.textContent === '取消检索', 'cancel unavailable');
+        btn.click();
+        check(pendingCourses[0].signal.aborted && btn.textContent === '搜索课程' &&
+          card.textContent.includes('已取消检索'), 'cancel did not reset');
+        check(keyword.value === '数学' && teacher.value === '示例教师', 'inputs cleared');
+        btn.click();
+        pendingCourses[0].finish('过期结果');
+        await wait();
+        check(btn.textContent === '取消检索' && !card.textContent.includes('过期结果'), 'late success');
+        const esc = new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true});
+        teacher.dispatchEvent(esc);
+        check(esc.defaultPrevented && pendingCourses[1].signal.aborted, 'escape failed');
+        btn.click();
+        pendingCourses[2].finish('当前结果');
+        await wait();
+        pendingCourses[1].reject(Error('过期错误'));
+        await wait();
+        check(btn.textContent === '搜索课程' && card.textContent.includes('当前结果') &&
+          !card.textContent.includes('过期错误'), 'late error');
+        btn.click();
+        pendingCourses[3].reject(Error('查询出错'));
+        await wait();
+        check(btn.textContent === '搜索课程' && card.textContent.includes('查询出错'), 'error recovery');
+        document.body.textContent = 'cancel passed';
+      } catch (e) { document.body.textContent = e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'cancel passed', ['--virtual-time-budget=4000', '--window-size=390,844']);
+});
+
 it('opens portal apps and campus resources using only safe desktop or mobile links', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

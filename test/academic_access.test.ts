@@ -127,6 +127,47 @@ it('stops a batch on a 202 at a login URL, preserves the cache and suppresses re
   assert.equal(writes.length, 0);
 });
 
+it('aborts the individual EAMS menu or course request when the dashboard disconnects', { timeout: 10000 }, async () => {
+  for (const stage of ['GET', 'POST']) {
+    let started!: () => void;
+    let stopped!: () => void;
+    const inFlight = new Promise<void>((resolve) => { started = resolve; });
+    const cancelled = new Promise<void>((resolve) => { stopped = resolve; });
+    const calls: string[] = [];
+    const { deps } = fixture(async (url, options) => {
+      calls.push(new URL(url).pathname);
+      if (options?.method !== stage) {
+        return new Response('<select name="semester.id"><option value="1" selected>示例学期</option></select>');
+      }
+      return new Promise<Response>((_, reject) => {
+        options.signal!.addEventListener('abort', () => {
+          stopped();
+          reject(options.signal!.reason);
+        }, { once: true });
+        started();
+      });
+    });
+    const ui = await startUiServer({ ...deps, directEams: true }, { port: 0 });
+    try {
+      const entry = await fetch(ui.launchUrl, { redirect: 'manual' });
+      const cookie = entry.headers.get('set-cookie')!.split(';')[0]!;
+      const controller = new AbortController();
+      const request = fetch(ui.baseUrl + '/api/campus/courses?keyword=test', {
+        headers: { cookie }, signal: controller.signal,
+      });
+      await Promise.race([inFlight, request.then(() => assert.fail('search returned before cancellation'))]);
+      controller.abort();
+      await assert.rejects(request, { name: 'AbortError' });
+      await cancelled;
+      assert.deepEqual(calls, stage === 'GET'
+        ? ['/eams/publicSearch.action']
+        : ['/eams/publicSearch.action', '/eams/publicSearch!search.action']);
+    } finally {
+      await ui.close();
+    }
+  }
+});
+
 it('requires an authenticated same-origin route change and reports a blocked WebVPN sync as a failure', async () => {
   let count = 0;
   const { deps, writes } = fixture(async (url) => {

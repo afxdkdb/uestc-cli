@@ -1882,7 +1882,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ');', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p) => apiGet(p); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ');', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;
