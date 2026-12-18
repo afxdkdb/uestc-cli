@@ -1,8 +1,16 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createAcademicAccess } from '../src/ui/academicAccess.js';
 import type { UiServerDeps } from '../src/ui/server.js';
 import { parsePowerResponseBody } from '../src/modules/power.js';
+
+test('desktop launchers leave academic route selection to the shared dashboard', () => {
+  for (const file of ['windows/campus.mjs', 'macos/main.swift']) {
+    const launcher = readFileSync(new URL('../../scripts/' + file, import.meta.url), 'utf8');
+    assert.doesNotMatch(launcher, /UESTC_CLI_(?:EAMS_)?WEBVPN|--webvpn/);
+  }
+});
 
 test('EAMS-only WebVPN keeps portal direct even after route restore', async () => {
   let clones = 0;

@@ -558,4 +558,4 @@ npm run build
 
 启动器依赖当前仓库的 dist 目录。可为生成的 EXE 创建桌面快捷方式。默认从 Office 16 的 Power Query 目录加载 WebView2 组件。其他安装方式请设置环境变量 `UESTC_WEBVIEW2_LIB`，指向同时包含 Microsoft.Web.WebView2.Core.dll、Microsoft.Web.WebView2.WinForms.dll 和 x64 WebView2Loader.dll 的目录。
 
-使用控制台微信登录。学校独立网页的登录状态与控制台分开。此入口默认仅将本科教务请求经学校 WebVPN 发送。电费、校园卡等服务保持直连。校徽用于识别学校，项目由学生维护。
+使用控制台微信登录。学校独立网页的登录状态与控制台分开。此入口默认仅对本科教务优先使用学校 WebVPN，网络不可达时改用直连。电费、校园卡等服务保持直连。校徽用于识别学校，项目由学生维护。

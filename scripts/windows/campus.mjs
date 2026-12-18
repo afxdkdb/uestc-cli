@@ -19,7 +19,7 @@ channel.on('error',err=>{
 });
 channel.listen(pipe,()=>{
  log('starting');
- cli=spawn(process.execPath,['../../dist/bin/uestc.js','ui','--port','0','--no-open','--reopen-on-stdin'],{env:{...process.env,UESTC_CLI_EAMS_WEBVPN:'1'},windowsHide:true,stdio:['pipe','ignore','pipe']});
+ cli=spawn(process.execPath,['../../dist/bin/uestc.js','ui','--port','0','--no-open','--reopen-on-stdin'],{windowsHide:true,stdio:['pipe','ignore','pipe']});
  cli.stdin.on('error',()=>{});
  const stop=()=>cli.stdin.end();
  const boot=setTimeout(stop,30000);
