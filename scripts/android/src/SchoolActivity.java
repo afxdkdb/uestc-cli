@@ -15,16 +15,16 @@ import org.json.JSONTokener;
 
 /** A separate WebView profile for the school's own pages. No JS bridge is installed here. */
 public final class SchoolActivity extends Activity {
-    private static final String EAMS = "eams.uestc.edu.cn";
-    private static final String BASE = "https://" + EAMS + "/eams/";
-    private static boolean initialized;
+    static final String EAMS = "eams.uestc.edu.cn";
+    static final String BASE = "https://" + EAMS + "/eams/";
+    private boolean syncing, automatic;
     private WebView web;
     private TextView address, hint;
     private Button read;
     private String script, guide;
     private int navigation;
 
-    private static boolean allowed(Uri uri, boolean main) {
+    static boolean allowed(Uri uri, boolean main) {
         if (uri == null || !"https".equals(uri.getScheme())) return false;
         String host = uri.getEncodedAuthority();
         return EAMS.equals(host) || "idas.uestc.edu.cn".equals(host) ||
@@ -53,18 +53,17 @@ public final class SchoolActivity extends Activity {
         final String account = getIntent().getStringExtra("account");
         String kind = getIntent().getStringExtra("kind");
         if (Build.VERSION.SDK_INT < 28 || account == null || kind == null ||
-                !kind.matches("schedule|[1-4]")) { finish(); return; }
-        if (!initialized) {
-            WebView.setDataDirectorySuffix("school");
-            initialized = true;
-        }
+                !kind.matches("sync|schedule|[1-4]")) { finish(); return; }
+        SchoolService.initProfile();
+        automatic = "sync".equals(kind);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         getWindow().setStatusBarColor(0xfff5f6fc);
-        boolean schedule = "schedule".equals(kind);
+        boolean schedule = automatic || "schedule".equals(kind);
         String label = schedule ? "课表" : "考表";
         guide = "请在学校页面完成验证，打开「课程管理 → 我的" + (schedule ? "课表」，选择本学期全部周次。" :
             "考试」，选择本学期" + new String[]{"期末考试","期中考试","补考","缓考"}[Integer.parseInt(kind)-1] + "。");
+        if (automatic) guide = "请完成学校验证。进入教务首页后自动同步本学期课表和考表，请勿切换账号。";
         try (BufferedReader input = new BufferedReader(new InputStreamReader(
                 getAssets().open("read-table.js"), StandardCharsets.UTF_8))) {
             StringBuilder source = new StringBuilder();
@@ -88,7 +87,7 @@ public final class SchoolActivity extends Activity {
         address.setGravity(Gravity.CENTER);
         address.setTextColor(0xff233154);
         bar.addView(address, new LinearLayout.LayoutParams(0, -2, 1));
-        read = button("读取" + label, v -> readTable());
+        read = button(automatic ? "继续同步" : "读取" + label, v -> readTable());
         read.setEnabled(false);
         bar.addView(read);
         root.addView(bar);
@@ -96,7 +95,7 @@ public final class SchoolActivity extends Activity {
         hint = new TextView(this);
         hint.setTextColor(0xff475577);
         hint.setPadding(px, px, px, px);
-        hint.setText(guide + " 显示完整表格后点右上角读取并核对。");
+        hint.setText(automatic ? guide : guide + " 显示完整表格后点右上角读取并核对。");
         root.addView(hint);
 
         web = new WebView(this);
@@ -128,13 +127,16 @@ public final class SchoolActivity extends Activity {
             }
             @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
                 navigation++;
+                syncing = false;
                 read.setEnabled(false);
                 Uri uri = Uri.parse(url);
                 if (!allowed(uri, true)) { v.stopLoading(); finish(); return; }
                 address.setText(uri.getHost());
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (!isDestroyed() && url.equals(v.getUrl())) read.setEnabled(academicPage());
+                if (isDestroyed() || isFinishing() || !url.equals(v.getUrl()) || syncing) return;
+                read.setEnabled(academicPage());
+                if (automatic && SchoolService.verifiedPage(url)) readTable();
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) hint.setText("学校页面未加载完成，请检查校园网络。原来的课表和考表已保留。");
@@ -164,6 +166,25 @@ public final class SchoolActivity extends Activity {
         if (!academicPage()) return;
         int page = navigation;
         read.setEnabled(false);
+        if (automatic) {
+            if (!SchoolService.verifiedPage(web.getUrl())) {
+                web.loadUrl(BASE + "home.action");
+                return;
+            }
+            syncing = true;
+            hint.setText("正在同步本学期课表、期末、期中、补考和缓考安排…");
+            SchoolService.read(web, getIntent().getStringExtra("term"), result -> {
+                if (isFinishing() || isDestroyed() || navigation != page) return;
+                if ("verify".equals(result)) {
+                    hint.setText("请在学校网页完成验证。若没有自动继续，请点右上角「继续同步」。");
+                    read.setEnabled(true);
+                    return;
+                }
+                setResult(RESULT_OK, new Intent().putExtra("table", result));
+                finish();
+            });
+            return;
+        }
         web.evaluateJavascript(script, raw -> {
             if (isFinishing() || isDestroyed() || navigation != page || !academicPage()) return;
             read.setEnabled(true);

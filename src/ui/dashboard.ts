@@ -28,6 +28,7 @@ import { spending } from './spending.js';
 import { preferences } from './preferences.js';
 import { mailPanel } from './mailPanel.js';
 import { inboxTools } from './inboxTools.js';
+import { phoneSync } from './phoneSync.js';
 import { importPanel } from './importPanel.js';
 import { syncTools } from './syncTools.js';
 import { upgradesStyle } from './upgradesStyle.js';
@@ -679,6 +680,16 @@ ${bootstrapCode}
         const exam = el('button', { type:'button', className:'btn', text:'读取考表',
           onclick:() => desk.openAcademicImport($('deskExamType').value === 'all' ? '1' : $('deskExamType').value) });
         const actions = el('div', { className:'desk-flex' }, [course, exam]);
+        if (syncPort) {
+          message.textContent = '完成一次学校验证后，应用打开时每 6 小时自动更新课表和考表。验证过期时会提醒你。';
+          if (e.message.includes('HTTP 202')) title.textContent += '（HTTP 202）';
+          course.textContent = '手动读取课表';
+          course.className = 'btn';
+          exam.textContent = '手动读取考表';
+          actions.classList.add('school-actions');
+          actions.prepend(el('button', {type:'button', className:'btn btn-primary', text:'验证并开启自动同步',
+            onclick:() => desk.syncPhone(true)}));
+        }
         const hint = el('div', { className:'phone-academic-help' }, [title, message, actions]);
         if (box.textContent.startsWith('教务同步未全部完成')) {
           const detail = el('details', {}, [el('summary',{text:'部分项目未更新，查看详情'}),el('span',{text:box.textContent})]);
@@ -1185,10 +1196,15 @@ ${bootstrapCode}
     });
   }
 
-  // Only the local dashboard receives the APK's two separate ports.
-  let documentPort, schoolPort;
+  // Only the local dashboard receives the APK's separate ports.
+  let documentPort, schoolPort, syncPort;
   if ($('phoneLogin')) window.addEventListener('message', (event) => {
     if (event.ports.length !== 1 || event.source) return;
+    if (event.data === 'campus-sync') {
+      syncPort?.close();
+      syncPort = event.ports[0];
+      setTimeout(() => desk?.dueSchoolSync(), 500);
+    }
     if (event.data === 'campus-school') {
       schoolPort?.close();
       schoolPort = event.ports[0];
@@ -1722,6 +1738,10 @@ ${bootstrapCode}
   async function refresh(type) {
     if (busy || pendingMessageReads.size || (state.isStatic && type !== 'init')) return;
     setBusy(true);
+    if (type === 'sync' && desk?.phoneConnected()) {
+      setBusy(false);
+      return desk.syncPhone(!!desk.schoolPause()?.verify);
+    }
     const key = { sync: 'btnSync', power: 'btnQueryPower', refresh: 'btnRefresh', init: 'btnRefresh' }[type];
     const trigger = $(key);
     clearTimeout(resultTimers.get(trigger));
@@ -1984,7 +2004,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, phoneSync, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;
@@ -1995,7 +2015,8 @@ ${bootstrapCode}
     } catch {}
   }
   refresh('init').then(async () => {
-    if (afterLogin && state.brief && state.health === 'active') await refresh('sync');
+    if (state.academic?.schoolWeb) desk?.dueSchoolSync();
+    else if (afterLogin && state.brief && state.health === 'active') await refresh('sync');
     desk?.watchGrades();
   });
 

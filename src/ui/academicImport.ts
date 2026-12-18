@@ -8,7 +8,7 @@ import type { UiServerDeps } from './server.js';
 
 export const IMPORT_LIMIT = 512 * 1024;
 
-function examRows(html: string, type: number, startDate: string, weeks: number) {
+export function examRows(html: string, type: number, startDate: string, weeks: number) {
   const tables = (html.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi) || []).filter(
     (t) => t.includes('课程名称') && t.includes('考试日期') && t.includes('考试时间')
   );

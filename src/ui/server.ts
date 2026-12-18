@@ -1,4 +1,5 @@
 import { planCourses } from '../modules/course-planner.js';
+import { createSchoolSync } from './schoolSync.js';
 import { createAcademicSync } from './academicSync.js';
 import { beginDesktopChecks } from './desktopSync.js';
 import { demoQuery } from './demo.js';
@@ -366,6 +367,7 @@ export async function startUiServer(
   const idle = () => !requests && !syncInFlight && !login.busy();
   const setBackgroundBusy = (busy: boolean) => { backgroundBusy = syncInFlight = busy; };
   const academicSync = createAcademicSync(deps, idle, setBackgroundBusy);
+  const schoolSync = options.android && !options.mode ? createSchoolSync(deps) : null;
   // Different messages may be read in parallel, but a bulk update must run alone.
   const inboxWrites = new Set<string>();
   let boundPort = options.port ?? 3721;
@@ -455,7 +457,7 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : url.pathname === '/api/academic/import' ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
@@ -510,12 +512,20 @@ export async function startUiServer(
         return;
       }
       if (isLogin) {
+        schoolSync?.cancel();
         selectionEpoch = crypto.randomUUID();
         options.tray?.({reset:true});
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
         const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined, url.pathname.slice('/api/login/'.length), postBody);
         if ('status' in data && data.status === 'authenticated') academicSync.restore();
+        sendJson(res, 200, { ok: true, data }, extraSecrets());
+        return;
+      }
+      if (schoolSync && req.method === 'POST' && url.pathname === '/api/academic/school' && postBody) {
+        if (syncInFlight) throw new AppError('service', '已有教务同步正在进行，请稍后再试');
+        const data = schoolSync.request(postBody);
+        if (data.saved) academicSync.restore();
         sendJson(res, 200, { ok: true, data }, extraSecrets());
         return;
       }
@@ -526,6 +536,7 @@ export async function startUiServer(
           let setting;
           try { setting = JSON.parse(postBody?.toString() || '{}'); }
           catch { throw new AppError('input', '无法读取教务设置'); }
+          schoolSync?.cancel();
           if (typeof setting?.autoSync === 'boolean') academicSync.configure(mode, setting.autoSync, setting.owner);
           else academicAccess.set(mode);
         }
@@ -649,6 +660,7 @@ export async function startUiServer(
           data: {
             health: await sessionHealth(deps),
             brief: { ...brief, displayName },
+            ...(options.android ? { academic: academicSync.info() } : {}),
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
             examScope: cache.exams ? { term: cache.exams.semesterId, type: cache.exams.examType } : null,

@@ -14,7 +14,11 @@ public final class MainActivity extends Activity {
     private final Documents docs = new Documents(this);
     private WebView browser;
     private WebMessagePort school, pendingSchool;
-    private static final int SCHOOL = 12;
+    private static final int SCHOOL = 12, SYNC = 13;
+    private WebMessagePort syncPort, pendingSync;
+    private ServiceConnection connection;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private int syncId;
     private FrameLayout root;
     private String origin;
     private TextView status;
@@ -89,7 +93,10 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (isDestroyed() || !local(Uri.parse(url))) return;
                 docs.connect(view, Uri.parse(origin));
-                if (Build.VERSION.SDK_INT >= 28) connectSchool(view);
+                if (Build.VERSION.SDK_INT >= 28) {
+                    connectSchool(view);
+                    connectSync(view);
+                }
                 status.setVisibility(View.GONE);
                 view.setVisibility(View.VISIBLE);
             }
@@ -119,7 +126,7 @@ public final class MainActivity extends Activity {
                 String payload = message.getData();
                 if (sender != school || payload == null || payload.length() > 100) return;
                 if (!payload.matches("(schedule|[1-4]):uestc-campus-v1-[A-Za-z0-9+/]{43}=")) return;
-                if (pendingSchool != null) { sender.postMessage(new WebMessage("")); return; }
+                if (pendingSchool != null || pendingSync != null) { sender.postMessage(new WebMessage("")); return; }
                 String[] fields = payload.split(":");
                 pendingSchool = sender;
                 try {
@@ -134,9 +141,68 @@ public final class MainActivity extends Activity {
         view.postWebMessage(new WebMessage("campus-school", new WebMessagePort[] { pair[1] }), Uri.parse(origin));
     }
 
+    private void connectSync(WebView view) {
+        if (syncPort != null) syncPort.close();
+        WebMessagePort[] pair = view.createWebMessageChannel();
+        syncPort = pair[0];
+        syncPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override public void onMessage(WebMessagePort sender, WebMessage message) {
+                String command = message.getData();
+                if (sender != syncPort) return;
+                if (pendingSchool != null || pendingSync != null || command == null || command.length() > 100 ||
+                        !command.matches("(verify|auto):uestc-campus-v1-[A-Za-z0-9+/]{43}=:20[0-9]{2}-20[0-9]{2}-[12]")) {
+                    sender.postMessage(new WebMessage("unavailable"));
+                    return;
+                }
+                String[] fields = command.split(":");
+                pendingSync = sender;
+                int id = ++syncId;
+                try {
+                    boolean interactive = fields[0].equals("verify");
+                    Intent request = new Intent(MainActivity.this, interactive ? SchoolActivity.class : SchoolService.class)
+                            .putExtra("account", fields[1]).putExtra("term", fields[2]).putExtra("kind", "sync");
+                    if (interactive) startActivityForResult(request, SYNC);
+                    else runSync(request, id);
+                } catch (RuntimeException ex) { finishSync(id, "unavailable"); }
+            }
+        });
+        view.postWebMessage(new WebMessage("campus-sync", new WebMessagePort[]{pair[1]}), Uri.parse(origin));
+    }
+
+    private void runSync(Intent request, int id) {
+        request.putExtra("result", new ResultReceiver(handler) {
+            @Override protected void onReceiveResult(int code, Bundle data) {
+                finishSync(id, data.getString("pair"));
+            }
+        });
+        ServiceConnection job = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder binder) {}
+            @Override public void onServiceDisconnected(ComponentName name) { finishSync(id, "network"); }
+            @Override public void onBindingDied(ComponentName name) { finishSync(id, "network"); }
+            @Override public void onNullBinding(ComponentName name) { finishSync(id, "network"); }
+        };
+        if (!bindService(request, job, BIND_AUTO_CREATE)) { finishSync(id, "unavailable"); return; }
+        connection = job;
+        handler.postDelayed(() -> finishSync(id, "network"), 60000);
+    }
+
+    private void finishSync(int id, String value) {
+        if (pendingSync == null || id != syncId) return;
+        handler.removeCallbacksAndMessages(null);
+        if (connection != null) {
+            unbindService(connection);
+            connection = null;
+        }
+        if (!isDestroyed() && pendingSync == syncPort)
+            syncPort.postMessage(new WebMessage(value == null ? "cancel" : value));
+        pendingSync = null;
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SCHOOL) {
+        if (request == SYNC) {
+            finishSync(syncId, result == RESULT_OK && data != null ? data.getStringExtra("table") : "cancel");
+        } else if (request == SCHOOL) {
             String table = result == RESULT_OK && data != null ? data.getStringExtra("table") : null;
             if (pendingSchool != null && pendingSchool == school)
                 school.postMessage(new WebMessage(table == null ? "" : table));
@@ -156,6 +222,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         docs.close();
+        if (syncPort != null) syncPort.close();
+        syncPort = null;
+        finishSync(syncId, "cancel");
         if (school != null) school.close();
         school = pendingSchool = null;
         if (browser != null) {

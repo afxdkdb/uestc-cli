@@ -244,6 +244,8 @@ h2,
 .phone-academic-help { display: grid; gap: 9px; font-size: 14px; }
 .phone-academic-help strong { font-size: 16px; }
 .phone-academic-help .btn { min-height: 44px; padding: 9px 13px; }
+.phone-academic-help .school-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.phone-academic-help .school-actions .btn-primary { grid-column: 1 / -1; }
 .phone-academic-help details { overflow-wrap: anywhere; }
 #hot .alert strong { display: inline; margin-right: 14px; }
 #hot .alert { padding: 4px 0; }

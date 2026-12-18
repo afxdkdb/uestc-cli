@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import type { AcademicCacheStore } from '../src/core/config.js';
 import { AppError } from '../src/core/errors.js';
 import { createAcademicAccess } from '../src/ui/academicAccess.js';
+import { createSchoolSync } from '../src/ui/schoolSync.js';
 import { createAcademicSync } from '../src/ui/academicSync.js';
 import { startUiServer, type UiServerDeps } from '../src/ui/server.js';
 
@@ -58,7 +59,7 @@ function setup() {
         },
       },
     },
-    life: { getCalendar: () => ({ currentTerm: { academicYear: '2026-2027', semester: '第1学期' } }) },
+    life: { getCalendar: () => ({ currentTerm: { academicYear: '2026-2027', semester: '第1学期', startDate: '2026-09-07', totalWeeks: 20 } }) },
     eams: service,
   } as unknown as UiServerDeps;
   const create = () => {
@@ -178,6 +179,89 @@ it('saves the authenticated dashboard preference and reloads it in another serve
       };
       assert.equal(result.data.mode, 'webvpn');
       assert.equal(result.data.autoSync, true);
+    } finally {
+      await ui.close();
+    }
+  }
+});
+
+const pair = {
+  student: owner.slice('uestc-campus-v1-'.length), label, semesterId: '42',
+  schedule: 'activity = new TaskActivity("1","教师","100","示例课(A01)","2","教室","01110"); index = 0 * unitCount + 0;',
+  exams: [
+    '<table><tr><th>课程代码</th><th>课程名称</th><th>考试日期</th><th>考试时间</th><th>考试地点</th><th>座位号</th><th>状态</th></tr>' +
+    '<tr><td>B01</td><td>课程乙</td><td>2026-12-12</td><td>09:00-11:00</td><td>教室</td><td>8</td><td>正常</td></tr></table>',
+    null, null, null,
+  ],
+};
+function phoneSetup() {
+  const fixture = setup();
+  const web = createSchoolSync(fixture.deps);
+  const begin = (interactive = true) =>
+    web.request(Buffer.from(JSON.stringify({ action: 'begin', owner, interactive }))).id;
+  const complete = (id: string | undefined, result: unknown = pair) =>
+    web.request(Buffer.from(JSON.stringify({ action: 'complete', owner, id, result })));
+  return { ...fixture, begin, complete, cancel: web.cancel };
+}
+
+it('Android school sync needs one opt-in, persists, skips independent polling and respects opt-out', async () => {
+  const { begin, complete, create, cache, state } = phoneSetup();
+  assert.throws(() => begin(false), /启用/);
+  const id = begin();
+  assert.deepEqual(complete(id), { saved: true, courses: 1, exams: 1, retained: 0 });
+  assert.throws(() => complete(id), /失效/);
+  const app = create();
+  assert.equal(app.info().schoolWeb, true);
+  await app.check(Date.now() + interval);
+  assert.equal(state.reads, 0);
+  const next = { ...pair, schedule: pair.schedule.replace('示例课', '新课'), exams: [null, null, null, null] };
+  assert.equal(complete(begin(false), next).retained, 1);
+  assert.equal(cache().schedule?.courses[0]?.courseName, '新课');
+  assert.equal(cache().exams?.exams[0]?.courseName, '课程乙');
+  assert.equal(state.writes, 2);
+  app.configure('direct', false, owner);
+  assert.throws(() => begin(false), /启用/);
+  assert.equal(create().info().autoSync, false);
+});
+
+it('Android school sync rejects incomplete data, changes of account, term or cache and cancelled jobs', () => {
+  const { begin, complete, cancel, cache, state } = phoneSetup();
+  complete(begin());
+  const original = structuredClone(cache());
+  for (const patch of [
+    { student: 'other' }, { label: '2026-2027-2' }, { semesterId: '123' }, { schedule: 'HTTP 202' },
+    { schedule: pair.schedule + 'activity = new TaskActivity();' }, { exams: pair.exams.slice(1) },
+    { exams: [pair.exams[0], '<form>安全验证</form>', null, null] },
+  ]) {
+    assert.throws(() => complete(begin(false), { ...pair, ...patch }), AppError);
+    assert.deepEqual(cache(), original);
+  }
+  const cancelled = begin();
+  cancel();
+  assert.throws(() => complete(cancelled), /失效/);
+  const changed = begin();
+  delete cache().calendar;
+  assert.throws(() => complete(changed), /变化/);
+  const switched = begin();
+  state.account = 'switched';
+  assert.throws(() => complete(switched), /账号/);
+  assert.equal(state.writes, 1);
+});
+
+it('exposes school sync only to an authenticated Android dashboard with a matching account', async () => {
+  for (const android of [false, true]) {
+    const { deps } = setup();
+    const ui = await startUiServer(deps, { port: 0, android });
+    try {
+      const entry = await fetch(ui.launchUrl, { redirect: 'manual' });
+      const cookie = entry.headers.get('set-cookie')!.split(';')[0]!;
+      const post = (session: string, account: string) => fetch(ui.baseUrl + '/api/academic/school', {
+        method: 'POST', headers: { cookie: session, origin: ui.baseUrl, 'x-uestc-ui': '1' },
+        body: JSON.stringify({ action: 'begin', owner: account, interactive: true }),
+      });
+      assert.equal((await post('', owner)).status, 401);
+      assert.equal((await post(cookie, 'wrong')).status, android ? 400 : 404);
+      assert.equal((await post(cookie, owner)).status, android ? 200 : 404);
     } finally {
       await ui.close();
     }

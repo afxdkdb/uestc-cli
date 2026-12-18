@@ -125,6 +125,8 @@ export const preferences = String.raw`
     const choice = select(options, 'auto', '本科教务连接');
     const automatic = inp('checkbox', '', {'aria-label':'自动同步课表和考表'});
     const status = help('正在读取教务连接设置…');
+    const verify = btn('验证并开启自动同步', () => syncPhone(true), 'primary');
+    verify.hidden = true;
     const account = owner;
     const render = (data) => {
       if (account !== owner) return;
@@ -133,28 +135,37 @@ export const preferences = String.raw`
       choice.disabled = data.fixed;
       automatic.checked = !!data.autoSync;
       automatic.disabled = !owner;
+      verify.hidden = !syncPort || !owner || data.mode === 'webvpn' || data.fixed;
+      verify.textContent = data.schoolWeb ? '重新验证并同步' : '验证并开启自动同步';
       const route = options.find(([k]) => k === data.selected)?.[1];
       status.textContent = (data.fixed ? '启动参数已指定连接方式。' :
         (data.selected === 'auto' ? '优先直连，网络不可达时使用学校 WebVPN。' : '当前使用' + route + '。') +
         (owner ? '设置已按账号保存在本机。' : '登录后可保存设置。')) +
+        (data.schoolWeb ? '教务网页同步已开启。' + (schoolPause()?.verify ? '请重新验证。' : '') : '') +
         (data.autoSync ? data.running ? '正在同步…' : data.message || (data.completedAt ? '上次自动同步 ' + fmt(data.completedAt) : '将在服务空闲时首次同步。') : '');
       showUpdates();
     };
     choice.disabled = automatic.disabled = true;
     apiGet('/api/academic/route').then(render).catch(() => status.textContent = '暂时无法读取教务连接设置。');
-    choice.onchange = automatic.onchange = async () => {
+    choice.onchange = automatic.onchange = async (event) => {
       if (account !== owner) return;
+      if (event.target === automatic && automatic.checked && !verify.hidden) {
+        automatic.checked = false;
+        return syncPhone(true);
+      }
       choice.disabled = automatic.disabled = true;
       try {
         const body = owner ? { owner, autoSync: automatic.checked } : {};
         render(await apiPost('/api/academic/route?mode=' + choice.value, body));
+        store(account + '-school-pause', null);
       } catch (e) {
         const data = await apiGet('/api/academic/route').catch(() => null);
         if (data) render(data);
         status.textContent = e.message;
       }
     };
-    return box('desk-box', flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)), status,
+    return box('desk-box', flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)), status, verify,
+      ...(syncPort ? [help('使用手机教务网页同步时，请先完成学校验证。之后打开应用会自动补同步。验证失效时暂停，取消勾选可关闭。')] : []),
       help(($('phoneLogin') ? '应用运行时' : '在线控制台或托盘运行时') +
         '，每 6 小时同步本学期课表和全部类型的考试。两项都取得有效数据才更新，保留本机调课记录。'));
   }
