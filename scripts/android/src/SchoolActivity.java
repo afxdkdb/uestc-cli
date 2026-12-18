@@ -221,13 +221,16 @@ public final class SchoolActivity extends Activity {
                     // Show only a fixed category, never an ID, response or token.
                     String why;
                     switch (result) {
-                        case "entryConflict": why = "课表编号不唯一或格式异常，已停止读取。"; break;
+                        case "entryConflict": why = "学生课表表单内有多个编号。"; break;
+                        case "entryMixed": why = "学生课表的表单和脚本编号不一致。"; break;
+                        case "entryBranches": why = "学校脚本有多个编号，无法确认学生课表。"; break;
+                        case "entryInvalid": why = "学校返回的编号格式暂不支持。"; break;
                         case "entryScripts": why = "学校网页的课表脚本未就绪。"; break;
                         case "entryEmpty": why = "学校表单还没有填入本人课表编号。"; break;
                         default: why = "学校没有返回可识别的本人课表编号。";
                     }
-                    if ("entryConflict".equals(result)) {
-                        retry(stage + " · " + why + "请确认学校登录账号。本地安排未变。");
+                    if (result.matches("entry(Conflict|Branches|Mixed|Invalid)")) {
+                        retry(stage + " · " + why + "为防止读错课表，已保留原安排。");
                     } else {
                         verificationPath = "courseTableForStd.action";
                         String action = onCourse ? "重载课表" : "打开课表";

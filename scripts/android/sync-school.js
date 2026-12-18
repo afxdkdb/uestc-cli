@@ -129,40 +129,141 @@ async function syncSchool(label, report = () => {}, signal) {
   // Only look for the student timetable's own parameter. A student number,
   // semester, project, course or other generic "id" is never a substitute.
   const tablePath = 'courseTableForStd!courseTable.action';
-  const candidates = new Set();
-  let sawParameter = false;
-  function addId(value) {
-    sawParameter = true;
-    const id = value.trim().replace(/^,|,$/g, '').trim();
-    if (!id) return;
-    if (!/^[1-9]\d{0,15}$/.test(id)) throw Error('entryConflict');
-    candidates.add(id);
-    if (candidates.size > 1) throw Error('entryConflict');
-  }
-  function readScript(source) {
-    if (!source || source.length > 2 * 1024 * 1024) return;
-    // Parse literal arguments and simple local constants, never run school code.
-    const calls = /(?:\bbg\s*\.\s*)?\bform\s*\.\s*addInput\s*\(\s*[^,;]{1,128},\s*["']ids["']\s*,\s*("[\d, ]{0,80}"|'[\d, ]{0,80}'|[^,;)\r\n]{1,100})\s*[,)]/g;
-    let match;
-    while ((match = calls.exec(source))) {
-      sawParameter = true;
-      const arg = match[1].trim();
-      const value = /^(?:(["'])([\d,\s]*)\1|(\d+))$/.exec(arg);
-      if (value) addId(value[2] || value[3] || '');
-      else if (/^[A-Za-z_]\w{0,47}$/.test(arg)) {
-        const declarations = /\b(?:const|var|let)\s+([A-Za-z_]\w*)\s*=\s*(["']?)(\d+)\2\s*(?=[;,]|$)/g;
-        let decl;
-        while ((decl = declarations.exec(source))) if (decl[1] === arg) addId(decl[3]);
+  // Collect one snapshot at a time. A course page can contain the template
+  // for several kinds of timetable, plus blank fields before initialization.
+  function snapshot() {
+    const bucket = () => ({ ids: new Set(), invalid: false, form: false, script: false });
+    const studentOnly = bucket(), unspecified = bucket();
+    let seen = false;
+    function add(raw, kind, source) {
+      if (kind === 'other') return;
+      seen = true;
+      const group = kind === 'std' ? studentOnly : unspecified;
+      const parts = raw.split(',');
+      for (const part of parts) {
+        const value = part.trim();
+        if (/^(?:|0+|-1|null|undefined)$/i.test(value)) continue;
+        group[source] = true;
+        // Keep identifiers as strings, including long server-assigned numbers.
+        if (!/^\d{1,19}$/.test(value)) group.invalid = true;
+        else group.ids.add(value.replace(/^0+(?=\d)/, ''));
       }
     }
-    // Some versions construct a parameter object instead of calling addInput.
-    const fields = /(?:^|[,{;]\s*)(?:["']ids["']|ids)\s*[:=]\s*(["']?)([\d, ]+?)\1\s*(?=[,};]|$)/g;
-    if (source.includes(tablePath) || /setting\.kind|^\s*\{?\s*["']ids["']\s*[:=]/.test(source)) {
-      while ((match = fields.exec(source))) addId(match[2]);
+    function result() {
+      const group = studentOnly.ids.size || studentOnly.invalid ? studentOnly : unspecified;
+      if (group.invalid) throw Error('entryInvalid');
+      if (group.ids.size > 1) {
+        if (group.form && group.script) throw Error('entryMixed');
+        throw Error(group.form ? 'entryConflict' : 'entryBranches');
+      }
+      return { id: Array.from(group.ids)[0], seen };
+    }
+    return { add, result };
+  }
+  function kindOf(value) {
+    if (!value) return '';
+    return value === 'std' ? 'std' : 'other';
+  }
+  // Read only literal parameters. Never evaluate expressions on the school page.
+  // Quoted examples and comments are tokens, not live addInput calls.
+  function readScript(source, found) {
+    if (!source || !/\bids\b/.test(source) || source.length > 2 * 1024 * 1024) return;
+    const tokens = source.match(/\/\*[\s\S]*?\*\/|\/\/[^\n\r]*|"(?:\x5c.|[^"\x5c])*"|'(?:\x5c.|[^'\x5c])*'|\x60(?:\x5c.|[^\x60\x5c])*\x60|[\w$]+|[!=]==?|[^\s]/g) || [];
+    const t = tokens.filter(v => !v.startsWith('//') && !v.startsWith('/*'));
+    const literal = v => v && /^["']/.test(v) ? v.slice(1, -1) : v;
+    const scalar = v => v && /^(?:["']|\d)/.test(v);
+    function condition(i) {
+      if (t[i] !== 'if' || t[i + 1] !== '(') return;
+      let depth = 1, j = i + 2;
+      for (; j < t.length && j < i + 65; j++) {
+        if (t[j] === '(') depth++;
+        if (t[j] === ')' && --depth === 0) break;
+      }
+      if (depth) return;
+      const expr = t.slice(i + 2, j);
+      const op = expr.findIndex(v => /^(?:===?|!==?)$/.test(v));
+      if (op < 0 || expr.includes('&') || expr.includes('|')) return;
+      const value = [expr[op - 1], expr[op + 1]].find(v =>
+        v && /^["'](?:std|class|adminclass|teacher|room|classroom|lesson|course)["']$/i.test(v));
+      if (!value || (literal(value).toLowerCase() !== 'std' && !/kind|type|setting/i.test(expr.join('')))) return;
+      const isStudent = literal(value).toLowerCase() === 'std';
+      const selected = expr[op][0] === '=' ? isStudent : !isStudent;
+      // Excluding a teacher or class branch alone does not prove ownership.
+      return { end: j, yes: selected ? (isStudent ? 'std' : '') : 'other',
+        no: selected ? 'other' : (isStudent ? 'std' : '') };
+    }
+    function scope(parent, kind) {
+      return { parent, kind, variables: new Map() };
+    }
+    let block = scope(null, ''), next, otherwise;
+    const fields = [];
+    for (let i = 0; i < t.length; i++) {
+      const v = t[i];
+      if (v === 'if') {
+        const branch = condition(i);
+        if (branch) { next = branch; i = branch.end; continue; }
+      }
+      if (v === 'else') { next = otherwise; otherwise = null; continue; }
+      otherwise = null;
+      if (v === '{' || (next && v !== 'if')) {
+        block = scope(block, next ? next.yes : '');
+        block.single = v !== '{';
+        block.after = next && next.no !== undefined ? { yes: next.no } : null;
+        next = null;
+        if (v === '{') continue;
+      }
+      if (v === '}' || (v === ';' && block.single)) {
+        if (block.parent) { otherwise = block.after; block = block.parent; }
+        continue;
+      }
+      if ((v === 'case' && t[i+2] === ':') || (v === 'default' && t[i+1] === ':')) {
+        // Each switch arm owns its bindings, including those read before break.
+        const tag = v === 'case' ? literal(t[i+1]) : '';
+        const label = /^(std|class|adminclass|teacher|room|classroom|lesson|course)$/i.test(tag) ? tag.toLowerCase() : '';
+        block = scope(block.parent, kindOf(label));
+      }
+      if (/^(?:var|const|let)$/.test(v) && t[i+2] === '=' && scalar(t[i+3]) &&
+          (!t[i+4] || /^(?:;|,)$/.test(t[i+4]))) {
+        const name = t[i+1];
+        block.variables.set(name, block.variables.has(name) ? null : literal(t[i+3]));
+      }
+      if (v === 'addInput' && t[i-1] === '.' && t[i-2] === 'form' && t[i+1] === '(') {
+        let j = i+2;
+        while (j < t.length && j < i+30 && t[j] !== ',' && t[j] !== ';') j++;
+        if (t[j] !== ',' || t[j+2] !== ',') continue;
+        const key = literal(t[j+1]), arg = t[j+3];
+        if (t[j+4] !== ')' && t[j+4] !== ',') continue;
+        if (key === 'setting.kind' && scalar(arg)) block.kind = kindOf(literal(arg));
+        if (key !== 'ids') continue;
+        let value = scalar(arg) ? literal(arg) : '';
+        if (!scalar(arg)) {
+          for (let b = block; b; b = b.parent) {
+            if (b.variables.has(arg)) { value = b.variables.get(arg) || ''; break; }
+          }
+        }
+        fields.push({block, value});
+      }
+      if (t[i+1] === ':' && scalar(t[i+2])) {
+        if (literal(v) === 'setting.kind') block.kind = kindOf(literal(t[i+2]));
+        if (literal(v) === 'ids' && (i === 0 || t[i-1] === '{' || t[i-1] === ',')) {
+          fields.push({block, value:literal(t[i+2]), object:true});
+        }
+      }
+    }
+    for (const field of fields) {
+      let kind = '';
+      for (let b = field.block; b; b = b.parent) {
+        if (b.kind === 'other') { kind = 'other'; break; }
+        if (b.kind === 'std') kind = 'std';
+      }
+      if (!field.object || kind || source.includes(tablePath) || /^\s*\{?\s*["']ids["']\s*:/.test(source))
+        found.add(field.value, kind, 'script');
     }
   }
+
   function readForm(doc) {
-    for (const script of doc.querySelectorAll('script:not([src])')) readScript(script.textContent);
+    const found = snapshot();
+    for (const script of doc.querySelectorAll('script:not([src])')) readScript(script.textContent, found);
     for (const form of doc.querySelectorAll('form,iframe[src],frame[src]')) {
       const isForm = form.tagName === 'FORM';
       const action = form.getAttribute(isForm ? 'action' : 'src') || '';
@@ -171,53 +272,70 @@ async function syncSchool(label, report = () => {}, signal) {
       if (target.origin !== location.origin ||
           !['/eams/' + tablePath, '/eams/courseTableForStd.action'].includes(target.pathname)) continue;
       if (!isForm && target.pathname !== '/eams/' + tablePath) continue;
-      if (target.searchParams.has('setting.kind') && target.searchParams.get('setting.kind') !== 'std') continue;
-      const kind = form.querySelector('[name="setting.kind"]');
-      if (kind && kind.value !== 'std') continue;
-      for (const id of target.searchParams.getAll('ids')) addId(id);
+      const kinds = target.searchParams.getAll('setting.kind');
+      for (const control of form.querySelectorAll('[name="setting.kind"]')) {
+        if (control.disabled || (control.type === 'radio' || control.type === 'checkbox') && !control.checked) continue;
+        if (control.value) kinds.push(control.value);
+      }
+      if (kinds.some(k => k !== 'std')) continue;
+      const kind = kinds.length ? 'std' : '';
+      for (const id of target.searchParams.getAll('ids')) found.add(id, kind, 'form');
       for (const input of form.querySelectorAll('input[type="hidden"][name="ids"],input[type="hidden"]#ids')) {
-        if (!input.disabled && input.form === form) addId(input.value);
+        if (!input.disabled && input.form === form) found.add(input.value, kind, 'form');
       }
     }
-    // Some versions emit a standalone hidden parameter before creating the
-    // submission form. Only accept it on the identified student selector.
     if (/课表类型/.test(doc.body.textContent) && /学生课表/.test(doc.body.textContent)) {
       for (const input of doc.querySelectorAll('input[type="hidden"][name="ids"]')) {
-        if (!input.form && !input.hasAttribute('form') && !input.disabled) addId(input.value);
+        if (!input.form && !input.hasAttribute('form') && !input.disabled) found.add(input.value, '', 'form');
+      }
+    }
+    return found.result();
+  }
+  async function liveForm() {
+    // EAMS can replace a default selector after onPageFinished. Recheck only
+    // the DOM and never request a table while candidates are inconsistent.
+    for (let retry = 0; ; retry++) {
+      if (signal && signal.aborted) throw Error('cancelled');
+      if (!checkPage()) throw Error('format');
+      try { return readForm(document); }
+      catch (err) {
+        if (retry >= 3 || !/^entry(Conflict|Mixed|Branches|Invalid)$/.test(err.message)) throw err;
+        await new Promise(resolve => setTimeout(resolve, 350));
       }
     }
   }
-  if (courses) {
-    if (!checkPage()) throw Error('format');
-    readForm(document);
-  }
-  if (!candidates.size) {
-    // A blank selector can be a pre-initialization shell. Reopen the normal
-    // entry once with the confirmed term. Stop immediately on a challenge.
+  let choice = courses ? await liveForm() : { seen:false };
+  if (!choice.id) {
     const entry = await read('courseTableForStd.action');
+    let fresh;
     if (entry.includes('<')) {
       const doc = new DOMParser().parseFromString(entry, 'text/html');
       if (doc.querySelector('input[type=password],form[action*="/authserver/login"],#pwdEncryptSalt')) throw Error('verify');
-      readForm(doc);
-    } else readScript(entry);
-    if (!candidates.size && courses) {
-      // Wait only for a late form update in the existing WebView, no polling
-      // of the school server. Recheck the page after every asynchronous turn.
-      for (let n = 0; n < 8 && !candidates.size; n++) {
-        await new Promise(resolve => setTimeout(resolve, 250));
-        if (signal && signal.aborted) throw Error('cancelled');
-        if (!checkPage()) throw Error('format');
-        readForm(document);
-      }
+      fresh = readForm(doc);
+    } else {
+      const found = snapshot();
+      readScript(entry, found);
+      fresh = found.result();
+    }
+    if (fresh.id || fresh.seen) choice = fresh;
+    // Wait for a delayed control in the current document only. Never keep a
+    // previous identifier when the page changes, or probe multiple candidates.
+    for (let n = 0; courses && n < 8 && !choice.id; n++) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      if (signal && signal.aborted) throw Error('cancelled');
+      if (!checkPage()) throw Error('format');
+      const current = await liveForm();
+      if (current.id || current.seen) choice = current;
     }
   }
-  if (!candidates.size) {
-    if (sawParameter) throw Error('entryEmpty');
+  if (!choice.id) {
+    if (choice.seen) throw Error('entryEmpty');
     if (courses && typeof window !== 'undefined' && !window.bg && document.querySelector('script[src]'))
       throw Error('entryScripts');
     throw Error('entryMissing');
   }
-  const ownId = Array.from(candidates)[0];
+  const ownId = choice.id;
+
   report(4);
   const html = await read(tablePath, {
     ignoreHead: '1', 'setting.kind': 'std', startWeek: '', 'semester.id': semesterId, ids: ownId
