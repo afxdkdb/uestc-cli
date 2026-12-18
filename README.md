@@ -1,5 +1,7 @@
 # UESTC-CLI
 
+[![npm 版本](https://img.shields.io/npm/v/uestc-campus-cli?logo=npm)](https://www.npmjs.com/package/uestc-campus-cli) · [Windows 和 macOS 下载](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.0)
+
 在终端或浏览器里查电子科技大学的课表、考试、电量和班车。也可以让 AI 助手通过 [Agent Skill](skills/uestc-cli/SKILL.md) 调用同一套命令。
 
 [安装与更新](#安装与更新) · [首次使用](#首次使用) · [校园控制台](#校园控制台) · [文件导出](#文件导出) · [命令速查](#命令速查) · [自动化与配置](#自动化与配置) · [AI 助手](#ai-助手接入) · [常见问题](#常见问题)
@@ -10,19 +12,34 @@
 
 ## 安装与更新
 
+### 通过 npm 安装
+
+Windows、macOS 和 Linux 均可使用。请先安装 Node.js 20 或更高版本及 npm。安装脚本默认向用户目录写入 Agent 技能，如需跳过，请在安装前设置环境变量 `UESTC_CLI_NO_SKILL=1`。详见 [AI 助手接入](#ai-助手接入)。
+
+```bash
+npm install -g uestc-campus-cli --registry=https://registry.npmjs.org/
+uestc ui
+```
+
+`uestc ui` 会启动本地服务并在浏览器打开校园控制台。按 Ctrl+C 退出。[npm 包名](https://www.npmjs.com/package/uestc-campus-cli) 是 `uestc-campus-cli`，安装后可使用 `uestc` 或 `uestc-cli`。更新到最新版请运行 `npm install -g uestc-campus-cli@latest --registry=https://registry.npmjs.org/`。
+
+无需全局安装或校园账号，也能试查下一班校车。
+
+```bash
+npx --yes --registry=https://registry.npmjs.org/ --package=uestc-campus-cli uestc bus next
+```
+
+### 独立应用
+
 **Android 独立版（预览）**　在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 找到 Android 版本，下载 `uestc-campus-android.apk`。适用于支持安装安卓应用的手机，目标包括 HarmonyOS 4.2。安装后点「成电校园」图标，选择「账号登录」或微信扫码。应用内置运行环境，无需 Termux、电脑或手动输入本地地址。请先阅读[手机端说明和签名核对方法](scripts/android/README.md)。
 
-**Windows x64 独立版**可从 [v1.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.1.0) 下载 `uestc-campus-1.1.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
+**Windows x64 独立版**可从 [v1.3.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.0) 下载 `uestc-campus-1.3.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
 **macOS 独立版** 支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 下载以 `macos-universal.dmg` 结尾的文件，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
 
 Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证。若系统拦截，请先确认文件来源和同名 `.sha256` 校验值，再按 [Apple 的应用打开说明](https://support.apple.com/zh-cn/102445) 操作。
 
 **macOS 源码版** 需要 Node.js 20+。在仓库根目录执行 `npm ci && npm run build` 后，可双击 `scripts/campus-macos.command` 使用浏览器控制台。生成独立版需安装 Xcode 并运行 `bash scripts/macos/build.sh`。
-
-**命令行版**适用于 Windows、macOS 和 Linux，需要 Node.js 20 或更高版本和 npm。使用下方 [GitHub 发布包](#使用-github-发布包)安装后可运行 `uestc` 或 `uestc-cli`。
-
-安装脚本默认向用户目录写入 Agent 技能。如需跳过，请在首次执行 npm 命令前设置环境变量 `UESTC_CLI_NO_SKILL=1`。具体路径见 [AI 助手接入](#ai-助手接入)。
 
 ### 从主分支安装
 
@@ -34,7 +51,7 @@ cd uestc-cli
 npm ci
 npm run build
 npm pack
-npm install -g ./uestc-cli-1.1.0.tgz
+npm install -g ./uestc-cli-1.3.0.tgz
 uestc --version
 ```
 
@@ -42,16 +59,10 @@ uestc --version
 
 ### 使用 GitHub 发布包
 
-无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.1.0。
+无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.3.0。
 
 ```bash
-npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.1.0/uestc-cli-1.1.0.tgz
-```
-
-也可以通过 `npx` 直接试查下一班校车，无需全局安装或校园账号。
-
-```bash
-npx --yes --package=https://github.com/itknow666/uestc-cli/releases/download/v1.1.0/uestc-cli-1.1.0.tgz uestc bus next
+npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.3.0/uestc-cli-1.3.0.tgz
 ```
 
 ## 首次使用
@@ -432,7 +443,7 @@ npm ci
 npm run build
 python -m pip install pyinstaller==6.18.0 pywin32==311
 python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../release
-../release/uestc-campus-1.1.0-windows-x64-setup.exe --verify
+../release/uestc-campus-1.3.0-windows-x64-setup.exe --verify
 ```
 
 </details>
