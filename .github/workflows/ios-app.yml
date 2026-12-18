@@ -1,0 +1,48 @@
+name: iOS App
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/ios/**'
+      - 'scripts/android/*.js'
+      - 'scripts/android/main.mjs'
+      - '.github/workflows/ios-app.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iphone:
+    name: Build iPhone and boot simulator
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Xcode and prepare XcodeGen
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun simctl list runtimes available
+          command -v xcodegen || brew install xcodegen
+      - run: npm ci --ignore-scripts && npm run build
+      - name: Build IPA and run app on a fresh iPhone simulator
+        run: bash scripts/ios/build.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('scripts/ios/build/launch.png') != ''
+        with:
+          name: iphone-launch
+          path: scripts/ios/build/launch.png
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-ios-arm64-unsigned
+          path: scripts/ios/build/artifacts/Campus-unsigned.ipa*
+          if-no-files-found: error
+          retention-days: 14

@@ -13,3 +13,10 @@ campus-*.html
 coverage/
 scripts/windows/CampusLauncher.exe
 scripts/windows/node-path.txt
+
+# Generated iOS build and local signing materials
+scripts/ios/build/
+*.mobileprovision
+*.p12
+*.ipa
+**/xcuserdata/

@@ -346,7 +346,7 @@ export function openUrlInDefaultBrowser(url: string): void {
 
 export async function startUiServer(
   deps: UiServerDeps,
-  options: { port?: number; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean } = {}
+  options: { port?: number; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean } = {}
 ): Promise<StartedUiServer> {
   // 拆分一次性启动令牌（用于 URL 换 Cookie，短 TTL 且用后作废）与独立会话 Cookie 令牌
   let bootstrapToken = '';
@@ -367,7 +367,8 @@ export async function startUiServer(
   const idle = () => !requests && !syncInFlight && !login.busy();
   const setBackgroundBusy = (busy: boolean) => { backgroundBusy = syncInFlight = busy; };
   const academicSync = createAcademicSync(deps, idle, setBackgroundBusy);
-  const schoolSync = options.android && !options.mode ? createSchoolSync(deps) : null;
+  const mobile = options.android || options.ios;
+  const schoolSync = mobile && !options.mode ? createSchoolSync(deps) : null;
   // Different messages may be read in parallel, but a bulk update must run alone.
   const inboxWrites = new Set<string>();
   let boundPort = options.port ?? 3721;
@@ -462,7 +463,7 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce, android: !!options.android, progressive: !options.mode, offlinePlanner: options.mode === 'offline' });
+      const html = renderDashboardHtml({ nonce, mobile: !!mobile, progressive: !options.mode, offlinePlanner: options.mode === 'offline' });
       applySecurityHeaders(res, nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
@@ -500,7 +501,7 @@ export async function startUiServer(
 
     if (url.pathname.startsWith('/api/')) {
       const isLogin = req.method === 'POST' && (
-        (options.android && url.pathname === '/api/login/account') ||
+        (mobile && url.pathname === '/api/login/account') ||
         ['/api/login/start','/api/login/poll','/api/login/send','/api/login/verify','/api/login/wechat'].includes(url.pathname)
       );
       if ((backgroundBusy && isLogin) || login.busy() || (isLogin && requests > 1)) {
@@ -660,7 +661,7 @@ export async function startUiServer(
           data: {
             health: await sessionHealth(deps),
             brief: { ...brief, displayName },
-            ...(options.android ? { academic: academicSync.info() } : {}),
+            ...(mobile ? { academic: academicSync.info() } : {}),
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
             examScope: cache.exams ? { term: cache.exams.semesterId, type: cache.exams.examType } : null,

@@ -1,4 +1,5 @@
-// Android entry point. Run only from private app storage, without the CLI or a shell.
+// Shared mobile entry. On iOS the bundle is read-only, so the native launcher
+// supplies its private Application Support directory as the first argument.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ import { PowerService } from './dist/modules/power.js';
 import { TodayService } from './dist/modules/today.js';
 import { startUiServer } from './dist/ui/server.js';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = process.argv[2] || fileURLToPath(new URL('../', import.meta.url));
 const portFile = path.join(root, 'port');
 const ready = path.join(root, 'ready');
 function publish(message) {
@@ -35,9 +36,10 @@ async function start() {
   // Reuse the origin for WebView preferences, never connect to an occupied port.
   const saved = fs.existsSync(portFile) ? Number(fs.readFileSync(portFile, 'utf8')) : 0;
   const port = Number.isInteger(saved) && saved >= 1024 && saved <= 65535 ? saved : 0;
-  const server = await startUiServer(deps, { port, android: true }).catch((err) => {
+  const mobile = process.argv[2] ? { ios: true } : { android: true };
+  const server = await startUiServer(deps, { port, ...mobile }).catch((err) => {
     if (err.code !== 'EADDRINUSE' || !port) throw err;
-    return startUiServer(deps, { port: 0, android: true });
+    return startUiServer(deps, { port: 0, ...mobile });
   });
   // Redeem the one-time URL here. Never put it in browser history, intents or logs.
   const response = await fetch(server.launchUrl, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
