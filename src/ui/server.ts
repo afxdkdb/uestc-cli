@@ -355,7 +355,9 @@ export async function startUiServer(
   let bootstrapConsumed = false;
   let syncInFlight = false;
   let backgroundBusy = false;
-  const academicAccess = createAcademicAccess(deps);
+  const mobile = options.android || options.ios;
+  // Mobile verification uses the native direct EAMS session.
+  const academicAccess = createAcademicAccess(deps, !mobile);
   deps = { ...deps, academicAccess };
   const login = dashboardLogin(deps);
   let selectionEpoch = crypto.randomUUID();
@@ -367,7 +369,6 @@ export async function startUiServer(
   const idle = () => !requests && !syncInFlight && !login.busy();
   const setBackgroundBusy = (busy: boolean) => { backgroundBusy = syncInFlight = busy; };
   const academicSync = createAcademicSync(deps, idle, setBackgroundBusy);
-  const mobile = options.android || options.ios;
   const schoolSync = mobile && !options.mode ? createSchoolSync(deps) : null;
   // Different messages may be read in parallel, but a bulk update must run alone.
   const inboxWrites = new Set<string>();

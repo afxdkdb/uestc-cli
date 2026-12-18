@@ -30,10 +30,10 @@ function fixture(fetchImpl: FetchLike, useWebVpn = false) {
 }
 const challenge = (e: unknown) => e instanceof AppError && e.kind === 'captcha' && e.details?.status === 202;
 
-it('uses one anonymous reachability check for concurrent academic reads and shares the direct service', async () => {
+it('uses one anonymous reachability check for concurrent academic reads and shares only the academic WebVPN service', async () => {
   let probes = 0;
   const { deps } = fixture(async (url, options) => {
-    assert.equal(new URL(url).hostname, 'eams.uestc.edu.cn');
+    assert.equal(new URL(url).hostname, 'webvpn.uestc.edu.cn');
     assert.equal(new Headers(options?.headers).has('cookie'), false);
     probes++;
     return new Response(null, { status: 302, headers: { location: 'https://idas.uestc.edu.cn/authserver/login' } });
@@ -41,7 +41,7 @@ it('uses one anonymous reachability check for concurrent academic reads and shar
   deps.auth.cookies.setManual({
     name: 'fixture',
     value: 'local',
-    domain: 'eams.uestc.edu.cn',
+    domain: 'webvpn.uestc.edu.cn',
     hostOnly: true,
     path: '/',
     secure: true,
@@ -49,26 +49,42 @@ it('uses one anonymous reachability check for concurrent academic reads and shar
   });
   const access = createAcademicAccess(deps);
   const [first, second] = await Promise.all([access.service(), access.service()]);
-  assert.equal(first, deps.eams);
+  assert.notEqual(first, deps.eams);
+  assert.equal(deps.auth.http.useWebVpn, false);
   assert.equal(second, first);
   assert.equal(probes, 1);
-  assert.deepEqual(access.info(), { mode: 'auto', selected: 'direct', fixed: false });
+  assert.deepEqual(access.info(), { mode: 'auto', selected: 'webvpn', fixed: false });
   access.set('webvpn');
-  assert.notEqual(await access.service(), first);
+  assert.equal(first, await access.service());
   access.set('direct');
-  assert.equal(await access.service(), first);
+  assert.equal(await access.service(), deps.eams);
   assert.equal(probes, 1);
 });
 
-it('selects WebVPN for a network timeout only, never for a TLS error or a gateway response', async () => {
+it('keeps mobile verification on direct EAMS and stops on a denied gateway', async () => {
+  const mobile = fixture(async (url) => {
+    assert.equal(new URL(url).hostname, 'eams.uestc.edu.cn');
+    return new Response(null, { status: 302 });
+  });
+  assert.equal(await createAcademicAccess(mobile.deps, false).service(), mobile.deps.eams);
+  let probes = 0;
+  const denied = fixture(async () => {
+    probes++;
+    return new Response(null, { status: 403 });
+  });
+  await assert.rejects(createAcademicAccess(denied.deps).service(), (e) => e instanceof AppError && e.kind === 'security');
+  assert.equal(probes, 1);
+});
+
+it('selects direct for a network timeout only, never for a TLS error or a gateway response', async () => {
   const offline = fixture(async () => {
     throw new DOMException('timeout', 'AbortError');
   });
   const auto = createAcademicAccess(offline.deps);
-  const vpn = await auto.service();
-  assert.notEqual(vpn, offline.deps.eams);
-  assert.equal(vpn, await auto.service());
-  assert.equal(auto.info().selected, 'webvpn');
+  const direct = await auto.service();
+  assert.equal(direct, offline.deps.eams);
+  assert.equal(direct, await auto.service());
+  assert.equal(auto.info().selected, 'direct');
   const tls = fixture(async () => {
     throw new TypeError('fetch failed', { cause: { code: 'CERT_HAS_EXPIRED' } });
   });

@@ -1,16 +1,17 @@
 name: macOS App
 on:
   push:
-    branches: [feat/macos-app, main]
+    branches: [feat/macos-app]
     paths:
       - 'scripts/macos/**'
       - '.github/workflows/macos-app.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   app:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -54,22 +55,3 @@ jobs:
           fi
           trap - EXIT
           detach
-  publish:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [app, intel]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: campus-macos-universal
-      - name: Attach verified Mac build to matching release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          shasum -a 256 -c *.sha256
-          file=$(echo *.dmg)
-          ver=${file#uestc-campus-}
-          ver=${ver%-macos-universal.dmg}
-          gh release upload "v$ver" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY"

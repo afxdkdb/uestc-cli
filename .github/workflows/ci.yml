@@ -21,6 +21,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         node: [20, 22]
+        # Cover both Mac architectures without queueing two ARM runners.
+        exclude:
+          - os: macos-latest
+            node: 20
+        include:
+          - os: macos-15-intel
+            node: 20
 
     steps:
       - uses: actions/checkout@v4

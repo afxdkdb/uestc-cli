@@ -8,14 +8,14 @@ type Route = 'auto' | 'direct' | 'webvpn';
 
 // No credentials, redirects or business requests during route selection. A response
 // from a gateway, including 202/403, must not trigger a replay over another route.
-async function detectRoute(deps: UiServerDeps): Promise<'direct' | 'webvpn'> {
-  const client = deps.auth.http.clone({ useWebVpn: false, cookies: new CookieJar(), timeoutMs: 3500 });
+async function detectRoute(deps: UiServerDeps, vpnFirst: boolean): Promise<'direct' | 'webvpn'> {
+  const client = deps.auth.http.clone({ useWebVpn: vpnFirst, cookies: new CookieJar(), timeoutMs: 3500 });
   try {
     const result = await client.get(EAMS_BASE + '/login.action', { channel: 'campus', followRedirects: false });
     assertNotAntiBotChallenge(result, '本科教务系统 (EAMS)');
     if (result.status === 403)
       throw new AppError('security', '教务系统拒绝了本次访问（403），请在学校页面核实访问权限。');
-    return 'direct';
+    return vpnFirst ? 'webvpn' : 'direct';
   } catch (err) {
     if (err instanceof AppError && err.kind === 'service' && err.cause instanceof Error) {
       const code = (err.cause.cause as { code?: string } | undefined)?.code ?? '';
@@ -31,13 +31,13 @@ async function detectRoute(deps: UiServerDeps): Promise<'direct' | 'webvpn'> {
           'UND_ERR_CONNECT_TIMEOUT',
         ].includes(code)
       )
-        return 'webvpn';
+        return vpnFirst ? 'direct' : 'webvpn';
     }
     throw err;
   }
 }
 
-export function createAcademicAccess(deps: UiServerDeps) {
+export function createAcademicAccess(deps: UiServerDeps, vpnFirst = true) {
   // An explicit CLI option, configured VPN or custom test server takes precedence.
   const fixed = deps.auth.http?.useWebVpn ? 'webvpn' : deps.directEams || deps.eamsBase ? 'direct' : deps.preferEamsVpn ? 'webvpn' : undefined;
   let mode: Route = fixed ?? 'auto';
@@ -65,7 +65,7 @@ export function createAcademicAccess(deps: UiServerDeps) {
       if (mode === 'auto') {
         if (!selection || Date.now() >= expires) {
           expires = Date.now() + 5 * 60000;
-          const check = detectRoute(deps);
+          const check = detectRoute(deps, vpnFirst);
           selection = check;
           // Keep concurrent semester/grade reads on one probe. Do not hold an error indefinitely.
           check.catch(() => {

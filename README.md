@@ -1,6 +1,6 @@
 # UESTC-CLI
 
-[![npm 版本](https://img.shields.io/npm/v/uestc-campus-cli?logo=npm)](https://www.npmjs.com/package/uestc-campus-cli) · [Windows 和 macOS 下载](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.0)
+[![npm 版本](https://img.shields.io/npm/v/uestc-campus-cli?logo=npm)](https://www.npmjs.com/package/uestc-campus-cli) · [Windows 和 macOS 下载](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.1)
 
 在终端或浏览器里查电子科技大学的课表、考试、电量和班车。也可以让 AI 助手通过 [Agent Skill](skills/uestc-cli/SKILL.md) 调用同一套命令。
 
@@ -38,7 +38,7 @@ npx --yes --registry=https://registry.npmjs.org/ --package=uestc-campus-cli uest
 
 **Android 独立版（预览）**　在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 找到 Android 版本，下载 `uestc-campus-android.apk`。适用于支持安装安卓应用的手机，目标包括 HarmonyOS 4.2。安装后点「成电校园」图标，选择「账号登录」或微信扫码。应用内置运行环境，无需 Termux、电脑或手动输入本地地址。请先阅读[手机端说明和签名核对方法](scripts/android/README.md)。
 
-**Windows x64 独立版**可从 [v1.3.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.0) 下载 `uestc-campus-1.3.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
+**Windows x64 独立版**可从 [v1.3.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.1) 下载 `uestc-campus-1.3.1-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
 **macOS 独立版** 支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 下载以 `macos-universal.dmg` 结尾的文件，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
 
@@ -56,7 +56,7 @@ cd uestc-cli
 npm ci
 npm run build
 npm pack
-npm install -g ./uestc-cli-1.3.0.tgz
+npm install -g ./uestc-cli-1.3.1.tgz
 uestc --version
 ```
 
@@ -64,10 +64,10 @@ uestc --version
 
 ### 使用 GitHub 发布包
 
-无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.3.0。
+无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.3.1。
 
 ```bash
-npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.3.0/uestc-cli-1.3.0.tgz
+npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.3.1/uestc-cli-1.3.1.tgz
 ```
 
 ## 首次使用
@@ -101,7 +101,7 @@ uestc ui --profile campus2 --port 3722
 
 ## 校园控制台
 
-在线控制台默认先检查本科教务入口能否直连。检查不携带登录信息，不跟随重定向。遇到连接超时、域名无法解析等网络问题时才选择学校 WebVPN。登录后可在「偏好 → 本科教务连接」中指定校园直连或学校 WebVPN，选择会随当前账号的教务缓存在本机加密保存。启动时明确指定 `--webvpn` 或 `--webvpn=false` 会固定线路。该设置适用于课表、考表、成绩、空教室及托盘的教务查询。
+移动端保留应用内验证所需的直连优先模式。桌面在线控制台在自动模式下默认先检查学校 WebVPN 的本科教务入口是否可达。检查不携带登录信息，不跟随重定向。遇到连接超时、域名无法解析等网络问题时才改用直连。此自动选线仅影响本科教务，电费、一卡通等服务保留原有连接方式。登录后可在「偏好 → 本科教务连接」中指定校园直连或学校 WebVPN，选择会随当前账号的教务缓存在本机加密保存。启动时明确指定 `--webvpn` 或 `--webvpn=false` 会固定线路。该设置适用于课表、考表、成绩、空教室及托盘的教务查询。
 
 **自动同步课表和考表** 在同一处开启，默认关闭。教学周内，在线控制台或托盘服务空闲时会自动同步本学期课表及全部四类考试，成功后每 6 小时再同步一次。关闭网页但保留托盘运行仍可更新。首页显示上次自动同步时间，偏好中可查看状态。两张表须来自同一账号、同一学期且均有有效记录。遇到验证、登录过期或空表时保留原数据，等待下一周期。登录过期请先重新登录。清除教务缓存会重置线路和开关。此功能无需开启托盘的成绩与公告检查。
 
@@ -448,7 +448,7 @@ npm ci
 npm run build
 python -m pip install pyinstaller==6.18.0 pywin32==311
 python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../release
-../release/uestc-campus-1.3.0-windows-x64-setup.exe --verify
+../release/uestc-campus-1.3.1-windows-x64-setup.exe --verify
 ```
 
 </details>
@@ -558,4 +558,4 @@ npm run build
 
 启动器依赖当前仓库的 dist 目录。可为生成的 EXE 创建桌面快捷方式。默认从 Office 16 的 Power Query 目录加载 WebView2 组件。其他安装方式请设置环境变量 `UESTC_WEBVIEW2_LIB`，指向同时包含 Microsoft.Web.WebView2.Core.dll、Microsoft.Web.WebView2.WinForms.dll 和 x64 WebView2Loader.dll 的目录。
 
-使用控制台微信登录。学校独立网页的登录状态与控制台分开。此入口默认仅将本科教务请求经学校 WebVPN 发送。电费、校园卡等服务保持直连。校徽用于识别学校，项目由学生维护。
+使用控制台微信登录。学校独立网页的登录状态与控制台分开。此入口默认仅对本科教务优先使用学校 WebVPN，网络不可达时改用直连。电费、校园卡等服务保持直连。校徽用于识别学校，项目由学生维护。

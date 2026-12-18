@@ -139,7 +139,7 @@ export const preferences = String.raw`
       verify.textContent = data.schoolWeb ? '重新验证并同步' : '验证并开启自动同步';
       const route = options.find(([k]) => k === data.selected)?.[1];
       status.textContent = (data.fixed ? '启动参数已指定连接方式。' :
-        (data.selected === 'auto' ? '优先直连，网络不可达时使用学校 WebVPN。' : '当前使用' + route + '。') +
+        (data.selected === 'auto' ? schoolPort ? '优先直连，网络不可达时使用学校 WebVPN。' : '教务优先使用学校 WebVPN，网络不可达时直连。电费、一卡通不受此设置影响。' : '当前使用' + route + '。') +
         (owner ? '设置已按账号保存在本机。' : '登录后可保存设置。')) +
         (data.schoolWeb ? '教务网页同步已开启。' + (schoolPause()?.verify ? '请重新验证。' : '') : '') +
         (data.autoSync ? data.running ? '正在同步…' : data.message || (data.completedAt ? '上次自动同步 ' + fmt(data.completedAt) : '将在服务空闲时首次同步。') : '');

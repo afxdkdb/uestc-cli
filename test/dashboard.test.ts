@@ -1350,6 +1350,49 @@ it('refreshes an open dashboard from the local automatic sync without another EA
     'local auto refresh passed',['--virtual-time-budget=3000']);
 });
 
+it('changes only the academic route on explicit click and stops on another challenge', {skip: !browser},()=>{
+  const html=renderDashboardHtml({nonce});
+  const mock=`<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let syncs=0,changes=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      let data;
+      if(path==='/api/dashboard')data={brief,health:'active',courses:[]};
+      if(path==='/api/eams/sync'){
+        syncs++;
+        return {ok:false,json:async()=>({ok:false,error:{kind:'captcha',message:changes?'WebVPN HTTP 202':'直连 HTTP 202'}})};
+      }
+
+      if(path==='/api/academic/route'){
+        if(opts?.method==='POST'){
+          const body=JSON.parse(opts.body);
+          if(!body.owner || body.autoSync!==true || !String(url).includes('mode=webvpn')) throw Error('wrong settings');
+          changes++;
+        }
+        data={selected:changes?'webvpn':'direct',autoSync:true};
+      }
+      return {ok:true,json:async()=>({ok:true,data})};
+    }
+  </script>`;
+  const probe=`<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const wait=()=>new Promise(done=>setTimeout(done,100));
+      try{
+        await wait();
+        document.querySelector('#btnSync').click(); await wait();
+        if(syncs!==1 || changes) throw Error('automatic retry');
+        document.querySelector('#problem button').click(); await wait();
+        const box=document.querySelector('#problem');
+        if(syncs!==2 || changes!==1 || !box.textContent.includes('打开学校 WebVPN') || box.textContent.includes('切换教务'))
+          throw Error('switch failed '+box.textContent);
+        document.body.textContent='route change passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'route change passed',['--virtual-time-budget=3000']);
+});
+
 it('offers local import after HTTP 202, previews pasted data and only commits on confirmation', {skip: !browser},()=>{
   const html=renderDashboardHtml({nonce});
   const mock=`<script nonce="${nonce}">
@@ -1385,7 +1428,7 @@ it('offers local import after HTTP 202, previews pasted data and only commits on
       try{
         await wait();
         find('#btnSync').click(); await wait();
-        find('#problem button').click();
+        [...document.querySelectorAll('#problem button')].find(b=>b.textContent.includes('导入')).click();
         const dialog=find('#academicImport');
         if(!dialog?.open)throw Error('no import');
         const save=find('#academicImport .primary');

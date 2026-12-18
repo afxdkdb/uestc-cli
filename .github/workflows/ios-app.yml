@@ -7,13 +7,14 @@ on:
       - 'scripts/android/*.js'
       - 'scripts/android/main.mjs'
       - '.github/workflows/ios-app.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   iphone:
     name: Build iPhone and boot simulator
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 25
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'

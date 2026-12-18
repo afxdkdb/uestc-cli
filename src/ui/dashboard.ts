@@ -705,6 +705,20 @@ ${bootstrapCode}
         target:'_blank', rel:'noopener noreferrer', className:'link'
       }));
       if (box === $('problem') && state.brief?.principal) {
+        if (!schoolPort && !vpn && !state.academic?.fixed && e.message.includes('直连')) {
+          const change = el('button', { type:'button', className:'link', text:'切换教务到学校 WebVPN 并同步',
+            onclick:async () => {
+              change.disabled = true;
+              try {
+                await desk.switchAcademicVpn();
+                await refresh('sync');
+              } catch (err) {
+                change.disabled = false;
+                change.textContent = err.message || '切换失败，请稍后重试';
+              }
+            } });
+          box.prepend(change, ' ');
+        }
         box.append(' 学校验证页与控制台会话独立，完成后可在学校页继续操作或导入表格。', el('button', {
           type:'button', className:'link', text:'从教务网页导入', onclick:() => desk.openAcademicImport('schedule', vpn)
         }));

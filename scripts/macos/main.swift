@@ -81,9 +81,6 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         server.executableURL = base.deletingLastPathComponent().appendingPathComponent("MacOS/node-" + arch)
         server.currentDirectoryURL = base
         server.arguments = ["dist/bin/uestc.js","ui","--no-open","--port","0","--reopen-on-stdin"]
-        var env = ProcessInfo.processInfo.environment
-        env["UESTC_CLI_EAMS_WEBVPN"] = "1"
-        server.environment = env
         server.standardInput = input
         server.standardOutput = FileHandle.nullDevice
         server.standardError = errors
