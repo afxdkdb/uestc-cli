@@ -25,3 +25,38 @@ jobs:
           name: campus-macos-universal
           path: uestc-campus-*-macos-universal.dmg*
           if-no-files-found: error
+  intel:
+    needs: app
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: campus-macos-universal
+      - name: Verify DMG and launch on Intel
+        run: |
+          test "$(uname -m)" = x86_64
+          shasum -a 256 -c *.sha256
+          hdiutil attach *.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/campus"
+          trap 'hdiutil detach "$RUNNER_TEMP/campus"' EXIT
+          export UESTC_CLI_CONFIG_DIR="$RUNNER_TEMP/empty"
+          "$RUNNER_TEMP/campus/成电校园.app/Contents/MacOS/Campus" --smoke
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [app, intel]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: campus-macos-universal
+      - name: Attach verified Mac build to matching release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shasum -a 256 -c *.sha256
+          file=$(echo *.dmg)
+          ver=${file#uestc-campus-}
+          ver=${ver%-macos-universal.dmg}
+          gh release upload "v$ver" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY"

@@ -23,8 +23,8 @@ for arch in arm64 x64; do
     tar -xzf "$work/$arch.tgz" -C "$work" "$name/bin/node" "$name/LICENSE"
     cp "$work/$name/bin/node" "$bin/node-$arch"
     cp "$work/$name/LICENSE" "$res/NODE-LICENSE.txt"
-    lipo -verify_arch "$cpu" "$bin/node-$arch"
-    codesign --force --sign - "$bin/node-$arch"
+    lipo "$bin/node-$arch" -verify_arch "$cpu"
+    codesign --verify "$bin/node-$arch" || codesign --force --sign - "$bin/node-$arch"
 done
 lipo -create "$work/Campus-arm64" "$work/Campus-x64" -output "$bin/Campus"
 lipo "$bin/Campus" -verify_arch arm64 x86_64
