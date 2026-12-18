@@ -240,6 +240,11 @@ h2,
 }
 #dayChanged { color: var(--warn); padding: 14px; }
 #problem { background: var(--danger-soft); color: var(--danger); padding: 17px; }
+#problem:has(.phone-academic-help) { background: var(--sun); color: var(--text); }
+.phone-academic-help { display: grid; gap: 9px; font-size: 14px; }
+.phone-academic-help strong { font-size: 16px; }
+.phone-academic-help .btn { min-height: 44px; padding: 9px 13px; }
+.phone-academic-help details { overflow-wrap: anywhere; }
 #hot .alert strong { display: inline; margin-right: 14px; }
 #hot .alert { padding: 4px 0; }
 .hero {
@@ -444,6 +449,8 @@ h1 {
 #academicImport textarea { color: var(--text); border: 1px dashed var(--accent-text); background: var(--accent-soft); border-radius: 12px; padding: 16px; font: inherit; resize: none; }
 #academicImport textarea::placeholder { color: var(--accent-text); }
 #academicImport input { max-width: 100%; }
+#academicImport details > * { width: 100%; margin-block: 5px; }
+#academicImport summary { cursor: pointer; color: var(--accent-text); }
 #academicImport .desk-scroll { max-height: 30vh; overflow: auto; }
 #academicImport [role=status] { color: var(--accent-text); font-weight: 600; }
 #academicImport [role=status]:empty, #academicImport .desk-sensitive:empty { display: none; }

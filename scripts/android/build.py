@@ -78,6 +78,7 @@ def build(work, out, abis):
     with ZipFile(unsigned, "a", ZIP_DEFLATED) as apk, ZipFile(archive) as node:
         apk.write(work / "classes.dex", "classes.dex")
         apk.write(work / "runtime.zip", "assets/runtime.zip")
+        apk.write(HERE / "read-table.js", "assets/read-table.js")
         apk.write(notice, "assets/licenses/node.txt")
         apk.write(ndk / "NOTICE", "assets/licenses/android-ndk.txt")
         apk.write(ROOT / "LICENSE", "assets/licenses/uestc-cli.txt")

@@ -481,6 +481,8 @@ python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../re
 
 遇到 HTTP 202 时，学校网关没有返回业务数据。控制台会停止本次请求，保留未更新项目的缓存，暂停同一连接的重复教务查询约一分钟。教务系统提示旧会话已被踢出时，客户端只会按学校提供的「继续」步骤访问一次固定的 HTTPS 登录入口。浏览器和 CLI 的登录状态相互独立，在网页完成验证后，CLI 仍可能收到 202。
 
+**Android 手机用户**　Android 预览版 1.3.0-2 起，直连遇到验证时，可点「验证并读取课表」或「读取考表」。在应用内完成学校验证并打开本学期表格，点右上角读取，核对后确认导入。支持 Android API 28 及以上，详见[手机操作说明](scripts/android/README.md)。学校验证仅在该网页会话中生效。
+
 **从教务网页导入本学期安排**
 
 1. 在[本科教务系统](https://eams.uestc.edu.cn/eams/login.action)或[学校 WebVPN](https://webvpn.uestc.edu.cn/)完成验证，打开「课程管理」中的「我的课表」或「我的考试」。

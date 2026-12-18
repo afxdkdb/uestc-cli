@@ -1,5 +1,5 @@
 export const importPanel = String.raw`
-  // Only accept an explicit paste or file selection. Never render the supplied
+  // Only accept an explicit paste, file selection or school reader action. Never render the supplied
   // markup, open its URLs or send the whole page to the local service.
   function tableFragment(source, schedule) {
     if (!source || source.length > 2 * 1024 * 1024)
@@ -28,11 +28,14 @@ export const importPanel = String.raw`
     );
   }
 
-  function openAcademicImport(initial = 'schedule', vpn = false) {
+  function openAcademicImport(initial = 'schedule', vpn = false, launchReader = false) {
     if (state.mode || busy || !owner) return showToast('请先登录校园账号并等待刷新完成');
     if (layout.private) return notifyUI('请先退出隐私模式，以便核对导入预览。');
     if (modal.open) modal.close();
     const account = owner;
+    const port = !vpn && schoolPort;
+    const school = btn('在应用内打开教务系统', readSchool);
+    let reading = false;
     const dialog = el('dialog', { id: 'academicImport', 'aria-labelledby': 'importTitle' });
     const choice = select(
       [
@@ -69,7 +72,7 @@ export const importPanel = String.raw`
       '确认导入',
       async () => {
         if (!action || owner !== account) return;
-        saveButton.disabled = close.disabled = choice.disabled = file.disabled = paste.disabled = true;
+        school.disabled = saveButton.disabled = close.disabled = choice.disabled = file.disabled = paste.disabled = true;
         let saved = false;
         try {
           const key = action.kind === 'schedule' ? 'schedule' : 'exams';
@@ -84,7 +87,7 @@ export const importPanel = String.raw`
           message.textContent = saved ? '已保存到本机，请刷新页面查看。' : e.message;
           saveButton.disabled = saved;
         } finally {
-          close.disabled = choice.disabled = file.disabled = paste.disabled = false;
+          school.disabled = close.disabled = choice.disabled = file.disabled = paste.disabled = false;
         }
       },
       'primary'
@@ -101,7 +104,23 @@ export const importPanel = String.raw`
         (choice.value === 'schedule' ? '我的课表' : '我的考试') +
         '」，选择本学期' +
         (choice.value === 'schedule' ? '全部周次' : '对应考试类型') +
-        '。复制完整表格，或选择另存的 HTML 文件。';
+        (port ? '。点右上角读取后，在这里核对并保存。学校网页可能需要单独登录。' : '。复制完整表格，或选择另存的 HTML 文件。');
+    }
+    function readSchool() {
+      if (!port || reading || account !== owner || schoolPort !== port) return;
+      reset();
+      const attempt = version;
+      reading = school.disabled = choice.disabled = file.disabled = paste.disabled = true;
+      function finish(source) {
+        port.onmessage = null;
+        reading = school.disabled = choice.disabled = file.disabled = paste.disabled = false;
+        if (!dialog.open || attempt !== version || account !== owner || schoolPort !== port) return;
+        if (typeof source === 'string' && source) void readTable(source);
+        else message.textContent = '未读取表格，本地记录未变。';
+      }
+      port.onmessage = event => finish(event.data);
+      try { port.postMessage(choice.value + ':' + account); }
+      catch { finish(''); }
     }
     async function readTable(input) {
       reset();
@@ -151,15 +170,17 @@ export const importPanel = String.raw`
       if (close.disabled) event.preventDefault();
     };
     dialog.onclose = () => {
+      if (reading) port.onmessage = null;
       reset();
       dialog.remove();
     };
     dialog.append(
       node('h2', '从教务网页导入'),
-      flex(choice, link),
+      flex(choice, port ? school : link),
       hint,
-      paste,
-      file,
+      ...(port ? [el('details', {}, [
+        el('summary', { text: '其他方式导入' }), link, paste, file
+      ])] : [paste, file]),
       help('仅在本机处理，确认后写入当前账号的加密缓存。不会修改学校记录。'),
       message,
       preview,
@@ -169,7 +190,8 @@ export const importPanel = String.raw`
     document.body.append(dialog);
     reset();
     dialog.showModal();
-    paste.focus();
+    if (port && launchReader) readSchool();
+    else (port ? school : paste).focus();
   }
   $('importSchedule').onclick = () => openAcademicImport();
   $('importExams').onclick = () => openAcademicImport(type.value === 'all' ? '1' : type.value);

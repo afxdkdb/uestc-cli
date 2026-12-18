@@ -104,6 +104,16 @@ function local() {
   return { run, deps, current: () => cache };
 }
 
+it('preserves disjoint weeks from the rendered timetable on a phone', () => {
+  const { run, current } = local();
+  const input = html.replace('连1-3, 示例教室', '连1-3,6-9周，示例教室');
+  const preview = run('schedule', input);
+  run('schedule', input, preview.preview);
+  const course = current().schedule?.courses[0];
+  assert.deepEqual(course?.weeks, [1, 2, 3, 6, 7, 8, 9]);
+  assert.equal(course?.room, '示例教室');
+});
+
 it('previews and commits table rows only, binding confirmation to account, term, input and prior cache', () => {
   const { run, current } = local();
   const before = current();
@@ -132,10 +142,13 @@ it('keeps other exam types and the schedule when importing a single exam table',
   run('2', exam, run('2', exam).preview);
   const preview = run('1', exam);
   assert.equal(preview.retained, 1);
+  assert.equal(preview.rows?.[0]?.[0], '课程乙');
   run('1', exam, preview.preview);
   assert.equal(current().schedule, before);
   assert.equal(current().exams?.examType, 'all');
   assert.equal(current().exams?.exams.length, 2);
+  assert.equal(current().exams?.exams[1]?.courseName, '课程乙');
+  assert.equal(current().exams?.exams[1]?.courseCode, 'B01');
   assert.equal(current().exams?.exams[1]?.seat, '8');
   run('1', exam, run('1', exam).preview);
   assert.equal(current().exams?.exams.length, 2);

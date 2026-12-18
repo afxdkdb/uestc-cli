@@ -13,6 +13,8 @@ import java.io.ByteArrayInputStream;
 public final class MainActivity extends Activity {
     private final Documents docs = new Documents(this);
     private WebView browser;
+    private WebMessagePort school, pendingSchool;
+    private static final int SCHOOL = 12;
     private FrameLayout root;
     private String origin;
     private TextView status;
@@ -87,6 +89,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (isDestroyed() || !local(Uri.parse(url))) return;
                 docs.connect(view, Uri.parse(origin));
+                if (Build.VERSION.SDK_INT >= 28) connectSchool(view);
                 status.setVisibility(View.GONE);
                 view.setVisibility(View.VISIBLE);
             }
@@ -106,9 +109,39 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // Only the local dashboard receives this port. No cookies, URLs or credentials cross it.
+    private void connectSchool(WebView view) {
+        if (school != null) school.close();
+        WebMessagePort[] pair = view.createWebMessageChannel();
+        school = pair[0];
+        school.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override public void onMessage(WebMessagePort sender, WebMessage message) {
+                String payload = message.getData();
+                if (sender != school || payload == null || payload.length() > 100) return;
+                if (!payload.matches("(schedule|[1-4]):uestc-campus-v1-[A-Za-z0-9+/]{43}=")) return;
+                if (pendingSchool != null) { sender.postMessage(new WebMessage("")); return; }
+                String[] fields = payload.split(":");
+                pendingSchool = sender;
+                try {
+                    startActivityForResult(new Intent(MainActivity.this, SchoolActivity.class)
+                            .putExtra("kind", fields[0]).putExtra("account", fields[1]), SCHOOL);
+                } catch (RuntimeException e) {
+                    pendingSchool = null;
+                    sender.postMessage(new WebMessage(""));
+                }
+            }
+        });
+        view.postWebMessage(new WebMessage("campus-school", new WebMessagePort[] { pair[1] }), Uri.parse(origin));
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        docs.result(request, result == RESULT_OK && data != null ? data.getData() : null);
+        if (request == SCHOOL) {
+            String table = result == RESULT_OK && data != null ? data.getStringExtra("table") : null;
+            if (pendingSchool != null && pendingSchool == school)
+                school.postMessage(new WebMessage(table == null ? "" : table));
+            pendingSchool = null;
+        } else docs.result(request, result == RESULT_OK && data != null ? data.getData() : null);
     }
 
     @Override public void onBackPressed() {
@@ -123,6 +156,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         docs.close();
+        if (school != null) school.close();
+        school = pendingSchool = null;
         if (browser != null) {
             root.removeView(browser);
             browser.destroy();

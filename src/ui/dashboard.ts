@@ -670,6 +670,23 @@ ${bootstrapCode}
       }}));
     } else if (e.kind === 'captcha') {
       const vpn = e.message.includes('WebVPN');
+      if (!vpn && schoolPort && box === $('problem') && state.brief?.principal) {
+        const title = el('strong', { text:'教务系统需要验证' });
+        const message = el('span', { text:'学校暂未返回完整安排' + (e.message.includes('HTTP 202') ? '（HTTP 202）' : '') +
+          '。请在应用内完成验证，打开本学期的课表或考表，点右上角读取。' });
+        const course = el('button', { type:'button', className:'btn btn-primary', text:'验证并读取课表',
+          onclick:() => desk.openAcademicImport('schedule', false, true) });
+        const exam = el('button', { type:'button', className:'btn', text:'读取考表',
+          onclick:() => desk.openAcademicImport($('deskExamType').value === 'all' ? '1' : $('deskExamType').value) });
+        const actions = el('div', { className:'desk-flex' }, [course, exam]);
+        const hint = el('div', { className:'phone-academic-help' }, [title, message, actions]);
+        if (box.textContent.startsWith('教务同步未全部完成')) {
+          const detail = el('details', {}, [el('summary',{text:'部分项目未更新，查看详情'}),el('span',{text:box.textContent})]);
+          hint.append(detail);
+        }
+        box.replaceChildren(hint);
+        return;
+      }
       box.append(' ', el('a', {
         href: vpn ? 'https://webvpn.uestc.edu.cn/' : 'https://eams.uestc.edu.cn/eams/login.action',
         text: vpn ? '打开学校 WebVPN' : '打开本科教务系统',
@@ -1168,10 +1185,15 @@ ${bootstrapCode}
     });
   }
 
-  // A port transferred by the APK can only open a document picker on this origin.
-  let documentPort;
+  // Only the local dashboard receives the APK's two separate ports.
+  let documentPort, schoolPort;
   if ($('phoneLogin')) window.addEventListener('message', (event) => {
-    if (event.data === 'campus-save' && event.ports.length === 1 && !event.source) {
+    if (event.ports.length !== 1 || event.source) return;
+    if (event.data === 'campus-school') {
+      schoolPort?.close();
+      schoolPort = event.ports[0];
+    }
+    if (event.data === 'campus-save') {
       documentPort?.close();
       documentPort = event.ports[0];
     }

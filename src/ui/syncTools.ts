@@ -239,7 +239,8 @@ export const syncTools = String.raw`
       stamps.schedule = b.cacheStatus?.scheduleSyncedAt;
       stamps.exams = b.cacheStatus?.examsSyncedAt;
       if (saveImport && !$('problem').hidden && $('problem').textContent.includes('HTTP 202')) {
-        $('problem').textContent = '在线同步未完成。' + (key === 'schedule' ? '课表' : '考表') + '已从教务网页导入。';
+        if ($('problem').querySelector('.phone-academic-help')) $('problem').hidden = true;
+        else $('problem').textContent = '在线同步未完成。' + (key === 'schedule' ? '课表' : '考表') + '已从教务网页导入。';
       }
       showUpdates();
       renderAll();
