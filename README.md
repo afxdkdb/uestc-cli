@@ -1,6 +1,6 @@
 # UESTC-CLI
 
-[![npm 版本](https://img.shields.io/npm/v/uestc-campus-cli?logo=npm)](https://www.npmjs.com/package/uestc-campus-cli) · [Windows 和 macOS 下载](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.0)
+[![npm 版本](https://img.shields.io/npm/v/uestc-campus-cli?logo=npm)](https://www.npmjs.com/package/uestc-campus-cli) · [Windows 和 macOS 下载](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.1)
 
 在终端或浏览器里查电子科技大学的课表、考试、电量和班车。也可以让 AI 助手通过 [Agent Skill](skills/uestc-cli/SKILL.md) 调用同一套命令。
 
@@ -38,7 +38,7 @@ npx --yes --registry=https://registry.npmjs.org/ --package=uestc-campus-cli uest
 
 **Android 独立版（预览）**　在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 找到 Android 版本，下载 `uestc-campus-android.apk`。适用于支持安装安卓应用的手机，目标包括 HarmonyOS 4.2。安装后点「成电校园」图标，选择「账号登录」或微信扫码。应用内置运行环境，无需 Termux、电脑或手动输入本地地址。请先阅读[手机端说明和签名核对方法](scripts/android/README.md)。
 
-**Windows x64 独立版**可从 [v1.3.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.0) 下载 `uestc-campus-1.3.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
+**Windows x64 独立版**可从 [v1.3.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.1) 下载 `uestc-campus-1.3.1-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
 **macOS 独立版** 支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 下载以 `macos-universal.dmg` 结尾的文件，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
 
@@ -56,7 +56,7 @@ cd uestc-cli
 npm ci
 npm run build
 npm pack
-npm install -g ./uestc-cli-1.3.0.tgz
+npm install -g ./uestc-cli-1.3.1.tgz
 uestc --version
 ```
 
@@ -64,10 +64,10 @@ uestc --version
 
 ### 使用 GitHub 发布包
 
-无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.3.0。
+无需克隆仓库。可在 [Releases](https://github.com/itknow666/uestc-cli/releases) 选择版本，以下命令安装 v1.3.1。
 
 ```bash
-npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.3.0/uestc-cli-1.3.0.tgz
+npm install -g https://github.com/itknow666/uestc-cli/releases/download/v1.3.1/uestc-cli-1.3.1.tgz
 ```
 
 ## 首次使用
@@ -448,7 +448,7 @@ npm ci
 npm run build
 python -m pip install pyinstaller==6.18.0 pywin32==311
 python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../release
-../release/uestc-campus-1.3.0-windows-x64-setup.exe --verify
+../release/uestc-campus-1.3.1-windows-x64-setup.exe --verify
 ```
 
 </details>

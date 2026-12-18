@@ -2,6 +2,12 @@
 
 All notable changes to `uestc-cli` are documented in this file.
 
+## [1.3.1] - 2026-12-18
+
+- Prefer school WebVPN for desktop dashboard EAMS queries, with direct fallback on network unavailability. Other services retain their routes.
+- Offer an explicit route change after direct verification. Preserve mobile in-app verification and existing user preferences.
+- Build Apple release artifacts from the release tag alongside Windows and CLI packages.
+
 ## [1.3.0] - 2026-12-18
 
 - Integrated course planning, conflict checks and encrypted per-account drafts.
