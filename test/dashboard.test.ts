@@ -1867,3 +1867,67 @@ it('Android school reader accepts a single visible EAMS table and omits unrelate
   assert.match(exams, /<td>课程甲<\/td>/);
   assert.doesNotMatch(exams, /discard|hidden/);
 });
+
+it('Android stops at the first verification page without requesting other tables', async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const source = fs.readFileSync(path.join(root, 'scripts/android/sync-school.js'), 'utf8');
+  const sync = new Script('(' + source + ')("2026-2027-1")');
+  for (const [status, message] of [[202, 'verify'], [401, 'verify'], [403, 'denied'], [503, 'network']] as const) {
+    let calls = 0;
+    const run = (origin: string, body: string) => sync.runInNewContext({
+      URL, location: { origin, pathname: '/eams/home.action' },
+      document: { title: '本科教务系统', body: { innerText: body }, querySelector: () => null },
+      fetch: async () => { calls++; return { status }; },
+    });
+    const home = 'https://eams.uestc.edu.cn';
+    await assert.rejects(run(home + '.example.org', '首页'), /verify/);
+    await assert.rejects(run(home, '请完成验证'), /verify/);
+    assert.equal(calls, 0);
+    await assert.rejects(run(home, '首页'), new RegExp(message));
+    assert.equal(calls, 1);
+  }
+});
+
+it('Android pauses expired school sessions across foreground events until the user verifies', {skip: !browser}, () => {
+  const html = renderDashboardHtml({ nonce, android:true });
+  const mock = `<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let calls=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      let data;
+      if(path==='/api/dashboard')data={brief,health:'active',courses:[],academic:{autoSync:true,schoolWeb:true,completedAt:1}};
+      if(path==='/api/academic/school'){
+        const r=JSON.parse(opts.body);
+        if(r.action!=='begin' || !r.owner || r.interactive!==(calls===1)) throw Error('unexpected request');
+        calls++;
+        data={id:'job',label:'2026-2027-1'};
+      }
+      return {ok:true,json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const wait=ms=>new Promise(done=>setTimeout(done,ms));
+      try{
+        const ports=new MessageChannel(),requests=[];
+        ports.port1.onmessage=e=>{
+          requests.push(e.data.split(':')[0]);
+          ports.port1.postMessage(requests.length===1?'verify':'cancel');
+        };
+        window.dispatchEvent(new MessageEvent('message',{data:'campus-sync',ports:[ports.port2]}));
+        await wait(850);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await wait(100);
+        const renew=document.querySelector('#problem button');
+        if(!renew || !renew.textContent.includes('重新验证') || calls!==1) throw Error('paused '+calls);
+        renew.click();
+        await wait(120);
+        if(calls!==2 || requests.join()!=='auto,verify') throw Error('renew '+requests.join());
+        document.body.textContent='phone pause passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'phone pause passed',['--virtual-time-budget=3000']);
+});

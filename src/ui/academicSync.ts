@@ -41,7 +41,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     if (cache.principal && cache.principal !== principal) throw new AppError('input', '当前缓存属于其他账号');
     const route = access.info().fixed ? (cache.academicSync?.route ?? 'auto') : mode;
     const academicSync: Settings = { route, enabled };
-    if (cache.academicSync?.completedAt && route === cache.academicSync.route)
+    if (cache.academicSync?.completedAt && !cache.academicSync.schoolWeb && route === cache.academicSync.route)
       academicSync.completedAt = cache.academicSync.completedAt;
     deps.auth.store.saveAcademicCache({ ...cache, principal, academicSync });
     restore();
@@ -51,6 +51,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
   const info = () => ({
     ...access.info(),
     autoSync: active(),
+    ...(active() && settings.schoolWeb ? { schoolWeb: true } : {}),
     running,
     completedAt: settings.completedAt || 0,
     message,
@@ -59,7 +60,8 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
   async function check(now = Date.now()) {
     if (stopped || running || !idle()) return;
     if (deps.auth.getPrincipal() !== owner) restore();
-    if (!active() || now < next) return;
+    // The phone's foreground WebView owns this schedule, never race it over a separate connection.
+    if (!active() || settings.schoolWeb || now < next) return;
     const session = deps.auth.getState();
     if (session.pendingWechat && now - session.updatedAt < 6 * 60000) return;
     running = true;

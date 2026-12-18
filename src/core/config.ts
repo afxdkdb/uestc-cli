@@ -82,7 +82,7 @@ export interface PowerHistoryStore {
 }
 
 export interface AcademicCacheStore {
-  academicSync?: { route: 'auto' | 'direct' | 'webvpn'; enabled: boolean; completedAt?: number };
+  academicSync?: { route: 'auto' | 'direct' | 'webvpn'; enabled: boolean; completedAt?: number; schoolWeb?: true };
   calendar?: import('../modules/life.js').CampusCalendarTerm[];
   schedules?: NonNullable<AcademicCacheStore['schedule']>[];
   papers?: NonNullable<AcademicCacheStore['exams']>[];
@@ -483,6 +483,7 @@ export class ConfigStore {
       const sync = parsed.academicSync;
       if (sync && ['auto', 'direct', 'webvpn'].includes(sync.route) && typeof sync.enabled === 'boolean') {
         out.academicSync = { route: sync.route, enabled: sync.enabled };
+        if (sync.enabled && sync.schoolWeb === true && sync.route !== 'webvpn') out.academicSync.schoolWeb = true;
         if (typeof sync.completedAt === 'number' && sync.completedAt > 0 && sync.completedAt <= Date.now())
           out.academicSync.completedAt = sync.completedAt;
       }

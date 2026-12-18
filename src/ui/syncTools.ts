@@ -2,7 +2,7 @@ export const syncTools = String.raw`
   const sourceLabel = key => state.brief?.cacheStatus?.[key + 'Imported'] ? '导入 ' : '';
   const type = $('deskExamType');
   $('syncExamsOnly').onclick = () =>
-    partial('exams')
+    phoneConnected() ? syncPhone(!!schoolPause()?.verify) : partial('exams')
       .then(() => showToast('考表已更新'))
       .catch((e) => showToast(e.message));
   const updates = $('deskUpdates');
@@ -25,6 +25,7 @@ export const syncTools = String.raw`
       button.disabled = pendingModules.has(key);
       button.classList.toggle('desk-error', moduleErrors.has(key));
       button.onclick = async () => {
+        if ((key === 'schedule' || key === 'exams') && phoneConnected()) return syncPhone(!!schoolPause()?.verify);
         button.disabled = true;
         try {
           await partial(key);
@@ -39,8 +40,8 @@ export const syncTools = String.raw`
     }
     if (state.academic?.autoSync) {
       const info = state.academic;
-      const note = info.running ? '正在自动同步' : info.message ? '自动同步未完成' : info.completedAt ? '自动同步 · ' + fmt(info.completedAt) : '等待自动同步';
-      const button = btn(note, () => open('settings'));
+      const note = info.schoolWeb && schoolPause()?.verify ? '自动同步 · 需要验证' : info.running ? '正在自动同步' : info.message ? '自动同步未完成' : info.completedAt ? '自动同步 · ' + fmt(info.completedAt) : '等待自动同步';
+      const button = btn(note, () => info.schoolWeb && schoolPause()?.verify ? syncPhone(true) : open('settings'));
       button.title = info.message || '每 6 小时自动更新课表和考表，点击查看偏好';
       button.classList.toggle('desk-error', !!info.message);
       updates.append(button);
@@ -187,6 +188,11 @@ export const syncTools = String.raw`
     setBusy(true);
     try {
       if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key);
+      if (!saveImport && !semesterId && phoneConnected()) {
+        setBusy(false);
+        await syncPhone(!!schoolPause()?.verify);
+        return;
+      }
       const b = state.brief;
       if (saveImport) await saveImport();
       else await apiPost(
@@ -243,11 +249,12 @@ export const syncTools = String.raw`
         else $('problem').textContent = '在线同步未完成。' + (key === 'schedule' ? '课表' : '考表') + '已从教务网页导入。';
       }
       showUpdates();
+      todayStrip();
       renderAll();
   }
   let pollingAcademic = false;
   async function readAutoSync() {
-    if (!state.academic?.autoSync || document.hidden || pollingAcademic || state.mode || busy || archive ||
+    if (state.academic?.schoolWeb || !state.academic?.autoSync || document.hidden || pollingAcademic || state.mode || busy || archive ||
         document.querySelector('dialog[open]') || pendingMessageReads.size) return;
     const b = state.brief;
     pollingAcademic = true;
@@ -430,6 +437,7 @@ export const syncTools = String.raw`
     hydrate,
     partial,
     openAcademicImport,
+    dueSchoolSync, syncPhone, phoneConnected, schoolPause,
     pendingModules,
     moduleErrors,
     examTag,
