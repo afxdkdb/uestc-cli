@@ -252,7 +252,7 @@ ${staticCspMeta}
       <div id="hdrMeta" class="meta">${icon('calendar')}正在读取校园数据…</div>
       <div class="actions">
         <button class="btn btn-primary" id="btnSync" ${options.offlinePlanner ? 'hidden' : ''} title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
-        ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button">' + (options.offlinePlanner ? '本地选课规划' : '选课规划') + '</button>'}
+        ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button" title="选课规划">' + icon('list') + (options.offlinePlanner ? '本地选课规划' : '选课规划') + '</button>'}
         <button class="btn glass" id="btnRefresh">${icon('refresh')}刷新数据</button>
         <span id="status" role="status"></span>
       </div>
