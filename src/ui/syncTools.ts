@@ -440,6 +440,16 @@ export const syncTools = String.raw`
     dueSchoolSync, syncPhone, phoneConnected, schoolPause,
     pendingModules,
     moduleErrors,
+    async switchAcademicVpn() {
+      const account = owner;
+      const route = await apiGet('/api/academic/route');
+      if (!account || account !== owner) throw Error('登录账号已变更，请刷新页面。');
+      if (route.fixed) throw Error('启动参数已固定教务线路，请取消指定线路后重新启动。');
+      if (route.selected === 'webvpn') throw Error('已使用学校 WebVPN，请在学校页面完成验证。');
+      const updated = await apiPost('/api/academic/route?mode=webvpn', {owner: account, autoSync: !!route.autoSync});
+      if (account !== owner) throw Error('登录账号已变更，请刷新页面。');
+      state.academic = updated;
+    },
     examTag,
     tick,
     tiles,
