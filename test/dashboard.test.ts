@@ -1779,3 +1779,91 @@ it('never embeds account drafts in the dashboard HTML', () => {
   assert.ok(html.includes('id="openSelection"'));
   assert.ok(!html.includes('UESTC_SELECTION_FILE'));
 });
+
+it('Android 202 offers a school reader and only replaces the timetable after preview and confirmation', {skip: !browser}, () => {
+  const html = renderDashboardHtml({ nonce, android:true });
+  const mock = `<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let syncs=0,saved=0,previews=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      let data;
+      if(path==='/api/dashboard') data={brief,health:'active',courses:[]};
+      if(path==='/api/eams/sync'){
+        syncs++;
+        return {ok:false,json:async()=>({ok:false,error:{kind:'captcha',message:'直连 HTTP 202'}})};
+      }
+      if(path==='/api/academic/import'){
+        const r=JSON.parse(opts.body);
+        if (!r.owner || r.kind!=='schedule' || !r.html.includes('TD12_0')) throw Error('invalid table');
+        if(!r.confirm) {
+          previews++;
+          data={preview:'approved',semesterLabel:'2026-2027-1',previous:1,rows:[['示例课程','1-3周','周二','教室']]};
+        } else if(r.confirm==='approved') { saved++; data={saved:true}; }
+      }
+      if(path==='/api/campus/local')data={brief,exams:[],courses:${JSON.stringify(courses)}};
+      return {ok:true,json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const find=s=>document.querySelector(s), wait=()=>new Promise(done=>setTimeout(done,80));
+      try{
+        const ports=new MessageChannel(),requests=[];
+        ports.port1.onmessage=e=>{
+          requests.push(e.data);
+          ports.port1.postMessage(requests.length===1?'':'<td id="TD12_0" title="教师 示例课程(A01); (连1-3, 教室)">');
+        };
+        window.dispatchEvent(new MessageEvent('message',{data:'campus-school',ports:[ports.port2]}));
+        await wait();
+        find('#btnSync').click(); await wait();
+        find('.phone-academic-help button').click(); await wait();
+        const dialog=find('#academicImport'),save=dialog.querySelector('.primary');
+        if(!dialog.open || !save.disabled || previews || saved || !dialog.innerText.includes('未读取表格'))
+          throw Error('cancel did not preserve cache');
+        dialog.querySelector('.desk-flex button').click();await wait();
+        if(requests.length!==2 || !requests[0].startsWith('schedule:uestc-campus-v1-') || previews!==1 ||
+           saved || save.disabled || !dialog.innerText.includes('示例课程')) throw Error('preview failed');
+        save.click();await wait();
+        if(dialog.open || saved!==1 || syncs!==1 || !find('#problem').hidden) throw Error('wrong commit');
+        document.body.textContent='phone preview passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'phone preview passed',['--virtual-time-budget=3000']);
+});
+
+it('Android school reader accepts a single visible EAMS table and omits unrelated page content', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const source = fs.readFileSync(path.join(root, 'scripts/android/read-table.js'), 'utf8');
+  const reader = new Script('(' + source + ')(schedule)');
+  const visible = {
+    getClientRects: () => [{}],
+    ownerDocument: { defaultView: { getComputedStyle: () => ({ visibility: 'visible' }) } },
+  };
+  const row = (...cells: string[]) => ({ ...visible, cells: cells.map(innerText => ({ ...visible, innerText })) });
+  const cell = { ...visible, title: '老师 课程甲(A); (连1-3, 教室)', rowSpan: 2, id: 'TD12_0', closest: (): unknown => table };
+  const table = {
+    ...visible,
+    querySelector: () => null,
+    querySelectorAll: () => [cell, { ...cell, id: 'TD3_0', title: 'hidden', getClientRects: () => [] }],
+    rows: [
+      row('课程代码', '课程名称', '考试日期', '考试时间', '考试地点', '座位号', '状态', '备注'),
+      row('A', '课程甲', '2026-12-18', '上午', '教室', '2', '正常', 'discard'),
+    ],
+  };
+  const page = (tables: unknown[], origin = 'https://eams.uestc.edu.cn', form = false) => ({
+    location: { origin, pathname: '/eams/home.action' },
+    querySelectorAll: (s: string) => s === 'table' ? tables : s === 'input[type=password]' && form ? [visible] : [],
+  });
+  const run = (document: unknown, schedule = true): string => reader.runInNewContext({ document, schedule });
+  assert.equal(run(page([])), '');
+  assert.equal(run(page([table], 'https://eams.uestc.edu.cn.example.org')), '');
+  assert.equal(run(page([table], undefined, true)), '');
+  assert.equal(run(page([table, table])), '');
+  assert.equal(run(page([table])), '<td id="TD12_0" rowspan="2" title="' + cell.title + '">');
+  const exams = run(page([table]), false);
+  assert.match(exams, /<td>课程甲<\/td>/);
+  assert.doesNotMatch(exams, /discard|hidden/);
+});

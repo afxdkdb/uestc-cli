@@ -450,9 +450,12 @@ export function parseEamsSchedule(html: string): CourseItem[] {
       const courseName = sanitizeExternalText(cm[2]!, 160);
       const courseId = sanitizeExternalText(cm[3]!, 64);
       const inner = weekLocPart.slice(1, -1);
-      const parts = inner.split(',').map((p) => p.trim());
-      const rawWeeks = parts[0] ?? '';
-      const room = sanitizeExternalText(parts.slice(1).join(', ') || '待定', 120);
+      const parts = inner.split(/[,，]/).map((p) => p.trim());
+      // A rendered EAMS cell can contain multiple comma-separated week ranges before the room.
+      let firstRoom = 1;
+      while (firstRoom < parts.length - 1 && /^[单双连]?\d{1,2}(?:-\d{1,2})?周?$/.test(parts[firstRoom]!)) firstRoom++;
+      const rawWeeks = parts.slice(0, firstRoom).join(',');
+      const room = sanitizeExternalText(parts.slice(firstRoom).join(', ') || '待定', 120);
       const weeks = parseChineseWeekSpec(rawWeeks);
       if (weeks.length === 0) continue;
       courses.push({
@@ -636,7 +639,9 @@ export function parseEamsExams(html: string, examType: number): ExamItem[] {
   };
   const hasHeaders = headers.length >= 6;
   const colCode = hasHeaders ? findCol(['课程序号', '课程代码', '编号'], 0) : 0;
-  const colName = hasHeaders ? findCol(['课程名称', '课程'], 1) : 1;
+  // A substring match on 课程 also matches the earlier 课程代码 / 课程序号 columns.
+  const nameHeader = headers.findIndex(h => h.includes('课程名称') || h.trim() === '课程');
+  const colName = hasHeaders && nameHeader >= 0 ? nameHeader : 1;
   const colDate = hasHeaders ? findCol(['考试日期', '日期'], 2) : 2;
   const colTime = hasHeaders ? findCol(['考试时间', '时间'], 3) : 3;
   const colAddr = hasHeaders ? findCol(['考试地点', '考场', '教室'], 4) : 4;
