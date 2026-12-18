@@ -12,7 +12,11 @@
 
 **Windows x64 独立版**可从 [v1.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.1.0) 下载 `uestc-campus-1.1.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
-**macOS 快速启动**：安装好 Node.js 20+ 后，首次使用源码版请先在仓库目录运行 `npm ci && npm run build`（或已通过上方发布包全局安装 `uestc`），之后即可双击仓库中的 `scripts/campus-macos.command` 启动本地控制台并自动打开系统默认浏览器（首次如遇系统拦截，右键选择「打开」即可）。
+**macOS 独立版** 支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [GitHub Releases](https://github.com/itknow666/uestc-cli/releases) 下载以 `macos-universal.dmg` 结尾的文件，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
+
+Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证。若系统拦截，请先确认文件来源和同名 `.sha256` 校验值，再按 [Apple 的应用打开说明](https://support.apple.com/zh-cn/102445) 操作。
+
+**macOS 源码版** 需要 Node.js 20+。在仓库根目录执行 `npm ci && npm run build` 后，可双击 `scripts/campus-macos.command` 使用浏览器控制台。生成独立版需安装 Xcode 并运行 `bash scripts/macos/build.sh`。
 
 **命令行版**适用于 Windows、macOS 和 Linux，需要 Node.js 20 或更高版本和 npm。使用下方 [GitHub 发布包](#使用-github-发布包)安装后可运行 `uestc` 或 `uestc-cli`。
 

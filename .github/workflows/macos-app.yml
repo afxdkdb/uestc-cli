@@ -1,0 +1,75 @@
+name: macOS App
+on:
+  push:
+    branches: [feat/macos-app, main]
+    paths:
+      - 'scripts/macos/**'
+      - '.github/workflows/macos-app.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: bash scripts/macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-macos-universal
+          path: uestc-campus-*-macos-universal.dmg*
+          if-no-files-found: error
+  intel:
+    needs: app
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: campus-macos-universal
+      - name: Verify DMG and launch on Intel
+        run: |
+          test "$(uname -m)" = x86_64
+          shasum -a 256 -c *.sha256
+          hdiutil attach *.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/campus"
+          detach() {
+            for delay in 1 2 3; do
+              sleep "$delay"
+              if hdiutil detach "$RUNNER_TEMP/campus"; then return 0; fi
+            done
+            return 1
+          }
+          trap detach EXIT
+          export UESTC_CLI_CONFIG_DIR="$RUNNER_TEMP/empty"
+          "$RUNNER_TEMP/campus/成电校园.app/Contents/MacOS/Campus" --smoke
+          echo "Intel dashboard loaded"
+          if pgrep -f "$RUNNER_TEMP/campus/成电校园.app/Contents/MacOS/node-x64" >/dev/null; then
+            echo "Node still running after app exit"; exit 1
+          fi
+          trap - EXIT
+          detach
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [app, intel]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: campus-macos-universal
+      - name: Attach verified Mac build to matching release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shasum -a 256 -c *.sha256
+          file=$(echo *.dmg)
+          ver=${file#uestc-campus-}
+          ver=${ver%-macos-universal.dmg}
+          gh release upload "v$ver" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY"
