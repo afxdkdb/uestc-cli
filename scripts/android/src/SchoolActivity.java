@@ -17,7 +17,15 @@ import org.json.JSONTokener;
 public final class SchoolActivity extends Activity {
     static final String EAMS = "eams.uestc.edu.cn";
     static final String BASE = "https://" + EAMS + "/eams/";
-    private boolean syncing, automatic;
+    private boolean automatic;
+    private SchoolRead current;
+    private boolean attempted;
+    private static final String[] STEPS = {
+        "连接教务网页", "核对学号", "确认学期", "打开课表", "读取课表", "读取期末考试",
+        "读取期中考试", "读取补考", "读取缓考", "复核学号"
+    };
+    private int step;
+    private String verificationPath;
     private WebView web;
     private TextView address, hint;
     private Button read;
@@ -56,7 +64,6 @@ public final class SchoolActivity extends Activity {
                 !kind.matches("sync|schedule|[1-4]")) { finish(); return; }
         SchoolService.initProfile();
         automatic = "sync".equals(kind);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         getWindow().setStatusBarColor(0xfff5f6fc);
         boolean schedule = automatic || "schedule".equals(kind);
@@ -87,7 +94,15 @@ public final class SchoolActivity extends Activity {
         address.setGravity(Gravity.CENTER);
         address.setTextColor(0xff233154);
         bar.addView(address, new LinearLayout.LayoutParams(0, -2, 1));
-        read = button(automatic ? "继续同步" : "读取" + label, v -> readTable());
+        read = button(automatic ? "继续同步" : "读取" + label, v -> {
+            if (current != null) {
+                current.cancel();
+                retry("已停止同步，本地安排未变。");
+            } else if (verificationPath != null) {
+                read.setEnabled(false);
+                web.loadUrl(BASE + verificationPath);
+            } else readTable();
+        });
         read.setEnabled(false);
         bar.addView(read);
         root.addView(bar);
@@ -127,14 +142,21 @@ public final class SchoolActivity extends Activity {
             }
             @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
                 navigation++;
-                syncing = false;
+                if (current != null) current.cancel();
+                current = null;
+                attempted = false;
+                verificationPath = null;
+                if (automatic) {
+                    read.setText("继续同步");
+                    hint.setText(guide);
+                }
                 read.setEnabled(false);
                 Uri uri = Uri.parse(url);
                 if (!allowed(uri, true)) { v.stopLoading(); finish(); return; }
                 address.setText(uri.getHost());
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (isDestroyed() || isFinishing() || !url.equals(v.getUrl()) || syncing) return;
+                if (isDestroyed() || isFinishing() || !url.equals(v.getUrl()) || attempted) return;
                 read.setEnabled(academicPage());
                 if (automatic && SchoolService.verifiedPage(url)) readTable();
             }
@@ -162,6 +184,18 @@ public final class SchoolActivity extends Activity {
         }
     }
 
+    private void retry(String message) {
+        current = null;
+        hint.setText(message);
+        read.setText("重新同步");
+        read.setEnabled(academicPage());
+    }
+
+    private void progress(int stage) {
+        step = stage;
+        hint.setText("正在" + STEPS[stage] + "（" + stage + "/9）…");
+    }
+
     private void readTable() {
         if (!academicPage()) return;
         int page = navigation;
@@ -171,18 +205,42 @@ public final class SchoolActivity extends Activity {
                 web.loadUrl(BASE + "home.action");
                 return;
             }
-            syncing = true;
-            hint.setText("正在同步本学期课表、期末、期中、补考和缓考安排…");
-            SchoolService.read(web, getIntent().getStringExtra("term"), result -> {
+            attempted = true;
+            read.setText("停止同步");
+            read.setEnabled(true);
+            progress(0);
+            current = new SchoolRead(web, this::progress, result -> {
                 if (isFinishing() || isDestroyed() || navigation != page) return;
+                current = null;
                 if ("verify".equals(result)) {
-                    hint.setText("请在学校网页完成验证。若没有自动继续，请点右上角「继续同步」。");
-                    read.setEnabled(true);
+                    if (step == 0) {
+                        retry("请在学校网页完成验证，再点右上角「继续同步」。");
+                        read.setText("继续同步");
+                    } else {
+                        // Only navigate after a user tap, and never follow a URL from the response.
+                        boolean schedule = step >= 2 && step <= 4;
+                        boolean exams = step >= 5 && step <= 8;
+                        verificationPath = schedule ? "courseTableForStd.action" :
+                                exams ? "stdExamTable.action" : "login.action";
+                        String action = schedule ? "打开课表" : exams ? "打开考表" : "学校登录";
+                        retry(STEPS[step] + "时学校要求验证。点「" + action +
+                                "」进入学校页面。若仍无验证入口，可关闭后手动读取。");
+                        read.setText(action);
+                    }
+                    return;
+                }
+                if ("network".equals(result) || "unavailable".equals(result)) {
+                    retry(STEPS[step] + "未完成，请检查网络后点「重新同步」。本地安排未变。");
+                    return;
+                }
+                if ("format".equals(result) || "term".equals(result) || "identity".equals(result)) {
+                    retry(STEPS[step] + "时未识别到完整数据，请核对账号与学期，或关闭后手动读取。");
                     return;
                 }
                 setResult(RESULT_OK, new Intent().putExtra("table", result));
                 finish();
             });
+            current.start(getIntent().getStringExtra("term"));
             return;
         }
         web.evaluateJavascript(script, raw -> {
@@ -206,6 +264,7 @@ public final class SchoolActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (current != null) current.cancel();
         if (web != null) {
             ((ViewGroup) web.getParent()).removeView(web);
             web.destroy();
