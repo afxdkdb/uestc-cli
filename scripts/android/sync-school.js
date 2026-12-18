@@ -121,25 +121,105 @@ async function syncSchool(label, report = () => {}, signal) {
   report(2);
   const semesterId = await semester();
   report(3);
-  // A standalone student form may already have the same self-service
-  // constructor as the entry response. Never execute or export page scripts.
-  const localIds = new Set();
+  // Match the desktop client's semester selection for this private EAMS
+  // session. Never read cookies, infer a term ID, or modify authentication.
+  if (!/^\d{1,10}$/.test(semesterId)) throw Error('term');
+  document.cookie = 'semester.id=' + semesterId + '; Path=/eams; Secure; SameSite=Lax';
+
+  // Only look for the student timetable's own parameter. A student number,
+  // semester, project, course or other generic "id" is never a substitute.
+  const tablePath = 'courseTableForStd!courseTable.action';
+  const candidates = new Set();
+  let sawParameter = false;
+  function addId(value) {
+    sawParameter = true;
+    const id = value.trim().replace(/^,|,$/g, '').trim();
+    if (!id) return;
+    if (!/^[1-9]\d{0,15}$/.test(id)) throw Error('entryConflict');
+    candidates.add(id);
+    if (candidates.size > 1) throw Error('entryConflict');
+  }
+  function readScript(source) {
+    if (!source || source.length > 2 * 1024 * 1024) return;
+    // Parse literal arguments and simple local constants, never run school code.
+    const calls = /(?:\bbg\s*\.\s*)?\bform\s*\.\s*addInput\s*\(\s*[^,;]{1,128},\s*["']ids["']\s*,\s*("[\d, ]{0,80}"|'[\d, ]{0,80}'|[^,;)\r\n]{1,100})\s*[,)]/g;
+    let match;
+    while ((match = calls.exec(source))) {
+      sawParameter = true;
+      const arg = match[1].trim();
+      const value = /^(?:(["'])([\d,\s]*)\1|(\d+))$/.exec(arg);
+      if (value) addId(value[2] || value[3] || '');
+      else if (/^[A-Za-z_]\w{0,47}$/.test(arg)) {
+        const declarations = /\b(?:const|var|let)\s+([A-Za-z_]\w*)\s*=\s*(["']?)(\d+)\2\s*(?=[;,]|$)/g;
+        let decl;
+        while ((decl = declarations.exec(source))) if (decl[1] === arg) addId(decl[3]);
+      }
+    }
+    // Some versions construct a parameter object instead of calling addInput.
+    const fields = /(?:^|[,{;]\s*)(?:["']ids["']|ids)\s*[:=]\s*(["']?)([\d, ]+?)\1\s*(?=[,};]|$)/g;
+    if (source.includes(tablePath) || /setting\.kind|^\s*\{?\s*["']ids["']\s*[:=]/.test(source)) {
+      while ((match = fields.exec(source))) addId(match[2]);
+    }
+  }
+  function readForm(doc) {
+    for (const script of doc.querySelectorAll('script:not([src])')) readScript(script.textContent);
+    for (const form of doc.querySelectorAll('form,iframe[src],frame[src]')) {
+      const isForm = form.tagName === 'FORM';
+      const action = form.getAttribute(isForm ? 'action' : 'src') || '';
+      let target;
+      try { target = new URL(action, base + 'courseTableForStd.action'); } catch { continue; }
+      if (target.origin !== location.origin ||
+          !['/eams/' + tablePath, '/eams/courseTableForStd.action'].includes(target.pathname)) continue;
+      if (!isForm && target.pathname !== '/eams/' + tablePath) continue;
+      if (target.searchParams.has('setting.kind') && target.searchParams.get('setting.kind') !== 'std') continue;
+      const kind = form.querySelector('[name="setting.kind"]');
+      if (kind && kind.value !== 'std') continue;
+      for (const id of target.searchParams.getAll('ids')) addId(id);
+      for (const input of form.querySelectorAll('input[type="hidden"][name="ids"],input[type="hidden"]#ids')) {
+        if (!input.disabled && input.form === form) addId(input.value);
+      }
+    }
+    // Some versions emit a standalone hidden parameter before creating the
+    // submission form. Only accept it on the identified student selector.
+    if (/课表类型/.test(doc.body.textContent) && /学生课表/.test(doc.body.textContent)) {
+      for (const input of doc.querySelectorAll('input[type="hidden"][name="ids"]')) {
+        if (!input.form && !input.hasAttribute('form') && !input.disabled) addId(input.value);
+      }
+    }
+  }
   if (courses) {
     if (!checkPage()) throw Error('format');
-    for (const script of document.querySelectorAll('script:not([src])')) {
-      const pattern = /bg\.form\.addInput\s*\([^,)]{1,128},\s*["']ids["']\s*,\s*["'](\d{1,16})["']\s*\)/g;
-      let match;
-      while ((match = pattern.exec(script.textContent))) localIds.add(match[1]);
-    }
-    if (localIds.size > 1) throw Error('identity');
+    readForm(document);
   }
-  const entry = localIds.size ? '' : await read('courseTableForStd.action');
-  const own = /bg\.form\.addInput\s*\([^,]+,\s*["']ids["']\s*,\s*["'](\d+)["']\s*\)/.exec(entry) ||
-    /["']ids["']\s*[:,=]\s*["']?(\d{3,})/.exec(entry);
-  const ownId = Array.from(localIds)[0] || (own && own[1]);
-  if (!ownId) throw Error('format');
+  if (!candidates.size) {
+    // A blank selector can be a pre-initialization shell. Reopen the normal
+    // entry once with the confirmed term. Stop immediately on a challenge.
+    const entry = await read('courseTableForStd.action');
+    if (entry.includes('<')) {
+      const doc = new DOMParser().parseFromString(entry, 'text/html');
+      if (doc.querySelector('input[type=password],form[action*="/authserver/login"],#pwdEncryptSalt')) throw Error('verify');
+      readForm(doc);
+    } else readScript(entry);
+    if (!candidates.size && courses) {
+      // Wait only for a late form update in the existing WebView, no polling
+      // of the school server. Recheck the page after every asynchronous turn.
+      for (let n = 0; n < 8 && !candidates.size; n++) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (signal && signal.aborted) throw Error('cancelled');
+        if (!checkPage()) throw Error('format');
+        readForm(document);
+      }
+    }
+  }
+  if (!candidates.size) {
+    if (sawParameter) throw Error('entryEmpty');
+    if (courses && typeof window !== 'undefined' && !window.bg && document.querySelector('script[src]'))
+      throw Error('entryScripts');
+    throw Error('entryMissing');
+  }
+  const ownId = Array.from(candidates)[0];
   report(4);
-  const html = await read('courseTableForStd!courseTable.action', {
+  const html = await read(tablePath, {
     ignoreHead: '1', 'setting.kind': 'std', startWeek: '', 'semester.id': semesterId, ids: ownId
   });
   // Keep only course constructors and numerical slot indices, never page scripts or hidden fields.

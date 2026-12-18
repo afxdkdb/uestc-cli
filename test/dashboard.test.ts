@@ -2065,3 +2065,70 @@ it('Android reads the standalone student selector without treating empty term co
     </script></body></html>`;
   checkInBrowser(html, 'pass', ['--virtual-time-budget=15000']);
 });
+
+it('Android finds only the current student timetable entry, including late forms, and stops on a challenge', {skip: !browser}, () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const source = fs.readFileSync(path.join(root, 'scripts/android/sync-school.js'), 'utf8');
+  const html = `<!doctype html><html><head><meta charset="UTF-8"><title></title></head><body>
+    <script>
+    (async () => {
+      const paths = [];
+      const live = { origin: 'https://eams.uestc.edu.cn', pathname: '/eams/courseTableForStd.action' };
+      const field = '<input type="hidden" name="ids" value="6789">';
+      const form = '<form action="courseTableForStd!courseTable.action"><input type="hidden" name="setting.kind" value="std">' + field + '</form>';
+      const header = '课表类型：学生课表 选择教学周：全部 项目：学年学期：<input value=""><button>切换学期</button>';
+      const menu = '<select name="semester.id"><option value="345">2026-2027学年第1学期</option></select>';
+      let mode, cookie;
+      const page = {get body(){return document.body}, title:'', querySelector:s=>document.querySelector(s),
+        querySelectorAll:s=>document.querySelectorAll(s),set cookie(value){cookie=value},get cookie(){throw Error('no reading cookies')}};
+      async function mock(url, opts) {
+        const key = new URL(url).pathname.slice(6);
+        paths.push(key);
+        if (key === 'home.action') return new Response('<a>示例同学(100000000001)</a> 本科 <a>退出</a>');
+        if (key === 'publicSearch.action') return new Response(menu);
+        if (cookie !== 'semester.id=345; Path=/eams; Secure; SameSite=Lax') throw Error('term cookie');
+        if (key === 'courseTableForStd.action') {
+          if (mode === 'challenge') return new Response('', {status:202});
+          if (mode === 'fresh') return new Response(form);
+          if (mode === 'late') setTimeout(() => document.body.insertAdjacentHTML('beforeend',form), 500);
+          return new Response(header);
+        }
+        if (key === 'courseTableForStd!courseTable.action' && opts.body.get('semester.id') === '345' &&
+            opts.body.get('ids') === '6789') return new Response('activity = new TaskActivity("1","T","2","sample(C01)","3","R","01110"); index = 1 * unitCount + 1;');
+        if (key === 'stdExamTable!examTable.action') return new Response('暂无数据');
+        throw Error('unexpected request ' + key);
+      }
+      const sync = ((location,fetch,document) => (${source}))(live,mock,page);
+      async function run(kind) {
+        mode = kind;
+        cookie = '';
+        paths.length = 0;
+        document.body.innerHTML = header + '<input type="hidden" name="project.id" value="1234">';
+        if (kind === 'form') document.body.insertAdjacentHTML('beforeend',form);
+        if (kind === 'orphan') document.body.insertAdjacentHTML('beforeend',field);
+        if (kind === 'conflict') document.body.insertAdjacentHTML('beforeend',form + form.replace('6789','1234'));
+        if (kind === 'empty') document.body.insertAdjacentHTML('beforeend',form.replace('6789',''));
+        if (kind === 'wrong') document.body.insertAdjacentHTML('beforeend',form.replace('courseTableForStd!courseTable.action','other.action'));
+        const code = document.createElement('script');
+        code.type='text/plain';
+        if (kind === 'literal') code.textContent = "bg.form.addInput(form,'ids',6789,true)";
+        if (kind === 'delimited') code.textContent = "bg.form.addInput(form,'ids',',6789,')";
+        if (kind === 'variable') code.textContent = "var own=6789; bg.form.addInput(form,'ids',own);";
+        if (kind === 'object') code.textContent = "load({ids:'6789', 'setting.kind':'std'});";
+        document.body.appendChild(code);
+        try { return (await sync('2026-2027-1')).semesterId; }
+        catch (e) { return e.message; }
+      }
+      for(const k of ['form','fresh','late','literal','variable','object','orphan','delimited']) {
+        const result = await run(k);
+        if(result !== '345' || paths.at(-1) !== 'home.action' ||
+          paths.filter(p => p === 'courseTableForStd.action').length !== Number(k==='fresh' || k==='late')) throw Error(k+' '+result);
+      }
+      for (const [k,want] of [['conflict','entryConflict'],['empty','entryEmpty'],['wrong','entryMissing'],['challenge','verify']]) {
+        if (await run(k) !== want || paths.some(p=>p.includes('!'))) throw Error(k);
+      }
+      document.body.textContent = 'pass';
+    })().catch(e => document.body.textContent = e.message);
+    </script></body></html>`;
+  checkInBrowser(html, 'pass', ['--virtual-time-budget=30000']);
+});
