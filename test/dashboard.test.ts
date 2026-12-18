@@ -230,6 +230,11 @@ it('greets the live account by name and clears it on refresh when unavailable', 
         if (title.textContent !== '早上好，林同学') throw Error('missing name');
         byId('nav-schedule').click();
         if (title.textContent !== '课表与考试') throw Error('wrong page title');
+        const ink = document.querySelector('#nav-schedule .nav-ink');
+        if (!ink || !ink.getBoundingClientRect().width) throw Error('missing active indicator');
+        byId('nav-search').click();
+        if (ink.parentElement !== byId('nav-search')) throw Error('stale indicator');
+        if (document.querySelectorAll('#mainNav .nav-ink').length !== 1) throw Error('duplicate indicator');
         byId('nav-today').click();
         if (title.textContent !== '早上好，林同学') throw Error('lost name');
         await refresh('<b>示例</b>');

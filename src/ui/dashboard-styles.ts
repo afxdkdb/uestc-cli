@@ -1342,6 +1342,63 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   #weekIndicator { min-width: 0; white-space: nowrap; }
   #btnThisWeek:disabled { display: none; }
 }
+
+/* Motion cues share the current theme and never change the hit area. */
+.nav.has-ink button::after { display:none; }
+.nav .nav-ink {
+  position:absolute; inset:auto 9px -1px; height:3px; background:var(--accent);
+  border-radius:4px; pointer-events:none; transform-origin:center;
+}
+.nav button.active { background:linear-gradient(transparent 28%,color-mix(in srgb,var(--accent) 8%,transparent)); }
+.search-bar input:focus {
+  background:var(--surface); border-color:var(--accent);
+  box-shadow:0 0 0 4px var(--accent-soft);
+}
+.search-bar>div:focus-within .ic { color:var(--accent-text); }
+:is(#btnRefresh,#btnSync,#btnQueryPower)[aria-busy=true] { cursor:progress; opacity:.84; }
+:is(#btnRefresh,#btnSync,#btnQueryPower)[data-result] { position:relative; }
+:is(#btnRefresh,#btnSync,#btnQueryPower)[data-result]::after {
+  content:'✓'; display:grid; place-items:center; position:absolute; top:-6px; right:-5px;
+  width:19px; height:19px; font-size:13px; font-weight:800; line-height:1;
+  background:#087953; color:white; border-radius:50%; box-shadow:0 0 0 2px var(--surface);
+  pointer-events:none;
+}
+#deskContent .task-check::before {
+  content:''; display:inline-block; width:12px; height:12px; margin-right:6px;
+  border-radius:50%; border:1.5px solid currentColor; vertical-align:-2px;
+}
+#deskContent .task-check.was-done::before { background:currentColor; box-shadow:inset 0 0 0 2px var(--surface); }
+#deskContent .task-receipt { display:flex; align-items:center; gap:8px; font-weight:600; color:var(--accent-text); }
+.task-receipt::before {
+  content:'✓'; display:grid; place-items:center; width:22px; height:22px;
+  border-radius:50%; background:var(--accent); color:var(--surface);
+}
+.task-receipt.undone::before { content:'↶'; }
+@media (max-width: 860px) {
+  .nav .nav-ink { inset:-5px auto auto; width:min(42px,80%); }
+}
+@keyframes cuePop {
+  0% { transform:scale(.54); opacity:.25; }
+  64% { transform:scale(1.13); }
+  100% { transform:scale(1); opacity:1; }
+}
+@keyframes searchCue {
+  0% { transform:translateX(0); }
+  42% { transform:translateX(3px) rotate(-12deg) scale(1.12); }
+  76% { transform:translateX(-1px) rotate(4deg); }
+}
+@keyframes cloudLift { 50% { transform:translateY(-3px); } }
+@media (prefers-reduced-motion:no-preference) {
+  .search-bar input { transition:box-shadow .18s,background-color .18s,border-color .18s; }
+  .search-bar>div:focus-within .ic { animation:searchCue .38s ease-out; }
+  .nav button.active .ic, .task-receipt::before,
+  :is(#btnRefresh,#btnSync,#btnQueryPower)[data-result]::after { animation:cuePop .3s ease-out; }
+  #btnSync[aria-busy=true] .ic { animation:cloudLift .85s ease-in-out infinite; }
+  .switch button, .weeks button, .desk-btn, .btn { transition:scale .16s ease-out,background-color .18s,color .18s; }
+  :is(.btn,.weeks button,.switch button,.desk-btn):enabled:active { scale:.96; }
+  .switch button[aria-pressed=true] { animation:choiceCue .22s ease-out; }
+  @keyframes choiceCue { 0% { scale:.94; } 65% { scale:1.035; } }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::after,

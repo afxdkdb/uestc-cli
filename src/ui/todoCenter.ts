@@ -110,7 +110,13 @@ export const todoCenter = String.raw`
                   t.done = !t.done;
                   commitTasks(prefs.tasks);
                   open('todos', filter);
-                }),
+                  const receipt = node('div',t.done ? '待办已完成' : '已撤销完成','task-receipt' + (t.done ? '' : ' undone'));
+                  receipt.setAttribute('role','status');
+                  const current = main.querySelector('.todo-filter');
+                  current?.after(receipt);
+                  current?.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+                  setTimeout(()=>receipt.remove(),1800);
+                }, t.done ? 'task-check was-done' : 'task-check'),
                 btn('编辑', () => open('reviewTask', t)),
               ]
             : [btn('复习计划', () => open('revision', t.examId))];
