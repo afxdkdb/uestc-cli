@@ -1422,9 +1422,27 @@ ${bootstrapCode}
 
   const navButtons = Array.from($('mainNav').querySelectorAll('button'));
 
+  const navInk = el('i', {className:'nav-ink','aria-hidden':'true'});
+  function moveInk(tab, from) {
+    if (navInk.parentNode === tab) return;
+    navInk.getAnimations?.().forEach(a=>a.cancel());
+    tab.append(navInk);
+    $('mainNav').classList.add('has-ink');
+    if (!from || !navInk.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const to = navInk.getBoundingClientRect();
+    if (!from.width || !to.width) return;
+    const dx = from.left - to.left + (from.width - to.width)/2;
+    navInk.animate([
+      {transform:'translateX('+dx+'px) scaleX('+(from.width/to.width)+')'},
+      {transform:'translateX('+(dx*.42)+'px) scaleX(1.35)',offset:.43},
+      {transform:'translateX('+(-Math.sign(dx)*3)+'px) scaleX(.94)',offset:.8},
+      {transform:'none'}
+    ],{duration:300,easing:'cubic-bezier(.24,.64,.32,1)'});
+  }
   function navigate(key, anchor, scroll = true) {
     const tab = navButtons.find((b) => b.dataset.view === key);
     if (!tab) return;
+    const inkStart = navInk.isConnected ? navInk.getBoundingClientRect() : null;
     $('main').dataset.page = key;
     // Keep long campus alerts available below the week, without displacing the last periods.
     (key === 'schedule' ? $('termExams') : $('loading')).before($('hot'));
@@ -1434,6 +1452,7 @@ ${bootstrapCode}
       btn.setAttribute('aria-selected', btn === tab ? 'true' : 'false');
     });
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + key));
+    moveInk(tab, inkStart);
     updateHero();
     desk?.toolPage(key);
     if (key === 'schedule') fitTimetable();
@@ -1634,11 +1653,15 @@ ${bootstrapCode}
     }
   });
 
+  const resultTimers = new WeakMap();
   async function refresh(type) {
     if (busy || pendingMessageReads.size || (state.isStatic && type !== 'init')) return;
     setBusy(true);
     const key = { sync: 'btnSync', power: 'btnQueryPower', refresh: 'btnRefresh', init: 'btnRefresh' }[type];
-    $(key).setAttribute('aria-busy', 'true');
+    const trigger = $(key);
+    clearTimeout(resultTimers.get(trigger));
+    trigger.removeAttribute('data-result');
+    trigger.setAttribute('aria-busy', 'true');
     $('problem').hidden = true;
     const status = { sync: '正在同步教务数据…', power: '正在查询电量…', refresh: '正在更新…' };
     $('status').textContent = status[type] || '';
@@ -1666,7 +1689,12 @@ ${bootstrapCode}
       }
       if (type === 'refresh' && !data.local) await desk?.refreshMailbox();
       if(data.local && desk.moduleErrors.size) note = (note?note+'。':'')+'部分数据未更新，可单独重试';
-      if (type !== 'init') showToast(note || '校园数据已更新');
+      const partial = warning || (data.local ? desk.moduleErrors.size : data.brief?.degraded?.length);
+      if (type !== 'init' && !partial && !state.mode && state.health === 'active') {
+        trigger.setAttribute('data-result','ok');
+        resultTimers.set(trigger,setTimeout(()=>trigger.removeAttribute('data-result'),1500));
+      }
+      if (type !== 'init') showToast(note || (partial ? '部分数据未更新，请查看提示' : '校园数据已更新'));
     } catch (e) {
       if (!state.brief) {
         $('main').classList.add('failed');
