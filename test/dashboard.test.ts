@@ -2111,6 +2111,37 @@ it('Android finds only the current student timetable entry, including late forms
         if (kind === 'wrong') document.body.insertAdjacentHTML('beforeend',form.replace('courseTableForStd!courseTable.action','other.action'));
         const code = document.createElement('script');
         code.type='text/plain';
+        const add = (id) => "bg.form.addInput(form,'ids','" + id + "');";
+        if (kind === 'settles') {
+          document.body.insertAdjacentHTML('beforeend',form + form.replace('6789','1234'));
+          setTimeout(() => document.querySelectorAll('form')[1].remove(), 500);
+        }
+        if (kind === 'alias') code.textContent =
+          "if (choice==='std') " + add('6789') + "else " + add('1111');
+        if (kind === 'branches') code.textContent =
+          "if (kind == 'class') {" + add('9999') + "} else if (kind==='std') {" + add('6789') + "}";
+        if (kind === 'inverse') code.textContent =
+          "if ('std' === $('#kind').val()) {" + add('6789') + "} else {" + add('9999') + "}";
+        if (kind === 'switch') code.textContent =
+          "switch(kind){ case 'class': " + add('9999') + "break; case 'std': " + add('6789') + "break; }";
+        if (kind === 'placeholder') {
+          code.textContent = add('6789');
+          document.body.insertAdjacentHTML('beforeend',form.replace('6789','0')+form.replace('6789','undefined'));
+        }
+        if (kind === 'duplicate') code.textContent = add(',6789,6789,') + add('06789');
+        if (kind === 'comment') code.textContent = "/* " + add('3333') + " */ " + add('6789');
+        if (kind === 'scriptConflict') code.textContent = add('1111') + add('6789');
+        if (kind === 'invalid') document.body.insertAdjacentHTML('beforeend',form.replace('6789','invalid'));
+        if (kind === 'mixed') {
+          document.body.insertAdjacentHTML('beforeend',form);
+          code.textContent = "if (kind==='std') {" + add('5432') + "}";
+        }
+        if (kind === 'template') {
+          document.body.insertAdjacentHTML('beforeend',form);
+          code.textContent = "load({ids:'1234','setting.kind':'class'});";
+        }
+        if (kind === 'twoStudents') code.textContent =
+          "if (kind==='std') {" + add('1111') + add('6789') + "} else {" + add('3456') + "}";
         if (kind === 'literal') code.textContent = "bg.form.addInput(form,'ids',6789,true)";
         if (kind === 'delimited') code.textContent = "bg.form.addInput(form,'ids',',6789,')";
         if (kind === 'variable') code.textContent = "var own=6789; bg.form.addInput(form,'ids',own);";
@@ -2119,13 +2150,13 @@ it('Android finds only the current student timetable entry, including late forms
         try { return (await sync('2026-2027-1')).semesterId; }
         catch (e) { return e.message; }
       }
-      for(const k of ['form','fresh','late','literal','variable','object','orphan','delimited']) {
+      for(const k of ['form','fresh','late','literal','variable','object','orphan','delimited','branches','inverse','switch','placeholder','duplicate','comment','template','settles','alias']) {
         const result = await run(k);
         if(result !== '345' || paths.at(-1) !== 'home.action' ||
           paths.filter(p => p === 'courseTableForStd.action').length !== Number(k==='fresh' || k==='late')) throw Error(k+' '+result);
       }
-      for (const [k,want] of [['conflict','entryConflict'],['empty','entryEmpty'],['wrong','entryMissing'],['challenge','verify']]) {
-        if (await run(k) !== want || paths.some(p=>p.includes('!'))) throw Error(k);
+      for (const [k,want] of [['conflict','entryConflict'],['mixed','entryMixed'],['invalid','entryInvalid'],['scriptConflict','entryBranches'],['twoStudents','entryBranches'],['empty','entryEmpty'],['wrong','entryMissing'],['challenge','verify']]) {
+        const got = await run(k); if (got !== want || paths.some(p=>p.includes('!'))) throw Error(k+' '+got);
       }
       document.body.textContent = 'pass';
     })().catch(e => document.body.textContent = e.message);
