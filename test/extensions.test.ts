@@ -117,7 +117,16 @@ test('CampusLifeService new portal endpoints & UI demo/public routes', async () 
           return new Response(
             JSON.stringify({
               e: 0,
-              d: [{ id: 1, name: '成绩单自助打印', pc_url: 'https://online.uestc.edu.cn/', click: 500, tishi_content: '校内直连' }],
+              d: [
+                { id: 1, name: '成绩单自助打印', pc_url: 'https://online.uestc.edu.cn/', click: 500, tishi_content: '校内直连' },
+                {
+                  id: 2, name: '教务系统（移动端）', mobile_url: 'https://eams.uestc.edu.cn/eams/?ticket=removed',
+                  tishi_content: '<p>请使用手机浏览器</p><img src="http://example.org/image.png" style="' +
+                    'x'.repeat(240) + '"><script>ignored()</script><p>访问</p>',
+                },
+                { id: 3, name: '学生邮箱', pc_url: 'http://mail.std.uestc.edu.cn/?id=removed' },
+                { id: 4, name: '校园VPN系统', tishi_content: '&lt;p&gt;登录&amp;使用&lt;/p&gt;&lt;img src="icon"&gt;' },
+              ],
             }),
             { status: 200 }
           );
@@ -135,7 +144,12 @@ test('CampusLifeService new portal endpoints & UI demo/public routes', async () 
           return new Response(
             JSON.stringify({
               e: 0,
-              d: [{ id: 1, name: '正版软件', url: 'https://soft.uestc.cn/index.jsp?gid_=secret_token' }],
+              d: [
+                { id: 1, name: '正版软件', url: 'https://soft.uestc.cn/index.jsp?gid_=secret_token' },
+                { id: 2, name: '校园图库', url: 'http://www.photo.uestc.edu.cn/home?ticket=remove#x' },
+                { id: 3, name: '校园图库', url: 'http://www.photo.uestc.edu.cn.example.org/home' },
+                { id: 4, name: '其他', url: 'https://user@example.org/path' },
+              ],
             }),
             { status: 200 }
           );
@@ -164,13 +178,22 @@ test('CampusLifeService new portal endpoints & UI demo/public routes', async () 
 
     const apps = await life.searchPortalApps('成绩单', 5);
     assert.equal(apps.matched, 1);
+    const mobile = (await life.searchPortalApps('手机浏览器')).items[0];
+    assert.equal(mobile?.mobileUrl, 'https://eams.uestc.edu.cn/eams/');
+    assert.equal(mobile?.tip, '请使用手机浏览器 访问');
+    assert.equal((await life.searchPortalApps('image.png')).matched, 0);
+    assert.equal((await life.searchPortalApps('学生邮箱')).items[0]?.pcUrl, 'https://edu.icoremail.net/');
+    assert.equal((await life.searchPortalApps('VPN')).items[0]?.tip, '登录&使用');
 
     const calAnn = await life.getCalendarAnnotations('2026-12-01', '2026-12-31');
     assert.equal(calAnn.count, 1);
     assert.equal(calAnn.items[0]?.isHoliday, true);
 
     const resList = await life.getCampusResources(10, 1);
-    assert.equal(resList.count, 1);
+    assert.equal(resList.count, 4);
+    assert.equal(resList.items[1]?.url, 'https://www.photo.uestc.edu.cn/home');
+    assert.equal(resList.items[2]?.url, 'http://www.photo.uestc.edu.cn.example.org/home');
+    assert.equal(resList.items[3]?.url, undefined);
     assert.equal(resList.items[0]?.url, 'https://soft.uestc.cn/index.jsp');
 
     const ui = await startUiServer({ auth, eams, power, life, today }, { port: 0, mode: 'demo' });
