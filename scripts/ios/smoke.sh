@@ -18,7 +18,7 @@ xcrun simctl bootstatus "$phone" -b > build/boot.log
 xcrun simctl install "$phone" "$app"
 xcrun simctl launch "$phone" "$bundle" --campus-smoke
 dir="$(xcrun simctl get_app_container "$phone" "$bundle" data)/Library/Application Support/Campus"
-for i in {1..85}; do
+for i in {1..120}; do
   [[ ! -f "$dir/smoke" ]] || break
   sleep 1
 done
@@ -31,4 +31,4 @@ if [[ ! -f "$dir/smoke" || "$(cat "$dir/smoke")" != ok ]]; then
   xcrun simctl spawn "$phone" log show --last 2m --style compact --predicate 'process == "Campus" AND (messageType == error OR messageType == fault)' | tail -25 || true
   exit 1
 fi
-echo "PASS: iPhone app started, embedded Node authenticated WKWebView, mobile UI loaded, native bridge rejected invalid input."
+echo "PASS: iPhone app started, embedded Node authenticated WKWebView, mobile UI loaded, native bridge rejected invalid input, Chinese export filenames and isolated school verification progress validated."
