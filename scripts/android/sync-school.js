@@ -2,10 +2,22 @@
 // Same-origin, read-only business requests. Do not follow redirects or answer challenges.
 async function syncSchool(label, report = () => {}, signal) {
   const base = 'https://eams.uestc.edu.cn/eams/';
-  if (location.origin !== new URL(base).origin || !location.pathname.startsWith('/eams/') ||
-      !document.body || document.querySelector('input[type=password]') ||
-      !/退出|注销|教务|课程管理|我的课表|学籍管理/.test(document.title + ' ' + document.body.innerText) ||
-      /安全验证|人机验证|请完成验证|访问验证|重复登录/.test(document.body.innerText)) throw Error('verify');
+  const home = location.pathname === '/eams/home.action';
+  const courses = location.pathname === '/eams/courseTableForStd.action';
+  const examsPage = location.pathname === '/eams/stdExamTable.action';
+  if (location.origin !== new URL(base).origin || !(home || courses || examsPage) || !document.body)
+    throw Error('verify');
+  // The standalone course selector has no menu, logout link or "我的课表" title.
+  // Match its labels only at the corresponding official URL. Never treat labels as identity.
+  function checkPage() {
+    const text = (document.title + ' ' + document.body.innerText).replace(/\s/g, '');
+    if (document.querySelector('input[type=password],form[action*="/authserver/login"],#pwdEncryptSalt') ||
+        /安全验证|人机验证|请完成验证|访问验证|重复登录|统一身份认证登录/.test(text)) throw Error('verify');
+    if (/退出|注销|教务|课程管理|我的课表|学籍管理/.test(text)) return true;
+    if (courses) return /课表类型/.test(text) && /选择教学周|学年学期/.test(text);
+    return examsPage && /考试类型|考试类别|我的考试/.test(text) && /学年学期|考试时间/.test(text);
+  }
+  if (!checkPage()) throw Error('format');
   function page(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     doc.querySelectorAll('script,style,noscript,template').forEach(node => node.remove());
@@ -59,30 +71,76 @@ async function syncSchool(label, report = () => {}, signal) {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(number));
     return btoa(String.fromCharCode(...new Uint8Array(bytes)));
   }
+  async function liveHeader() {
+    return headerNumber(page(await read('home.action')).body.textContent);
+  }
+  // Use only a complete, unique option from the school form. A blank text box,
+  // a preselected future term or an unlabelled hidden ID is not evidence.
+  function formTerm(doc) {
+    const candidates = new Set();
+    for (const option of doc.querySelectorAll('select[name="semester.id"] option')) {
+      const text = option.textContent.replace(/\s/g, '').replace(/学年第([12])学期$/, '-$1');
+      if (text === label && /^\d{1,10}$/.test(option.value)) candidates.add(option.value);
+    }
+    if (candidates.size > 1) throw Error('term');
+    return Array.from(candidates)[0];
+  }
+  async function semester() {
+    if (!home) {
+      // EAMS fills the selector asynchronously after the WebView load callback.
+      let selected = formTerm(document);
+      if (!selected && document.querySelector('select[name="semester.id"],input[id*="semesterBar"],input[name="semester.id"]')) {
+        for (let n = 0; n < 6 && !selected; n++) {
+          await new Promise(resolve => setTimeout(resolve, 200));
+          if (signal && signal.aborted) throw Error('cancelled');
+          if (!checkPage()) throw Error('format');
+          selected = formTerm(document);
+        }
+      }
+      // The school also publishes the term options in its course-search menu.
+      // Only read the menu, never submit a search or guess an ID from the year.
+      if (!selected && courses) selected = formTerm(page(await read('publicSearch.action')));
+      if (selected) return selected;
+    }
+    const calendar = await read('dataQuery.action', {
+      tagId: 'semesterBar00000000000Semester', dataType: 'semesterCalendar', value: '183', empty: 'false'
+    });
+    const ids = new Set();
+    for (const block of calendar.match(/\{[^{}]{1,1200}\}/g) || []) {
+      const year = /["']?\bschoolYear["']?\s*:\s*["'](\d{4}-\d{4})["']/.exec(block);
+      const name = /["']?\bname["']?\s*:\s*["']?([12])\b/.exec(block);
+      const id = /["']?\bid["']?\s*:\s*["']?(\d{1,10})\b/.exec(block);
+      if (year && name && id && year[1] + '-' + name[1] === label) ids.add(id[1]);
+    }
+    if (ids.size !== 1) throw Error('term');
+    return Array.from(ids)[0];
+  }
   report(1);
-  const header = location.pathname === '/eams/home.action' && headerNumber(document.body.innerText);
+  const header = home ? headerNumber(document.body.innerText) : await liveHeader();
   const student = await digest(header || await profileNumber());
   report(2);
-  const calendar = await read('dataQuery.action', {
-    tagId: 'semesterBar00000000000Semester', dataType: 'semesterCalendar', value: '183', empty: 'false'
-  });
-  const ids = new Set();
-  for (const block of calendar.match(/\{[^{}]{1,1200}\}/g) || []) {
-    const year = /["']?\bschoolYear["']?\s*:\s*["'](\d{4}-\d{4})["']/.exec(block);
-    const name = /["']?\bname["']?\s*:\s*["']?([12])\b/.exec(block);
-    const id = /["']?\bid["']?\s*:\s*["']?(\d{1,10})\b/.exec(block);
-    if (year && name && id && year[1] + '-' + name[1] === label) ids.add(id[1]);
-  }
-  if (ids.size !== 1) throw Error('term');
-  const semesterId = Array.from(ids)[0];
+  const semesterId = await semester();
   report(3);
-  const entry = await read('courseTableForStd.action');
+  // A standalone student form may already have the same self-service
+  // constructor as the entry response. Never execute or export page scripts.
+  const localIds = new Set();
+  if (courses) {
+    if (!checkPage()) throw Error('format');
+    for (const script of document.querySelectorAll('script:not([src])')) {
+      const pattern = /bg\.form\.addInput\s*\([^,)]{1,128},\s*["']ids["']\s*,\s*["'](\d{1,16})["']\s*\)/g;
+      let match;
+      while ((match = pattern.exec(script.textContent))) localIds.add(match[1]);
+    }
+    if (localIds.size > 1) throw Error('identity');
+  }
+  const entry = localIds.size ? '' : await read('courseTableForStd.action');
   const own = /bg\.form\.addInput\s*\([^,]+,\s*["']ids["']\s*,\s*["'](\d+)["']\s*\)/.exec(entry) ||
     /["']ids["']\s*[:,=]\s*["']?(\d{3,})/.exec(entry);
-  if (!own) throw Error('format');
+  const ownId = Array.from(localIds)[0] || (own && own[1]);
+  if (!ownId) throw Error('format');
   report(4);
   const html = await read('courseTableForStd!courseTable.action', {
-    ignoreHead: '1', 'setting.kind': 'std', startWeek: '', 'semester.id': semesterId, ids: own[1]
+    ignoreHead: '1', 'setting.kind': 'std', startWeek: '', 'semester.id': semesterId, ids: ownId
   });
   // Keep only course constructors and numerical slot indices, never page scripts or hidden fields.
   const marker = /activity\s*=\s*new\s+TaskActivity\s*\(/g;
@@ -126,7 +184,7 @@ async function syncSchool(label, report = () => {}, signal) {
   report(9);
   // Reconfirm the account with a fresh response. Never trust a stale header
   // twice, even if the visible page did not navigate during the requests.
-  const fresh = header && headerNumber(page(await read('home.action')).body.textContent);
+  const fresh = header && await liveHeader();
   if (student !== await digest(fresh || await profileNumber())) throw Error('identity');
   return { student, label, semesterId, schedule, exams };
 }
