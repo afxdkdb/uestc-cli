@@ -1313,6 +1313,7 @@ input::placeholder { color: var(--muted); font-size: 14px; }
 .weekbar { margin-bottom: 8px; }
 #view-schedule #hot:not(:empty) { margin-block: var(--gap) 0; }
 #view-schedule #termExams { margin-top: var(--gap); }
+#openSelection .ic { display: none; }
 @media (max-width: 860px) {
   #main[data-page='schedule'] .hero { margin-block: 8px; padding: 5px 10px; }
   #main[data-page='schedule'] .hero-copy { gap: 8px; }
@@ -1327,6 +1328,7 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   #main[data-page='schedule'] .hero h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; }
   #main[data-page='schedule'] .hero .btn { font-size: 0; width: 44px; gap: 0; padding: 0; }
   #main[data-page='schedule'] .hero .ic { width: 19px; height: 19px; }
+  #main[data-page='schedule'] #openSelection .ic { display: block; }
   #main[data-page='schedule'] #hdrMeta { gap: 4px; font-size: 12px; padding-inline: 5px; }
   #main[data-page='schedule'] .actions { flex: none; }
   #main[data-page='schedule'] #hdrMeta .current-week { display: none; }

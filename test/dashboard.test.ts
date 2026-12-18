@@ -1045,7 +1045,11 @@ it('renders live planner meetings on add, repair, week change and removal', { sk
       const wait = () => new Promise(resolve => setTimeout(resolve, 50));
       try {
         await wait();
-        document.getElementById('openSelection').click();
+        document.getElementById('nav-schedule').click();
+        const open = document.getElementById('openSelection');
+        if (!open.querySelector('svg')?.getBoundingClientRect().width || !open.textContent.includes('选课规划'))
+          throw Error('empty mobile planner button');
+        open.click();
         await wait();
         const dialog = document.querySelector('#selectionDialog');
         const btn = label => [...dialog.querySelectorAll('button')].find(b => b.textContent === label);
@@ -1094,7 +1098,7 @@ it('renders live planner meetings on add, repair, week change and removal', { sk
     });
   </script>`;
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
-    'planner passed', ['--virtual-time-budget=4000']);
+    'planner passed', ['--window-size=390,844', '--virtual-time-budget=4000']);
 });
 
 it('cancels course searches immediately and ignores stale successes and errors', { skip: !browser }, () => {
