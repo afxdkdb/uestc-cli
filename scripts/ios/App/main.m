@@ -17,6 +17,10 @@ static void runNode(NSString *entry, NSString *root) {
     free(block);
 }
 
+static BOOL validExportName(NSString *name) {
+    return name.length <= 128 && campusMatches(name, @"[\\p{L}0-9_-]+[.](ics|json|csv|png|xlsx)");
+}
+
 @interface Campus : UIViewController <WKNavigationDelegate, WKUIDelegate,
     WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate>
 @property(nonatomic,strong) WKWebView *web;
@@ -171,7 +175,7 @@ static void runNode(NSString *entry, NSString *root) {
     NSRange line = [payload rangeOfString:@"\n"];
     if (line.location == NSNotFound || line.location > 128 || payload.length > 12 * 1024 * 1024) return NO;
     NSString *name = [payload substringToIndex:line.location];
-    if (!campusMatches(name, @"[\p{L}0-9_-]+[.](ics|json|csv|png|xlsx)")) return NO;
+    if (!validExportName(name)) return NO;
     NSData *bytes = [[NSData alloc] initWithBase64EncodedString:[payload substringFromIndex:NSMaxRange(line)] options:0];
     if (!bytes.length || bytes.length > 8 * 1024 * 1024) return NO;
     [self clearExport];
@@ -256,9 +260,17 @@ static void runNode(NSString *entry, NSString *root) {
         "document.getElementById('btnSync') && window.__uestcState && window.__campusPorts?.length===3)";
     [self.web callAsyncJavaScript:probe arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
         completionHandler:^(id result,NSError *error){
-            NSString *resultText = [result isEqual:@YES] ? @"ok" : @"failed";
-            [resultText writeToURL:[self.root URLByAppendingPathComponent:@"smoke"]
-                atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            BOOL exports = validExportName(@"成电校园-周课表.png") && validExportName(@"uestc-exams.xlsx") &&
+                !validExportName(@"../plan.json") && !validExportName(@"file.js");
+            NSString *test = [School syncScript:@"async (term,report,signal) => {report(4); throw Error('verify')}"];
+            [self.web callAsyncJavaScript:test arguments:@{@"term":@"test"} inFrame:nil
+                inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id data, NSError *failure) {
+                    BOOL progress = [data isKindOfClass:NSDictionary.class] &&
+                        [data[@"step"] isEqual:@4] && [data[@"value"] isEqual:@"verify"];
+                    NSString *resultText = ([result isEqual:@YES] && exports && progress) ? @"ok" : @"failed";
+                    [resultText writeToURL:[self.root URLByAppendingPathComponent:@"smoke"]
+                        atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                }];
         }];
 }
 #endif

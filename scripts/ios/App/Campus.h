@@ -6,6 +6,7 @@ typedef void (^CampusReply)(id result, NSString *error);
 @interface School : UIViewController <WKNavigationDelegate>
 - (instancetype)initWithAction:(NSString *)action owner:(NSString *)owner
                          term:(NSString *)term completion:(void (^)(NSString *))completion;
++ (NSString *)syncScript:(NSString *)source;
 - (void)cancel;
 @end
 
