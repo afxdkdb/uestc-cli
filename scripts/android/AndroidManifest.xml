@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.uestccli.campus" android:versionCode="13005" android:versionName="1.3.0-android.5-local">
+    package="io.github.uestccli.campus" android:versionCode="13006" android:versionName="1.3.0-android.6-local">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="成电校园" android:icon="@mipmap/campus"

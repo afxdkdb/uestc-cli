@@ -217,6 +217,26 @@ public final class SchoolActivity extends Activity {
                 boolean onCourse = "/eams/courseTableForStd.action".equals(path);
                 boolean onExam = "/eams/stdExamTable.action".equals(path);
                 String stage = STEPS[step] + "（" + step + "/9）";
+                if (step == 3 && result.startsWith("entry")) {
+                    // Show only a fixed category, never an ID, response or token.
+                    String why;
+                    switch (result) {
+                        case "entryConflict": why = "课表编号不唯一或格式异常，已停止读取。"; break;
+                        case "entryScripts": why = "学校网页的课表脚本未就绪。"; break;
+                        case "entryEmpty": why = "学校表单还没有填入本人课表编号。"; break;
+                        default: why = "学校没有返回可识别的本人课表编号。";
+                    }
+                    if ("entryConflict".equals(result)) {
+                        retry(stage + " · " + why + "请确认学校登录账号。本地安排未变。");
+                    } else {
+                        verificationPath = "courseTableForStd.action";
+                        String action = onCourse ? "重载课表" : "打开课表";
+                        retry(stage + " · " + why + "已确认学期，可点「" + action +
+                                "」。若仍失败，请关闭后稍后再试。本地安排未变。");
+                        read.setText(action);
+                    }
+                    return;
+                }
                 if (step == 0 && "format".equals(result)) {
                     retry("学校页面尚未加载完整。等页面显示后点「重新同步」。本地安排未变。");
                     return;
@@ -232,7 +252,7 @@ public final class SchoolActivity extends Activity {
                     } else if ((onCourse && step >= 2 && step <= 4) || (onExam && step >= 5 && step <= 8)) {
                         // The user already opened this form. Don't send them back to the same URL.
                         retry(stage + "未完成，学校请求验证。" + (step == 2 ?
-                                "若「学年学期」为空，请等选项加载或点「切换学期」核对本学期。" : "") +
+                                "学期列表尚不可用。" : "") +
                                 "如有验证，请完成后点「重新同步」。本地安排未变。");
                     } else {
                         // Only navigate after a user tap, and never follow a URL from the response.
