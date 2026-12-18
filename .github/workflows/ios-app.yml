@@ -14,7 +14,7 @@ permissions:
 jobs:
   iphone:
     name: Build iPhone and boot simulator
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 25
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
