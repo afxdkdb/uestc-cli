@@ -907,18 +907,39 @@ export function initCampusExtensions(): void {
     cForm.appendChild(cKw);
     cForm.appendChild(cTeacher);
     courseCard.card.insertBefore(cForm, courseCard.body);
+    courseCard.body.setAttribute('aria-live', 'polite');
     setStatusText(courseCard.body, '输入课程或教师关键词后点击「搜索课程」');
+    let courseRequest: AbortController | undefined;
+    function setCourseRequest(request?: AbortController) {
+      courseRequest = request;
+      courseCard.btn.textContent = request ? '取消检索' : '搜索课程';
+      courseCard.btn.classList.toggle('is-cancel', !!request);
+    }
+    function cancelCourseSearch() {
+      courseRequest?.abort();
+      setCourseRequest();
+      setStatusText(courseCard.body, '已取消检索，可修改条件后重新搜索。');
+    }
+    courseCard.card.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.isComposing || !courseRequest) return;
+      event.preventDefault(); // Keep the value of the focused search input.
+      event.stopPropagation();
+      cancelCourseSearch();
+    });
     courseCard.btn.addEventListener('click', async () => {
+      if (courseRequest) return cancelCourseSearch();
       const bridge = guardAuthAction(courseCard.body);
       if (!bridge) return;
-      courseCard.btn.disabled = true;
-      setStatusText(courseCard.body, '正在检索全校开课表...');
+      const request = new AbortController();
+      setCourseRequest(request);
+      setStatusText(courseCard.body, '正在检索全校开课表…');
       try {
         const qs = new URLSearchParams();
         if (cKw.value.trim()) qs.set('keyword', cKw.value.trim());
         if (cTeacher.value.trim()) qs.set('teacher', cTeacher.value.trim());
         qs.set('limit', '15');
-        const res = await bridge.api(`/api/campus/courses?${qs.toString()}`);
+        const res = await bridge.api(`/api/campus/courses?${qs}`, { signal: request.signal });
+        if (courseRequest !== request) return;
         const data = payloadOf<{
           items?: Array<{ courseName: string; teacher: string; campus: string; schedule: string; room: string }>;
           total?: number;
@@ -933,9 +954,9 @@ export function initCampusExtensions(): void {
           '未检索到匹配的开课记录'
         );
       } catch (err) {
-        setStatusText(courseCard.body, err instanceof Error ? err.message : '检索失败', true);
+        if (courseRequest === request) setStatusText(courseCard.body, errorText(err), true);
       } finally {
-        courseCard.btn.disabled = false;
+        if (courseRequest === request) setCourseRequest();
       }
     });
     searchView.appendChild(courseCard.card);

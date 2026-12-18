@@ -40,7 +40,7 @@ function getReserveLibService(deps: UiServerDeps): ReserveLibService {
   return entry.reserveLib;
 }
 
-export async function campusQuery(deps: UiServerDeps, url: URL) {
+export async function campusQuery(deps: UiServerDeps, url: URL, signal?: AbortSignal) {
   const query = url.searchParams;
   const page = Number(query.get('page') ?? 1);
   if (!Number.isSafeInteger(page) || page < 1 || page > 999) throw new AppError('input', '页码无效');
@@ -171,6 +171,7 @@ export async function campusQuery(deps: UiServerDeps, url: URL) {
       const weekday = rawDay ? Number(rawDay) : undefined;
       const limit = Number(query.get('limit') ?? 20);
       return (await academicService(deps)).searchPublicCourses({
+        ...(signal ? { signal } : {}),
         ...(keyword ? { keyword } : {}),
         ...(teacher ? { teacher } : {}),
         ...(campusId ? { campusId } : {}),

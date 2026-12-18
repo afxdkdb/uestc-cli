@@ -1012,6 +1012,10 @@ html.private :is(#wallet, #energyReadout, .desk-sensitive, #kpiStrip .tile:nth-c
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+.desk-card .btn-ghost.is-cancel {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
 .desk-card .btn:disabled {
   opacity: 0.55;
   cursor: default;

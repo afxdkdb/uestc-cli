@@ -13,6 +13,7 @@ import {
 export type HttpChannel = 'campus' | 'wechat' | 'power_gateway' | 'portal_srun';
 
 export interface SafeRequestOptions {
+  signal?: AbortSignal;
   method?: 'GET' | 'POST';
   channel?: HttpChannel;
   headers?: Record<string, string>;
@@ -308,6 +309,7 @@ export class SafeHttpClient {
     const redirectChain: string[] = [];
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
+      opt.signal?.throwIfAborted();
       assertUrlAllowed(currentUrl, channel, allowLoopback);
 
       const headers = new Headers();
@@ -358,13 +360,14 @@ export class SafeHttpClient {
           method,
           headers,
           redirect: 'manual',
-          signal: controller.signal,
+          signal: opt.signal ? AbortSignal.any([opt.signal, controller.signal]) : controller.signal,
         };
         if (encodedBody !== undefined) {
           init.body = encodedBody;
         }
         resp = await this.fetchImpl(currentUrl.toString(), init);
       } catch (err) {
+        opt.signal?.throwIfAborted();
         const isAbort = err instanceof Error && err.name === 'AbortError';
         const errCause =
           err instanceof Error && typeof err.cause === 'object' && err.cause !== null

@@ -661,7 +661,12 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname.startsWith('/api/campus/')) {
       const owner = deps.auth.getPrincipal();
-      const result = await campusQuery(deps, url);
+      const search = url.pathname === '/api/campus/courses' ? new AbortController() : undefined;
+      if (search) res.once('close', () => {
+        if (!res.writableEnded) search.abort();
+      });
+      const result = await campusQuery(deps, url, search?.signal);
+      if (res.destroyed) return;
       const data = url.pathname === '/api/campus/local'
         ? { ...result, tray: !!options.tray, academic: academicSync.info() } : result;
       if (owner && deps.auth.getPrincipal() !== owner) throw new AppError('unauthenticated', '账号已切换，请刷新页面');
@@ -828,6 +833,7 @@ export async function startUiServer(
     void handleRequest(req, res).finally(() => {
       if (usesSession) requests--;
     }).catch((err) => {
+      if (res.destroyed) return;
       const status =
         isAppError(err) && err.kind === 'input'
           ? 400

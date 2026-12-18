@@ -1439,6 +1439,7 @@ export class EamsService {
   }
 
   async searchPublicCourses(options: {
+    signal?: AbortSignal;
     keyword?: string;
     teacher?: string;
     campusId?: string;
@@ -1473,8 +1474,11 @@ export class EamsService {
       throw new AppError('input', 'semesterId 必须为纯数字编号');
     }
 
+    // Route selection and sign-in may be shared. Only cancel this search's own reads.
+    options.signal?.throwIfAborted();
+    const request = { channel: 'campus' as const, ...(options.signal ? { signal: options.signal } : {}) };
     return this.read(async () => {
-      const menuResp = await this.http.get(`${this.eamsBase}/publicSearch.action`, { channel: 'campus' });
+      const menuResp = await this.http.get(`${this.eamsBase}/publicSearch.action`, request);
       checkEamsResponse(menuResp);
       const semesters = parseSelectOptions(menuResp.body, 'semester.id');
       const campuses = parseSelectOptions(menuResp.body, 'lesson.campus.id').map(({ id, label }) => ({ id, label }));
@@ -1498,9 +1502,7 @@ export class EamsService {
       if (options.campusId) params.set('lesson.campus.id', options.campusId);
       if (options.weekday !== undefined) params.set('fake.time.weekday', String(options.weekday));
 
-      const resp = await this.http.postForm(`${this.eamsBase}/publicSearch!search.action`, params, {
-        channel: 'campus',
-      });
+      const resp = await this.http.postForm(`${this.eamsBase}/publicSearch!search.action`, params, request);
       checkEamsResponse(resp);
 
       const table = extractHtmlTables(resp.body.replace(/<br\s*\/?>/gi, ' | ')).find(
