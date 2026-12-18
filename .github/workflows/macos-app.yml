@@ -38,9 +38,22 @@ jobs:
           test "$(uname -m)" = x86_64
           shasum -a 256 -c *.sha256
           hdiutil attach *.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/campus"
-          trap 'hdiutil detach "$RUNNER_TEMP/campus"' EXIT
+          detach() {
+            for delay in 1 2 3; do
+              sleep "$delay"
+              if hdiutil detach "$RUNNER_TEMP/campus"; then return 0; fi
+            done
+            return 1
+          }
+          trap detach EXIT
           export UESTC_CLI_CONFIG_DIR="$RUNNER_TEMP/empty"
           "$RUNNER_TEMP/campus/成电校园.app/Contents/MacOS/Campus" --smoke
+          echo "Intel dashboard loaded"
+          if pgrep -f "$RUNNER_TEMP/campus/成电校园.app/Contents/MacOS/node-x64" >/dev/null; then
+            echo "Node still running after app exit"; exit 1
+          fi
+          trap - EXIT
+          detach
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     needs: [app, intel]

@@ -120,9 +120,24 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         status.stringValue = message
     }
     func stop() {
+        guard !stopping else { return }
         stopping = true
         input.fileHandleForWriting.closeFile()
+        guard server.isRunning else { return }
+        // Allow the CLI to drain requests, then reap only our own child.
+        for _ in 0..<40 {
+            if !server.isRunning { return }
+            Thread.sleep(forTimeInterval:0.05)
+        }
         if server.isRunning { server.terminate() }
+        for _ in 0..<20 {
+            if !server.isRunning { return }
+            Thread.sleep(forTimeInterval:0.05)
+        }
+        if server.isRunning {
+            kill(server.processIdentifier, SIGKILL)
+            server.waitUntilExit()
+        }
     }
     func applicationWillTerminate(_ notification:Notification) { stop() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
