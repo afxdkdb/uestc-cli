@@ -477,17 +477,34 @@ export const upgradesStyle = String.raw`
 }
 
 @media (min-width: 861px) {
+  .headbar {
+    gap: 12px;
+  }
+  .headbar .brand,
+  .headbar .tools {
+    flex-shrink: 0;
+  }
+  .headbar .tools {
+    gap: 4px;
+  }
+  .headbar .divide {
+    margin: 0 6px;
+  }
   #mainNav {
-    gap: clamp(0px, 0.4vw, 10px);
+    gap: clamp(0px, 0.25vw, 4px);
     min-width: 0;
   }
   #mainNav button {
-    font-size: 14px;
-    padding: 0 clamp(5px, 0.6vw, 12px);
-    gap: 5px;
+    font-size: 13.5px;
+    padding: 0 clamp(4px, 0.45vw, 8px);
+    gap: 4px;
+  }
+  #mainNav .ic {
+    width: 17px;
+    height: 17px;
   }
 }
-@media (min-width: 861px) and (max-width: 1380px) {
+@media (min-width: 861px) and (max-width: 1420px) {
   #mainNav span {
     display: none;
   }
