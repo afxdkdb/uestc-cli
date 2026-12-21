@@ -34,6 +34,7 @@ import { syncTools } from './syncTools.js';
 import { upgradesStyle } from './upgradesStyle.js';
 import { deskStyle } from './deskStyle.js';
 import { dashboardStyles } from './dashboard-styles.js';
+import { chargerStyle } from './chargerStyle.js';
 import { clientRuntimeBundle } from './generated/clientRuntime.js';
 
 export interface StaticDashboardSnapshot {
@@ -131,7 +132,7 @@ ${staticCspMeta}
   }
 </script>
 <title>成电校园 · UESTC Campus</title>
-<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle}
+<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle + chargerStyle}
 #phoneLogin:not([hidden]){display:grid;gap:14px;margin-top:12px}
 #phoneLogin label{display:grid;gap:7px;text-align:left;font-size:14px;font-weight:600}
 #phoneLogin input{width:100%;border:1px solid var(--border);padding:12px;border-radius:12px;background:var(--bg);color:var(--text);font-size:16px}
@@ -208,6 +209,11 @@ ${staticCspMeta}
         <span>消息与校车</span>
         <b>消息</b>
       </button>
+      ${staticSnapshot ? '' : `<button role="tab" data-view="charger">
+        ${icon('charger')}
+        <span>充电桩查找</span>
+        <b>充电桩</b>
+      </button>`}
     </nav>
     <div class="tools">
       <button class="icon-btn" id="btnTheme" aria-label="切换深色模式" title="切换深色模式">${icon('moon')}</button>
@@ -535,6 +541,7 @@ ${staticCspMeta}
       </article>
     </div>
   </section>
+  ${staticSnapshot ? '' : '<section class="view" id="view-charger"></section>'}
 </main>
 ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading">
   <div class="section-head"><h2 id="loginHeading">微信登录</h2>
@@ -2019,7 +2026,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, phoneSync, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, phoneSync, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.(); __uestcClient?.initCharger?.();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate('today', null, false);
   let afterLogin = false;

@@ -422,6 +422,114 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()) {
       };
     case '/api/notice/detail':
       return { id: '1', parts: [{ text: '此条为模拟通知，仅用于体验日程。' }] };
+    case '/api/charger/stations': {
+      const stations = [
+        {
+          stationId: 120204,
+          stationName: '清水河校区创新中心3号充电桩',
+          stationNo: 'S220714010204164',
+          address: '成都市郫都区电子科技大学(清水河校区)-成电国际创新中心',
+          latitude: 30.74681,
+          longitude: 103.924297,
+          freeNum: 3,
+          totalSlots: 8,
+          distance: 263,
+          inCampus: true,
+        },
+        {
+          stationId: 177968,
+          stationName: '成电国际创新中心D区3号充电桩',
+          stationNo: 'S23063032b7301a7',
+          address: '成都市郫都区电子科技大学(清水河校区)-成电国际创新中心',
+          latitude: 30.74681,
+          longitude: 103.924297,
+          freeNum: 0,
+          totalSlots: 8,
+          distance: 263,
+          inCampus: true,
+        },
+        {
+          stationId: 179227,
+          stationName: '清水河物理学院1号充电桩',
+          stationNo: 'S23071201',
+          address: '成都市郫都区电子科技大学-物理学院',
+          latitude: 30.75112,
+          longitude: 103.92884,
+          freeNum: 4,
+          totalSlots: 10,
+          distance: 890,
+          inCampus: true,
+        },
+        {
+          stationId: 67922,
+          stationName: '电子科大清水河校区学子餐厅9号充电桩',
+          stationNo: 'S21091002',
+          address: '成都市郫都区学子餐厅',
+          latitude: 30.75498,
+          longitude: 103.93162,
+          freeNum: 2,
+          totalSlots: 10,
+          distance: 1380,
+          inCampus: true,
+        },
+        {
+          stationId: 56934,
+          stationName: '电子科大清水河校区商业街1号电站',
+          stationNo: 'S21080101',
+          address: '成都市郫都区电子科技大学清水河校区商业街',
+          latitude: 30.75365,
+          longitude: 103.92615,
+          freeNum: 0,
+          totalSlots: 8,
+          distance: 980,
+          inCampus: true,
+        },
+        {
+          stationId: 172927,
+          stationName: '硕丰十组团1号充电桩',
+          stationNo: 'S23050201',
+          address: '成都市郫都区电子科技大学清水河校区硕丰十组团',
+          latitude: 30.75741,
+          longitude: 103.93492,
+          freeNum: 5,
+          totalSlots: 10,
+          distance: 1810,
+          inCampus: true,
+        },
+      ];
+      return {
+        updatedAt: now.toISOString(),
+        center: { latitude: 30.74566536567867, longitude: 103.92188101700906 },
+        summary: {
+          stationCount: stations.length,
+          freeStations: 4,
+          fullStations: 2,
+          totalFreeOutlets: 14,
+          totalSlots: 54,
+          locatedStations: stations.length,
+        },
+        stations,
+      };
+    }
+    case '/api/charger/outlets': {
+      const sid = Number.parseInt(url.searchParams.get('stationId') ?? '120204', 10) || 120204;
+      const outlets = [
+        { stationId: sid, serial: 1, outletNo: `DEMO${sid}01`, status: 1, powerW: null, fee: null, usedMin: null },
+        { stationId: sid, serial: 2, outletNo: `DEMO${sid}02`, status: 2, powerW: 228, fee: 0.65, usedMin: 95 },
+        { stationId: sid, serial: 3, outletNo: `DEMO${sid}03`, status: 2, powerW: 184, fee: 0.42, usedMin: 64 },
+        { stationId: sid, serial: 4, outletNo: `DEMO${sid}04`, status: 1, powerW: null, fee: null, usedMin: null },
+        { stationId: sid, serial: 5, outletNo: `DEMO${sid}05`, status: 2, powerW: 312, fee: 1.15, usedMin: 148 },
+        { stationId: sid, serial: 6, outletNo: `DEMO${sid}06`, status: 3, powerW: null, fee: null, usedMin: null },
+        { stationId: sid, serial: 7, outletNo: `DEMO${sid}07`, status: 1, powerW: null, fee: null, usedMin: null },
+        { stationId: sid, serial: 8, outletNo: `DEMO${sid}08`, status: 2, powerW: 118, fee: 0.88, usedMin: 182 },
+      ];
+      return {
+        stationId: sid,
+        updatedAt: now.toISOString(),
+        counts: { free: 3, busy: 4, broken: 1, total: 8 },
+        outlets,
+      };
+    }
     default:
       throw new AppError('input', '演示模式不访问真实校园服务');
   }

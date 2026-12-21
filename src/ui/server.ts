@@ -29,6 +29,11 @@ import {
   buildScheduleIcsEvents,
   type EamsService,
 } from '../modules/eams.js';
+import {
+  fetchCampusMapTile,
+  fetchChargerOutlets,
+  fetchChargerStations,
+} from '../modules/charger.js';
 import { getJwcNoticeDetail } from '../modules/jwc.js';
 import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from '../modules/life.js';
 import type { MoocService } from '../modules/mooc.js';
@@ -485,6 +490,17 @@ export async function startUiServer(
 
     if (options.mode && url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET') throw new AppError('input', '当前模式仅可查看本地数据');
+      if (options.mode === 'demo' && url.pathname === '/api/charger/tile') {
+        const z = Number.parseInt(url.searchParams.get('z') ?? '', 10);
+        const x = Number.parseInt(url.searchParams.get('x') ?? '', 10);
+        const y = Number.parseInt(url.searchParams.get('y') ?? '', 10);
+        const tile = await fetchCampusMapTile(z, x, y);
+        applySecurityHeaders(res);
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.writeHead(200, { 'Content-Type': tile.contentType });
+        res.end(tile.data);
+        return;
+      }
       if (options.mode === 'demo') {
         sendJson(res, 200, { ok: true, data: demoQuery(url, deps) }, extraSecrets());
       } else if (url.pathname === '/api/dashboard') {
@@ -738,6 +754,31 @@ export async function startUiServer(
       const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, rawLimit)) : 15;
       const data = await deps.life.searchTeachers(q, limit);
       sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/charger/stations') {
+      const data = await fetchChargerStations();
+      sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/charger/outlets') {
+      const stationId = Number.parseInt(url.searchParams.get('stationId') ?? '', 10);
+      const data = await fetchChargerOutlets(stationId);
+      sendJson(res, 200, { ok: true, data }, extraSecrets());
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/charger/tile') {
+      const z = Number.parseInt(url.searchParams.get('z') ?? '', 10);
+      const x = Number.parseInt(url.searchParams.get('x') ?? '', 10);
+      const y = Number.parseInt(url.searchParams.get('y') ?? '', 10);
+      const tile = await fetchCampusMapTile(z, x, y);
+      applySecurityHeaders(res);
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.writeHead(200, { 'Content-Type': tile.contentType });
+      res.end(tile.data);
       return;
     }
 
