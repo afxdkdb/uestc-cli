@@ -324,7 +324,7 @@ const SAFE_OUTLET_NO_RE = /^[A-Za-z0-9_-]{4,40}$/;
 async function fetchOutletDetail(
   outletNo: string,
   fetchImpl: ChargerFetchLike
-): Promise<{ powerW: number; fee: number; usedMin: number } | null> {
+): Promise<Pick<ChargerOutlet, 'powerW' | 'fee' | 'usedMin'> | null> {
   if (!SAFE_OUTLET_NO_RE.test(outletNo)) return null;
   const url = `${CHARGER_API_ORIGIN}/charge/v1/charging/outlet/${encodeURIComponent(outletNo)}`;
   try {
@@ -337,15 +337,14 @@ async function fetchOutletDetail(
     if (String(raw?.code ?? '') !== '1') return null;
     const d = (raw.data ?? {}) as Record<string, unknown>;
     const powerFee = (d.powerFee ?? {}) as Record<string, unknown>;
-    const powerStr = typeof powerFee.billingPower === 'string' ? powerFee.billingPower : '0W';
-    const digits = powerStr.replace(/\D+/g, '');
-    const powerW = digits ? Number.parseInt(digits, 10) : 0;
-    const fee = Number(d.usedfee ?? 0) || 0;
-    const usedMin = Math.max(0, Math.round(Number(d.usedmin ?? 0) || 0));
+    const match = /^(\d+(?:\.\d+)?)\s*(k?w)?$/i.exec(String(powerFee.billingPower ?? '').trim());
+    const watts = match ? Number(match[1]) * (match[2]?.toLowerCase() === 'kw' ? 1000 : 1) : NaN;
+    const fee = asFiniteNumber(d.usedfee);
+    const minutes = asFiniteNumber(d.usedmin);
     return {
-      powerW: Number.isFinite(powerW) ? powerW : 0,
-      fee: Number.isFinite(fee) ? Math.round(fee * 100) / 100 : 0,
-      usedMin,
+      powerW: Number.isFinite(watts) ? watts : null,
+      fee: fee === null ? null : Math.round(fee * 100) / 100,
+      usedMin: minutes === null ? null : Math.max(0, Math.round(minutes)),
     };
   } catch {
     return null;

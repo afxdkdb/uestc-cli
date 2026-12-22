@@ -469,7 +469,7 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce, mobile: !!mobile, progressive: !options.mode, offlinePlanner: options.mode === 'offline' });
+      const html = renderDashboardHtml({ nonce, mobile: !!mobile, progressive: !options.mode, offlinePlanner: options.mode === 'offline', demo: options.mode === 'demo' });
       applySecurityHeaders(res, nonce);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
@@ -490,17 +490,6 @@ export async function startUiServer(
 
     if (options.mode && url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET') throw new AppError('input', '当前模式仅可查看本地数据');
-      if (options.mode === 'demo' && url.pathname === '/api/charger/tile') {
-        const z = Number.parseInt(url.searchParams.get('z') ?? '', 10);
-        const x = Number.parseInt(url.searchParams.get('x') ?? '', 10);
-        const y = Number.parseInt(url.searchParams.get('y') ?? '', 10);
-        const tile = await fetchCampusMapTile(z, x, y);
-        applySecurityHeaders(res);
-        res.setHeader('Cache-Control', 'private, max-age=3600');
-        res.writeHead(200, { 'Content-Type': tile.contentType });
-        res.end(tile.data);
-        return;
-      }
       if (options.mode === 'demo') {
         sendJson(res, 200, { ok: true, data: demoQuery(url, deps) }, extraSecrets());
       } else if (url.pathname === '/api/dashboard') {

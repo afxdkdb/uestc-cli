@@ -138,6 +138,26 @@ describe('charger module', () => {
     assert.equal(busy.usedMin, 84);
   });
 
+  it('preserves decimal power and distinguishes missing readings from zero', async () => {
+    for (const [billingPower, expected] of [
+      ['12.5W', 12.5], ['0.25 kW', 250], [0, 0], [undefined, null], ['1-2W', null],
+    ] as const) {
+      const result = await fetchChargerOutlets(1, async input => Response.json({
+        code: 1,
+        data: String(input).includes('/station/outlets/')
+          ? [{ outletSerialNo: 1, outletNo: 'test1', currentChargingRecordId: 2 }]
+          : { powerFee: { billingPower } },
+      }));
+      assert.equal(result.outlets[0]?.powerW, expected);
+      assert.equal(result.outlets[0]?.usedMin, null);
+    }
+  });
+
+  it('hides the charger tab and panel in the offline server', () => {
+    const html = renderDashboardHtml({ nonce: 'testnonce123456', offlinePlanner: true });
+    assert.doesNotMatch(html, /data-view="charger"|id="view-charger"/);
+  });
+
   it('rejects invalid stationId and out-of-bounds map tiles', async () => {
     await assert.rejects(
       () => fetchChargerOutlets(-1),

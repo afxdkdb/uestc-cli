@@ -100,11 +100,13 @@ export function renderDashboardHtml(options: {
   nonce: string;
   progressive?: boolean;
   offlinePlanner?: boolean;
+  demo?: boolean;
   android?: boolean;
   mobile?: boolean;
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
+  const showCharger = !staticSnapshot && !options.offlinePlanner;
   if (!SAFE_NONCE_RE.test(nonce)) {
     throw new Error('Invalid CSP nonce format');
   }
@@ -209,7 +211,7 @@ ${staticCspMeta}
         <span>消息与校车</span>
         <b>消息</b>
       </button>
-      ${staticSnapshot ? '' : `<button role="tab" data-view="charger">
+      ${!showCharger ? '' : `<button role="tab" data-view="charger">
         ${icon('charger')}
         <span>充电桩查找</span>
         <b>充电桩</b>
@@ -541,7 +543,7 @@ ${staticCspMeta}
       </article>
     </div>
   </section>
-  ${staticSnapshot ? '' : '<section class="view" id="view-charger"></section>'}
+  ${showCharger ? `<section class="view" id="view-charger"${options.demo ? ' data-demo="true"' : ''}></section>` : ''}
 </main>
 ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading">
   <div class="section-head"><h2 id="loginHeading">微信登录</h2>

@@ -582,6 +582,11 @@ export const chargerStyle = `
 .chg-map-stage.dark-tiles .chg-map-tiles {
   filter: invert(91%) hue-rotate(180deg) brightness(94%) contrast(92%) saturate(85%);
 }
+#view-charger[data-demo] .chg-map-tiles {
+  background-color: #edf5f9;
+  background-image: linear-gradient(#d4e3ec 1px, transparent 1px), linear-gradient(90deg, #d4e3ec 1px, transparent 1px);
+  background-size: 32px 32px;
+}
 .chg-map-tile {
   position: absolute;
   width: 256px;

@@ -62,6 +62,7 @@ interface TrackedOutlet {
   points: TrackedPoint[];
   done: boolean;
   abnormal: boolean;
+  stale: boolean;
   lastPowerW: number | null;
   lastFee: number | null;
   lastUsedMin: number | null;
@@ -234,6 +235,7 @@ export function initCharger(): void {
     return j.data;
   };
 
+  const demo = root.dataset.demo === 'true';
   let loadedOnce = false;
   let loading = false;
   let mode: ViewMode = 'map';
@@ -270,7 +272,7 @@ export function initCharger(): void {
   const statusDot = el('span', 'chg-dot');
   const titleEl = el('h2', 'chg-title', '电子科技大学充电桩查找');
   titleLine.append(titleEl, statusDot);
-  const subEl = el('div', 'chg-sub', '数据来自闪开来电 · 清水河校区实时状态');
+  const subEl = el('div', 'chg-sub', demo ? '演示模式 · 模拟数据与站点示意图' : '数据来自闪开来电 · 清水河校区实时状态');
   titleBlock.append(titleLine, subEl);
   titleWrap.append(brandBadge, titleBlock);
 
@@ -382,7 +384,8 @@ export function initCharger(): void {
     const statusBadge = el(
       'span',
       `chg-badge ${t.abnormal ? 'full' : t.done ? 'free' : 'busy'}`,
-      t.abnormal ? '疑似异常断电' : t.done ? '充电已结束' : '实时监控中'
+      t.abnormal ? '疑似异常断电' : t.done ? '充电已结束'
+        : !autoRefresh ? '自动刷新已暂停' : t.stale ? '数据待更新' : '实时监控中'
     );
     const exitBtn = el('button', 'chg-mini-btn', '退出监控');
     exitBtn.type = 'button';
@@ -530,7 +533,7 @@ export function initCharger(): void {
     const maxIndex = 2 ** mapZoom;
 
     const tileFrag = document.createDocumentFragment();
-    for (let tx = minTileX; tx <= maxTileX; tx++) {
+    for (let tx = minTileX; !demo && tx <= maxTileX; tx++) {
       if (tx < 0 || tx >= maxIndex) continue;
       for (let ty = minTileY; ty <= maxTileY; ty++) {
         if (ty < 0 || ty >= maxIndex) continue;
@@ -897,13 +900,21 @@ export function initCharger(): void {
     return arr;
   }
 
+  function markStale(stationId?: number): void {
+    if (!tracked || tracked.done || (stationId !== undefined && tracked.stationId !== stationId)) return;
+    tracked.stale = true;
+    renderTracker();
+  }
+
   function updateTrackedFromOutlets(station: ChargerStationItem, outlets: readonly ChargerOutletItem[]): void {
-    if (!tracked || tracked.stationId !== station.stationId) return;
-    const hit = outlets.find((o) => o.outletNo === tracked!.outletNo || o.serial === tracked!.serial);
-    if (!hit) return;
-    if (hit.status === 2) {
-      tracked.done = false;
-      tracked.abnormal = false;
+    if (!tracked || tracked.done || tracked.stationId !== station.stationId) return;
+    const target = tracked;
+    const hit = outlets.find((o) => o.outletNo === target.outletNo);
+    if (!hit) return markStale();
+    // A shorter elapsed time can indicate a new session between polls.
+    const restarted = hit.usedMin !== null && target.lastUsedMin !== null && hit.usedMin < target.lastUsedMin;
+    if (hit.status === 2 && !restarted) {
+      tracked.stale = hit.powerW === null;
       if (hit.powerW !== null) {
         tracked.points.push({
           timeMs: Date.now(),
@@ -915,8 +926,8 @@ export function initCharger(): void {
       }
       tracked.lastPowerW = hit.powerW;
       tracked.lastFee = hit.fee;
-      tracked.lastUsedMin = hit.usedMin;
-    } else if (!tracked.done) {
+      tracked.lastUsedMin = hit.usedMin ?? tracked.lastUsedMin;
+    } else {
       tracked.done = true;
       tracked.abnormal = detectAbnormalEnd(tracked.points);
     }
@@ -935,11 +946,12 @@ export function initCharger(): void {
           : [],
       done: false,
       abnormal: false,
+      stale: outlet.powerW === null,
       lastPowerW: outlet.powerW,
       lastFee: outlet.fee,
       lastUsedMin: outlet.usedMin,
     };
-    renderTracker();
+    setAutoRefresh(true);
     renderDetailView();
   }
 
@@ -1039,9 +1051,10 @@ export function initCharger(): void {
         row.append(el('span', `chg-outlet-status ${cls}`, statusText));
 
         if (o.status === 2) {
-          const isMine = tracked?.stationId === station.stationId && tracked?.outletNo === o.outletNo;
+          const isMine = !tracked?.done && tracked?.stationId === station.stationId && tracked?.outletNo === o.outletNo;
           const myBtn = el('button', `chg-my-btn${isMine ? ' active' : ''}`, isMine ? '⚡ 监控中' : '⚡ 我的插座');
           myBtn.type = 'button';
+          myBtn.disabled = isMine || !o.outletNo;
           myBtn.addEventListener('click', () => startTrackingOutlet(station, o));
           row.append(myBtn);
         }
@@ -1061,6 +1074,7 @@ export function initCharger(): void {
         renderDetailView();
       }
     } catch (err) {
+      markStale(station.stationId);
       showError(`插座数据加载失败：${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -1106,16 +1120,20 @@ export function initCharger(): void {
         renderMain();
       }
 
-      if (tracked && (!selectedStation || selectedStation.stationId !== tracked.stationId)) {
+      if (tracked && !tracked.done && (!selectedStation || selectedStation.stationId !== tracked.stationId)) {
         const trackedStation = stations.find((s) => s.stationId === tracked!.stationId);
         if (trackedStation) {
           const res = await apiGet<ChargerOutletsPayload>(`/api/charger/outlets?stationId=${trackedStation.stationId}`).catch(
             () => null
           );
           if (res) updateTrackedFromOutlets(trackedStation, res.outlets);
+          else markStale(trackedStation.stationId);
+        } else {
+          markStale();
         }
       }
     } catch (err) {
+      markStale();
       statusDot.className = 'chg-dot err';
       showError(`充电桩数据获取失败：${err instanceof Error ? err.message : String(err)}`);
       if (!loadedOnce) {
@@ -1150,8 +1168,9 @@ export function initCharger(): void {
     void loadStations();
   });
 
-  btnAuto.addEventListener('click', () => {
-    autoRefresh = !autoRefresh;
+  const setAutoRefresh = (enabled: boolean): void => {
+    autoRefresh = enabled;
+    renderTracker();
     btnAuto.classList.toggle('on', autoRefresh);
     btnAuto.textContent = autoRefresh ? '自动刷新 ✓' : '自动刷新';
     if (autoTimer !== null) {
@@ -1165,17 +1184,23 @@ export function initCharger(): void {
         }
       }, 30_000);
     }
+  };
+
+  btnAuto.addEventListener('click', () => {
+    setAutoRefresh(!autoRefresh);
+    if (autoRefresh) void loadStations();
   });
 
   const onActivate = () => {
-    if (!root.classList.contains('active')) return;
-    if (!loadedOnce) {
+    if (!root.classList.contains('active') || document.hidden) return markStale();
+    if (!loadedOnce || autoRefresh) {
       void loadStations();
     } else if (mode === 'map' && !selectedStation) {
       requestAnimationFrame(() => renderMapViewport());
     }
   };
 
+  document.addEventListener('visibilitychange', onActivate);
   const obs = new MutationObserver(onActivate);
   obs.observe(root, { attributes: true, attributeFilter: ['class'] });
   const themeObs = new MutationObserver(() => {

@@ -2206,3 +2206,49 @@ it('Android finds only the current student timetable entry, including late forms
     </script></body></html>`;
   checkInBrowser(html, 'pass', ['--virtual-time-budget=30000']);
 });
+
+it('tracks only one charging session and keeps demo tiles local', { skip: !browser }, () => {
+  const html = renderDashboardHtml({ nonce, demo: true });
+  const mock = `<script nonce="${nonce}">
+    window.fetch = async () => ({ok:true,json:async()=>({ok:true,data:{brief:${JSON.stringify(snapshot.brief)},health:'active',courses:[]}})});
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const find = s => document.querySelector(s);
+      const wait = () => new Promise(resolve => setTimeout(resolve, 30));
+      const click = async s => { find(s).click(); await wait(); };
+      const check = text => {
+        if (!find('.chg-tracker').textContent.includes(text)) throw Error('missing ' + text);
+      };
+      try {
+        let tick, status = 2, powerW = 150, fail = false;
+        const interval = window.setInterval.bind(window);
+        window.setInterval = (fn, ms) => ms === 30000 ? (tick = fn, 999999) : interval(fn, ms);
+        window.__uestcApi = async path => {
+          if (path.endsWith('/stations')) return {stations:[{stationId:1,stationName:'demo',freeNum:0,
+            totalSlots:1,address:'demo',latitude:30.74,longitude:103.92,distance:100}]};
+          if (fail) throw Error('offline');
+          return {stationId:1,counts:{busy:1,free:0,broken:0},outlets:[
+            {status,serial:1,outletNo:'test1',powerW,fee:1,usedMin:20}]};
+        };
+        await click('[data-view="charger"]');
+        if (!find('.chg-map-stage') || find('.chg-map-tile')) throw Error('demo map');
+        await click('.chg-seg-btn:last-child');
+        await click('.chg-mini-btn.accent');
+        await click('.chg-my-btn');
+        check('实时监控中');
+        const poll = async () => { tick(); await wait(); };
+        await poll(); check('已采样 2 次');
+        fail = true; await poll(); check('数据待更新');
+        fail = false; await poll(); check('已采样 3 次');
+        status = 1; await poll(); check('疑似异常断电');
+        status = 2; powerW = 42; await poll(); check('疑似异常断电'); check('150W');
+        await click('.chg-my-btn'); check('42W'); check('已采样 1 次');
+        await click('.chg-btn.on'); check('自动刷新已暂停');
+        document.body.textContent = 'charger passed';
+      } catch (e) { document.body.textContent = e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'charger passed', ['--virtual-time-budget=3000']);
+});
