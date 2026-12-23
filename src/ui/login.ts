@@ -71,7 +71,7 @@ export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now)
         try {
           await auth.loginWithPassword(input.username, input.password, { force: true, rememberPassword: false });
         } catch (err) {
-          if (http202Outcome(err)) throw err;
+          if (http202Outcome(err) || (err instanceof AppError && err.kind === 'config')) throw err;
           if (!(err instanceof AppError) || err.kind !== 'mfa_required') {
             failures.push(now());
             throw new AppError('login', '学校账号登录未完成，请检查登录信息和网络，或改用微信扫码。');
@@ -125,7 +125,7 @@ export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now)
         checkFailures();
         try { await auth.mfaVerify({methodId:method.id,code:payload.code,trustDevice:false}); }
         catch (err) {
-          if (http202Outcome(err)) throw err;
+          if (http202Outcome(err) || (err instanceof AppError && err.kind === 'config')) throw err;
           failures.push(now());
           throw new AppError('login','未能完成验证，请检查动态码与有效期');
         } finally { payload.code = ''; }

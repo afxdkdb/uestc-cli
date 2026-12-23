@@ -50,7 +50,7 @@ it('guards dashboard login, never returns QR links and restores data only to the
     assert.equal((await post('account')).status, 404, 'account form is only available in the APK');
     auth.startWechatLogin = async () => ({ qrUrl: 'https://example.org/demo', qrAscii: '', mode: 'login' });
     auth.pollWechatOnceAndFinish = async () => {
-      store.clearAcademicCache();
+      auth.finishDashboardReauth();
       return { status: 'authenticated' };
     };
     for (const next of ['owner', 'other']) {
@@ -80,6 +80,38 @@ it('guards dashboard login, never returns QR links and restores data only to the
       assert.equal((await post('poll', id)).status, 400);
       assert.equal(!!store.loadAcademicCache().schedule, next === 'owner');
     }
+
+    // Simulate another instance changing the saved session while this one is signing in.
+    const start = await post('start');
+    const before = headers.Cookie;
+    const save = store.loadSession.bind(store);
+    store.loadSession = () => ({ ...save(), principal:'unrelated-account' });
+    const unconfirmed = await post('poll', JSON.parse(start.body).data.id);
+    assert.equal(unconfirmed.status, 500);
+    assert.match(unconfirmed.body, /本机.*保存/);
+    assert.doesNotMatch(unconfirmed.body, /unrelated-account|example|authenticated/);
+    headers.Cookie = unconfirmed.headers['set-cookie']![0]!.split(';')[0]!;
+    assert.equal((await rawHttpGet(server.port, '/', {Cookie:before})).status, 401);
+    assert.equal((await rawHttpGet(server.port, '/api/session', headers)).status, 500);
+    assert.equal((await rawHttpGet(server.port, '/api/eams/sync', headers, 'POST')).status, 500);
+    store.loadSession = save;
+    store.saveAcademicCache({ v:1, principal:'other', schedule:{ semesterId:'1', syncedAt:42, courses:[] } });
+    const savedWrite = store.saveSession.bind(store);
+    const writeStart = await post('start');
+    store.saveSession = () => { throw Error('test-private-path'); };
+    const failedWrite = await post('poll', JSON.parse(writeStart.body).data.id);
+    assert.equal(failedWrite.status, 500);
+    assert.match(failedWrite.body, /已暂停同步/);
+    assert.doesNotMatch(failedWrite.body, /test-private-path|authenticated/);
+    assert.equal(store.loadAcademicCache().schedule?.syncedAt,42);
+    headers.Cookie = failedWrite.headers['set-cookie']![0]!.split(';')[0]!;
+    assert.equal((await rawHttpGet(server.port, '/api/academic/route', headers)).status, 500);
+    store.saveSession = savedWrite;
+    const retry = await post('start');
+    const recovered = await post('poll', JSON.parse(retry.body).data.id);
+    assert.equal(recovered.status,200);
+    headers.Cookie = recovered.headers['set-cookie']![0]!.split(';')[0]!;
+    assert.equal(await health(),'unknown');
   } finally {
     await server.close();
     fs.rmSync(dir, { recursive: true, force: true });

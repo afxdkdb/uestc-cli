@@ -130,9 +130,28 @@ export class UestcAuth {
     return this.state.principal;
   }
 
-  private resetAccountLocalCaches(): void {
+  // A different account or a stale file must not confirm the just-completed login.
+  hasSavedLogin(): boolean {
+    try {
+      const host = new URL(this.authBase).hostname;
+      const ticket = this.cookies.getCookieValue('CASTGC', host);
+      if (!ticket || this.state.pendingWechat || this.state.pendingReauth) return false;
+      const saved = this.store.loadSession();
+      if (saved.principal !== this.state.principal || saved.pendingWechat || saved.pendingReauth ||
+          !Number.isFinite(saved.updatedAt) || saved.updatedAt < this.state.updatedAt) return false;
+      const cookies = new CookieJar();
+      cookies.load(saved.cookies);
+      return cookies.getCookieValue('CASTGC', host) === ticket;
+    } catch {
+      return false;
+    }
+  }
+
+  private resetAccountLocalCaches({ saveSession = false } = {}): void {
     delete this.state.readySubsystems;
     delete this.state.cachedSemesters;
+    // If saving the replacement login fails, the previous account still owns its files.
+    if (saveSession) this.persist();
     this.store.clearAcademicCache();
     this.store.clearPowerHistory();
   }
@@ -189,7 +208,12 @@ export class UestcAuth {
       cookies: this.cookies.serialize(),
       updatedAt: Date.now(),
     };
-    this.store.saveSession(this.state);
+    try {
+      this.store.saveSession(this.state);
+    } catch (err) {
+      if (err instanceof AppError && err.kind === 'security') throw err;
+      throw new AppError('config', '本机登录状态保存失败，请检查配置目录的写入权限和磁盘空间。');
+    }
   }
 
   private async reportBfp(): Promise<void> {
@@ -403,8 +427,7 @@ export class UestcAuth {
     delete this.state.savedPassword;
     delete this.state.pendingReauth;
     delete this.state.pendingWechat;
-    this.resetAccountLocalCaches();
-    this.persist();
+    this.resetAccountLocalCaches({ saveSession: true });
   }
 
   async mfaVerify(options: {
@@ -528,7 +551,14 @@ export class UestcAuth {
 
   private async completeWechatCallback(pending: PendingWechatState, wxCode: string): Promise<void> {
     const callbackUrl = buildWechatCallbackUrl(pending, wxCode, this.authBase);
-    const resp = await this.http.get(callbackUrl, { channel: 'wechat' });
+    // Only a primary login needs a new ticket. Keep the school's existing MFA context intact.
+    let callback = this.http;
+    if (pending.mode !== 'reauth') {
+      const cookies = new CookieJar();
+      cookies.load(this.cookies.serialize().filter(c => c.name !== 'CASTGC'));
+      callback = this.http.clone({ cookies });
+    }
+    const resp = await callback.get(callbackUrl, { channel: 'wechat' });
     assertAuthResponse(resp, this.authBase);
 
     if (pending.mode === 'reauth') {
@@ -551,6 +581,7 @@ export class UestcAuth {
 
     if (isReauthUrl(resp.url)) {
       const ctx = parseReauthPage(resp.body);
+      this.cookies.load(callback.cookies.serialize());
       this.state.pendingReauth = ctx;
       delete this.state.pendingWechat;
       this.persist();
@@ -568,7 +599,7 @@ export class UestcAuth {
       throw new AppError('login', '微信扫码回调后仍停留在登录页，请确认微信已绑定统一身份认证');
     }
 
-    if (!this.cookies.hasCookie('CASTGC', new URL(this.authBase).hostname)) {
+    if (!callback.cookies.getCookieValue('CASTGC', new URL(this.authBase).hostname)) {
       const bodyPreview = sanitizeExternalText(stripHtmlTags(resp.body), 160);
       const isUnboundWechat =
         bodyPreview.includes('首次使用微信联合登录') || bodyPreview.includes('进行绑定校验');
@@ -589,6 +620,7 @@ export class UestcAuth {
     }
 
     // 微信换号登录成功后清除旧账号遗留的子系统 Cookie（仅保留认证主机与受信任 BFP）及本地缓存
+    this.cookies.load(callback.cookies.serialize());
     this.finishDashboardReauth();
   }
 
