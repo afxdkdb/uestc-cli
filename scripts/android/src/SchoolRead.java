@@ -50,7 +50,7 @@ final class SchoolRead {
             "if(stop){delete window[key];ctl.abort();return}return state}});" +
             "(" + source + ")(" + JSONObject.quote(term) + ",n=>state=step=n,ctl.signal)" +
             ".then(data=>{const s=JSON.stringify(data);state=s.length<=160000?s:'format'})" +
-            ".catch(e=>{state=step+':'+(['identity','denied','verify','term','format','entryMissing','entryEmpty','entryScripts','entryConflict','entryInvalid','entryMixed','entryBranches'].includes(e.message)?e.message:'network')});" +
+            ".catch(e=>{state=step+':'+(['identity','denied','verify','incomplete','term','format','entryMissing','entryEmpty','entryScripts','entryConflict','entryInvalid','entryMixed','entryBranches'].includes(e.message)?e.message:'network')});" +
             "return true})()";
         timer.postDelayed(timeout, 48000);
         timer.postDelayed(stalled, 15000);
@@ -75,7 +75,7 @@ final class SchoolRead {
             if (value instanceof String) {
                 String result = (String)value;
                 // Even a response faster than one poll must identify the failed step.
-                if (result.matches("[0-9]:(identity|denied|verify|term|format|network|entryMissing|entryEmpty|entryScripts|entryConflict|entryInvalid|entryMixed|entryBranches)")) {
+                if (result.matches("[0-9]:(identity|denied|verify|incomplete|term|format|network|entryMissing|entryEmpty|entryScripts|entryConflict|entryInvalid|entryMixed|entryBranches)")) {
                     progress.accept(result.charAt(0) - '0');
                     result = result.substring(2);
                 }

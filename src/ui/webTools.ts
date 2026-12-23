@@ -103,7 +103,7 @@ export const webTools = String.raw`
     bar.hidden = !why || notice === dismissedSchool;
     if (bar.hidden || bar.dataset.notice === notice) return;
     bar.dataset.notice = notice;
-    const needsCheck = /安全验证|HTTP 202/.test(why);
+    const needsCheck = info.http202 === 'verification' || (!info.http202 && why.includes('学校要求安全验证'));
     bar.replaceChildren(node('strong', needsCheck ? '教务自动同步需要验证' : '教务自动同步未完成'),
       node('span', why), node('span', '课表 ' + fmt(stamps.schedule) + ' · 考表 ' + fmt(stamps.exams)));
     if (needsCheck) {
@@ -130,7 +130,7 @@ export const webTools = String.raw`
         : '已同步 ' + count + ' ' + unit;
       const tag = node('span', name + ' · ' + status, missing ? 'sync-warn' : 'sync-ok');
       bar.append(tag);
-      if (missing && !failure && !warnings.some(w => w.includes('HTTP 202'))) {
+      if (missing && !failure && !result?.http202 && !warnings.some(w => w.includes('HTTP 202'))) {
         const retry = btn('重试' + name, async () => {
           retry.disabled = true;
           try {

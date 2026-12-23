@@ -1966,6 +1966,25 @@ it('combines duplicate notices, snoozes without marking read and keeps desktop r
   `);
 });
 
+it('does not turn an incomplete automatic or partial exam response into a captcha prompt', {skip: !browser}, () => {
+  exerciseWorkspace(`
+    const status = field('schoolStatus');
+    expect(!status.hidden && status.textContent.includes('HTTP 202'),'auto error missing');
+    expect(!status.textContent.includes('验证') && !q('#schoolStatus a'),'unexpected auto captcha');
+    field('btnSync').click();
+    await ready(()=>!field('btnSync').disabled && !field('problem').hidden,'partial feedback');
+    expect(field('problem').textContent.includes('HTTP 202'),'missing outcome');
+    expect(!q('#problem a') && !field('problem').textContent.includes('验证'),'partial response mislabeled');
+    expect(field('syncReport').textContent.includes('已同步 2 条'),'partial course count');
+    expect(requests.filter(p=>p==='/api/eams/sync').length===1,'unexpected replay');
+  `, 1440, `
+    delete dashboard.mode;
+    dashboard.academic={autoSync:true,mode:'direct',http202:'incomplete',message:'暂未取得完整数据（HTTP 202）'};
+    pages['/api/eams/sync']={semesterId:'42', coursesSynced:2, examsSynced:0, http202:'incomplete',
+      warnings:['考表同步失败：暂未取得完整数据（HTTP 202）']};
+  `);
+});
+
 it('links classroom gaps, cross-campus trips, sync recovery and the account change journal', {skip:!browser}, () => {
   exerciseWorkspace(`
     expect(field('dayGuide').textContent.includes('清水河 → 沙河'),'cross-campus direction: '+field('dayGuide').textContent);
@@ -2163,12 +2182,17 @@ it('Android stops at the first verification page without requesting other tables
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const source = fs.readFileSync(path.join(root, 'scripts/android/sync-school.js'), 'utf8');
   const sync = new Script('(' + source + ')("2026-2027-1")');
-  for (const [status, message] of [[202, 'verify'], [401, 'verify'], [403, 'denied'], [503, 'network']] as const) {
+  for (const [status, message, payload] of [
+    [202, 'incomplete', ''], [202, 'incomplete', '{"status":"pending"}'],
+    [202, 'incomplete', '<script>请完成安全验证</script>'],
+    [202, 'verify', '<p>请完成人机验证</p>'], [202, 'verify', '{"message":"请完成安全验证"}'],
+    [401, 'verify', ''], [403, 'denied', ''], [503, 'network', ''],
+  ] as const) {
     let calls = 0;
     const run = (origin: string, body: string) => sync.runInNewContext({
       URL, location: { origin, pathname: '/eams/home.action' },
       document: { title: '本科教务系统', body: { innerText: body }, querySelector: () => null },
-      fetch: async () => { calls++; return { status }; },
+      fetch: async () => { calls++; return { status, text: async () => payload }; },
     });
     const home = 'https://eams.uestc.edu.cn';
     await assert.rejects(run(home + '.example.org', '首页'), /verify/);
@@ -2210,7 +2234,7 @@ it('Android uses an unambiguous EAMS account header and checks the live account 
           'courseTableForStd!courseTable.action': 'activity = new TaskActivity("1","T","2","sample(C01)","3","R","01110"); index = 1 * unitCount + 1;',
           'stdExamTable!examTable.action': '暂无数据',
         };
-        return { status: challenge || !bodies[path] ? 202 : 200, text: async () => bodies[path] };
+        return { status: challenge || !bodies[path] ? 202 : 200, text: async () => challenge ? '请完成验证' : (bodies[path] || '') };
       },
     });
   }
@@ -2317,7 +2341,7 @@ it('Android reads the standalone student selector without treating empty term co
         paths.push(key);
         if (key === 'home.action') return new Response('<a>示例同学(100000000001)</a> 本科 <a>退出</a>');
         if (key === 'publicSearch.action') {
-          if (mode === 'challenge') return new Response('', {status:202});
+          if (mode === 'challenge') return new Response('请完成验证', {status:202});
           return new Response(menu);
         }
         if (key === 'courseTableForStd!courseTable.action' &&
@@ -2379,7 +2403,7 @@ it('Android finds only the current student timetable entry, including late forms
         if (key === 'publicSearch.action') return new Response(menu);
         if (cookie !== 'semester.id=345; Path=/eams; Secure; SameSite=Lax') throw Error('term cookie');
         if (key === 'courseTableForStd.action') {
-          if (mode === 'challenge') return new Response('', {status:202});
+          if (mode === 'challenge') return new Response('请完成验证', {status:202});
           if (mode === 'fresh') return new Response(form);
           if (mode === 'late') setTimeout(() => document.body.insertAdjacentHTML('beforeend',form), 500);
           return new Response(header);

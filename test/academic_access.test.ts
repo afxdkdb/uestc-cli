@@ -30,6 +30,50 @@ function fixture(fetchImpl: FetchLike, useWebVpn = false) {
 }
 const challenge = (e: unknown) => e instanceof AppError && e.kind === 'captcha' && e.details?.status === 202;
 
+const incomplete = (e: unknown) => e instanceof AppError && e.kind === 'service' && e.details?.status === 202 &&
+  !/验证码|安全验证|人机验证/.test(e.message);
+
+it('requires an explicit verification prompt and stops on every 202 without replay or disclosure', async () => {
+  for (const [body, expected] of [
+    ['', incomplete],
+    ['{"state":"accepted","request":"PRIVATE_FIXTURE"}', incomplete],
+    ['<script>请完成安全验证</script><p>处理中</p>', incomplete],
+    ['<!-- 请完成验证 --><style>请先进行人机验证</style>', incomplete],
+    ['<table><tr><td>课程</td><td>PRIVATE_FIXTURE</td></tr></table>', incomplete],
+    ['暂时不需要验证', incomplete],
+    ['<h1>安全验证</h1>', challenge],
+    ['<p>请先完成 <strong>人机验证</strong> 后继续</p>', challenge],
+    ['{"message":"请完成访问验证"}', challenge],
+    ['Please verify you are human.', challenge],
+  ] as const) {
+    let requests = 0;
+    const {deps,writes} = fixture(async () => {
+      requests++;
+      return new Response(body, {status:202});
+    });
+    await assert.rejects(deps.eams.syncAcademicCache(), e => {
+      assert.ok(expected(e));
+      assert.doesNotMatch(JSON.stringify(e), /PRIVATE_FIXTURE/);
+      return true;
+    });
+    await assert.rejects(deps.eams.getGrades({ all:true }), expected);
+    assert.equal(requests, 1);
+    assert.deepEqual(writes, []);
+  }
+});
+
+it('keeps one route on an incomplete probe and does not send a second request', async () => {
+  let requests = 0;
+  const {deps} = fixture(async () => {
+    requests++;
+    return new Response('{"status":"processing"}', {status:202});
+  });
+  const access = createAcademicAccess(deps);
+  await assert.rejects(access.service(), incomplete);
+  await assert.rejects(access.service(), incomplete);
+  assert.equal(requests, 1);
+});
+
 it('uses one anonymous reachability check for concurrent academic reads and shares only the academic WebVPN service', async () => {
   let probes = 0;
   const { deps } = fixture(async (url, options) => {
@@ -95,7 +139,7 @@ it('selects direct for a network timeout only, never for a TLS error or a gatewa
   let probes = 0;
   const blocked = fixture(async () => {
     probes++;
-    return new Response('verification', { status: 202 });
+    return new Response('请完成安全验证', { status: 202 });
   });
   const access = createAcademicAccess(blocked.deps);
   await assert.rejects(access.service(), challenge);
@@ -135,7 +179,7 @@ it('stops a batch on a 202 at a login URL, preserves the cache and suppresses re
         headers: { location: 'https://idas.uestc.edu.cn/authserver/login' },
       });
     }
-    return new Response('authserver pwdEncryptSalt', { status: 202 });
+    return new Response('authserver pwdEncryptSalt 请完成安全验证', { status: 202 });
   });
   await assert.rejects(deps.eams.syncAcademicCache(), challenge);
   await assert.rejects(deps.eams.getGrades({ all: true }), challenge);
@@ -184,7 +228,7 @@ it('aborts the individual EAMS menu or course request when the dashboard disconn
   }
 });
 
-it('requires an authenticated same-origin route change and reports a blocked WebVPN sync as a failure', async () => {
+it('requires an authenticated same-origin route change and reports an incomplete WebVPN sync as a failure', async () => {
   let count = 0;
   const { deps, writes } = fixture(async (url) => {
     count++;
@@ -211,9 +255,11 @@ it('requires an authenticated same-origin route change and reports a blocked Web
     assert.equal((await fetch(route + 'x', options)).status, 400);
     assert.equal((await fetch(route, options)).status, 200);
     const resp = await fetch(ui.baseUrl + '/api/eams/sync', options);
-    const data = (await resp.json()) as { ok: boolean; error: { kind: string; message: string } };
+    const data = (await resp.json()) as { ok: boolean; error: { kind: string; message: string; http202: string } };
     assert.equal(data.ok, false);
-    assert.equal(data.error.kind, 'captcha');
+    assert.equal(data.error.kind, 'service');
+    assert.equal(data.error.http202, 'incomplete');
+    assert.doesNotMatch(data.error.message, /验证/);
     assert.match(data.error.message, /WebVPN.*202/);
     assert.equal(count, 1);
     assert.equal(writes.length, 0);

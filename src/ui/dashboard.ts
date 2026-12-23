@@ -769,7 +769,7 @@ ${bootstrapCode}
     const resp = await fetch(path, { credentials: 'same-origin', signal });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
-      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind});
+      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind, http202:j.error?.http202});
     }
     return j.data;
   }
@@ -783,7 +783,7 @@ ${bootstrapCode}
     });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
-      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind});
+      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind, http202:j.error?.http202});
     }
     return j.data;
   }
@@ -1846,7 +1846,7 @@ ${bootstrapCode}
       if (syncResult) desk.syncFeedback(syncResult);
       if (warning) {
         $('problem').textContent = warning;
-        if (warning.includes('HTTP 202')) academicHelp($('problem'), {kind:'captcha',message:warning});
+        if (syncResult?.http202 === 'verification') academicHelp($('problem'), {kind:'captcha',message:warning});
         $('problem').hidden = false;
       }
       if (type === 'refresh' && !data.local) await desk?.refreshMailbox();

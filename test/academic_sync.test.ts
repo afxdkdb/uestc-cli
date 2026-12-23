@@ -18,7 +18,8 @@ function setup() {
     getSchedule: async (options: Record<string, unknown>) => {
       state.reads++;
       assert.deepEqual(options, { refresh: true, preview: true, requireResults: true, semesterId: label });
-      if (state.problem === 'captcha') throw new AppError('captcha', '202');
+      if (state.problem === 'captcha') throw new AppError('captcha', '202', {details:{status:202}});
+      if (state.problem === 'pending') throw new AppError('service', '202', {details:{status:202}});
       return { semesterId: '42', fromCache: false, courses: [{ courseName: 'example' }] };
     },
     getExams: async (options: Record<string, unknown>) => {
@@ -30,6 +31,7 @@ function setup() {
         semesterId: '42',
         examType: 'all',
       });
+      if (state.problem === 'pendingExam') throw new AppError('service', '202', {details:{status:202}});
       if (state.problem === 'account') state.account = 'another';
       if (state.problem === 'edit') delete cache.calendar;
       if (state.problem === 'service') throw new AppError('service', 'unavailable');
@@ -128,6 +130,8 @@ it('protects both tables on failed, cached, empty, concurrent or cross-account r
     'cache',
     'edit',
     'captcha',
+    'pending',
+    'pendingExam',
     'expired',
     'busy',
     'stopped',
@@ -150,6 +154,18 @@ it('protects both tables on failed, cached, empty, concurrent or cross-account r
     if (problem === 'captcha') {
       assert.equal(state.reads, 3);
       assert.match(app.info().message, /安全验证/);
+      assert.equal(app.info().http202, 'verification');
+    }
+    if (problem.startsWith('pending')) {
+      assert.equal(state.reads, problem === 'pending' ? 3 : 4);
+      assert.match(app.info().message, /HTTP 202/);
+      assert.doesNotMatch(app.info().message, /验证/);
+      assert.equal(app.info().http202, 'incomplete');
+      state.problem = '';
+      await app.check(time + 2 * interval);
+      assert.equal(state.writes, 3);
+      assert.equal(app.info().http202, undefined);
+      assert.equal(app.info().message, '');
     }
     if (['expired', 'stopped', 'busy'].includes(problem)) assert.equal(state.reads, 2);
   }

@@ -20,7 +20,7 @@ import type { AddressInfo } from 'node:net';
 import { createInterface } from 'node:readline';
 import type { UestcAuth } from '../auth/idas.js';
 import type { AcademicCacheStore } from '../core/config.js';
-import { AppError, isAppError } from '../core/errors.js';
+import { AppError, http202Outcome, isAppError } from '../core/errors.js';
 import { parseIsoDate, renderIcs, writeIcsFile } from '../core/ics.js';
 import { sanitizeJsonValue, writeDiag } from '../core/output.js';
 import { maskIdentifier } from '../core/redact.js';
@@ -172,6 +172,7 @@ function sendError(
       error: {
         kind: appErr.kind,
         message: appErr.message,
+        http202: http202Outcome(appErr),
         ...(appErr.hint ? { hint: appErr.hint } : {}),
       },
     },

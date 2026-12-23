@@ -4,6 +4,8 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+- Distinguish incomplete HTTP 202 responses from explicit verification prompts on desktop and mobile. Stop both safely without overwriting cached schedules or replaying requests.
+
 - Restore dashboard routes, term filters and calendar state. Locate upcoming lessons, switch to daily schedules on narrow screens and show separate academic sync results.
 - Connect free periods and shuttle advice to the schedule. Add review progress, a degree planner, draft credit estimates and an account-specific change history.
 - Add the unified message reader, reminder controls, spending and energy trends, and the UESTC training portal shortcut.

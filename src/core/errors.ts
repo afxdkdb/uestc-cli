@@ -49,6 +49,13 @@ export class AppError extends Error {
   }
 }
 
+export type Http202Outcome = 'verification' | 'incomplete';
+
+export function http202Outcome(err: unknown): Http202Outcome | undefined {
+  if (!(err instanceof AppError) || err.details?.status !== 202) return undefined;
+  return err.kind === 'captcha' ? 'verification' : 'incomplete';
+}
+
 export function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }
