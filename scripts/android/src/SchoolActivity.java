@@ -248,6 +248,10 @@ public final class SchoolActivity extends Activity {
                     retry("没有找到唯一的本学期编号。请核对「学年学期」，再点「重新同步」。本地安排未变。");
                     return;
                 }
+                if ("incomplete".equals(result)) {
+                    retry(stage + "暂未收到完整数据（HTTP 202）。本地安排未变，请稍后重试。");
+                    return;
+                }
                 if ("verify".equals(result)) {
                     if (step == 0) {
                         retry("请在学校网页完成验证，再点右上角「继续同步」。");

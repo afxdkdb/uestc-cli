@@ -59,7 +59,8 @@ it('rejects untrusted continuations, repeated login notices and gateway response
     assert.deepEqual(test.ready, []);
   }
   for (const [next, kind] of [
-    [new Response('verification', { status: 202 }), 'captcha'],
+    [new Response('请完成验证', { status: 202 }), 'captcha'],
+    [new Response('pending', { status: 202 }), 'service'],
     [new Response(notice(login)), 'service'],
     [new Response('', { status: 403 }), 'security'],
   ] as const) {

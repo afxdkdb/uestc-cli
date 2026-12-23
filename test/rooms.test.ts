@@ -109,12 +109,12 @@ it('discards partial pages and permits a later fresh lookup', async () => {
   assert.equal(calls.length, 5);
 });
 
-it('stops on a denied or challenged page and never silently drops a building filter', async () => {
+it('stops on a denied or incomplete page and never silently drops a building filter', async () => {
   for (const status of [403, 202]) {
     const { eams, calls } = fixture([menu, page([lesson], 1, 1, 2), status]);
     await assert.rejects(
       eams.queryFreeClassrooms({ date, campusId: '2' }),
-      (e) => e instanceof AppError && e.kind === (status === 403 ? 'security' : 'captcha')
+      (e) => e instanceof AppError && e.kind === (status === 403 ? 'security' : 'service')
     );
     assert.equal(calls.length, 3);
     assert.equal(calls[1]?.body.get('lesson.campus.id'), '2');

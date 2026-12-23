@@ -2,6 +2,7 @@ export const phoneSync = String.raw`
   const webInterval = 6 * 3600000;
   const webErrors = {
     verify:'教务系统需要重新验证，自动同步已暂停。',
+    incomplete:'教务系统暂未返回完整数据（HTTP 202），已保留原课表和考表，请稍后再试。',
     denied:'学校未授权本次教务查询，请在学校页面核实权限。',
     identity:'无法核实教务学号，请检查学校登录账号。',
     format:'教务表格不完整，已保留上次安排。',
@@ -13,7 +14,8 @@ export const phoneSync = String.raw`
   const schoolPause = () => read(owner + '-school-pause', null);
   function showSchoolIssue(message, renew) {
     const panel = $('problem');
-    const button = btn(renew ? '重新验证并同步' : '重新同步', () => syncPhone(renew), 'primary');
+    const actionLabel = renew && message !== webErrors.incomplete ? '重新验证并同步' : '重新同步';
+    const button = btn(actionLabel, () => syncPhone(renew), 'primary');
     const settings = btn('同步设置', () => open('settings'));
     panel.replaceChildren(box('phone-academic-help', node('strong','教务同步未完成'), node('span', message),
       flex(button, settings, btn('手动导入', () => openAcademicImport()))));

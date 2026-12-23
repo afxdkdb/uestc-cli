@@ -5,7 +5,7 @@ import {
   type SubsystemManager,
 } from '../auth/subsystem.js';
 import type { AcademicCacheStore } from '../core/config.js';
-import { AppError } from '../core/errors.js';
+import { AppError, http202Outcome, type Http202Outcome } from '../core/errors.js';
 import type { SafeHttpClient, SafeResponse } from '../core/http.js';
 import {
   decodeHtmlEntities,
@@ -774,23 +774,24 @@ function checkEamsResponse(response: SafeResponse) {
   }
 }
 
-function needsUserAction(err: unknown) {
-  return err instanceof AppError && ['captcha', 'unauthenticated', 'mfa_required', 'security'].includes(err.kind);
+export function stopsAcademicBatch(err: unknown) {
+  return err instanceof AppError && (http202Outcome(err) !== undefined ||
+    ['captcha', 'unauthenticated', 'mfa_required', 'security'].includes(err.kind));
 }
 
 export class EamsService {
-  private challenge?: { until: number; error: AppError; owner: string | undefined };
+  private pausedRead?: { until: number; error: AppError; owner: string | undefined };
 
   private async read<T>(query: () => Promise<T>): Promise<T> {
     const owner = this.auth.getPrincipal();
-    if (this.challenge && this.challenge.owner === owner && Date.now() < this.challenge.until) {
-      throw this.challenge.error;
+    if (this.pausedRead && this.pausedRead.owner === owner && Date.now() < this.pausedRead.until) {
+      throw this.pausedRead.error;
     }
     try {
       return await this.subsystems.withReadRetry('eams', query);
     } catch (error) {
-      if (error instanceof AppError && error.kind === 'captcha' && error.details?.status === 202) {
-        this.challenge = { owner, until: Date.now() + 60000, error };
+      if (error instanceof AppError && http202Outcome(error)) {
+        this.pausedRead = { owner, until: Date.now() + 60000, error };
       }
       throw error;
     }
@@ -1214,15 +1215,17 @@ export class EamsService {
     coursesSynced: number;
     examsSynced: number;
     warnings: string[];
+    http202?: Http202Outcome;
   }> {
     const warnings: string[] = [];
+    let http202: Http202Outcome | undefined;
     let semestersCount = this.auth.getCachedSemesters()?.items.length ?? 0;
     let listSemFailed = false;
     try {
       const list = await this.listSemesters();
       semestersCount = list.length;
     } catch (err) {
-      if (needsUserAction(err)) throw err;
+      if (stopsAcademicBatch(err)) throw err;
       listSemFailed = true;
       warnings.push(`学期表同步失败：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -1242,7 +1245,7 @@ export class EamsService {
       const s = await this.getSchedule({ semesterId: targetSem, refresh: true, activate: !semesterId });
       coursesSynced = s.count;
     } catch (err) {
-      if (needsUserAction(err)) throw err;
+      if (stopsAcademicBatch(err)) throw err;
       warnings.push(`课表同步失败：${err instanceof Error ? err.message : String(err)}`);
     }
     await new Promise((r) => setTimeout(r, 800));
@@ -1250,7 +1253,8 @@ export class EamsService {
       const e = await this.getExams({ semesterId: targetSem, examType, refresh: true, activate: !semesterId });
       examsSynced = e.count;
     } catch (err) {
-      if (!coursesSynced && needsUserAction(err)) throw err;
+      if (!coursesSynced && stopsAcademicBatch(err)) throw err;
+      http202 = http202Outcome(err);
       warnings.push(`考表同步失败：${err instanceof Error ? err.message : String(err)}`);
     }
     return {
@@ -1259,6 +1263,7 @@ export class EamsService {
       coursesSynced,
       examsSynced,
       warnings,
+      ...(http202 ? { http202 } : {}),
     };
   }
 

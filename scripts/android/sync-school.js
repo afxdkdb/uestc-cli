@@ -29,7 +29,25 @@ async function syncSchool(label, report = () => {}, signal) {
       ...(fields ? { method: 'POST', body: new URLSearchParams(fields) } : {})
     });
     if (response.status === 403) throw Error('denied');
-    if (response.status === 202 || response.status === 401 || response.type === 'opaqueredirect') throw Error('verify');
+    if (response.status === 202) {
+      // The shared Android/iOS reader is standalone. Only an explicit prompt warrants
+      // asking for verification. Never return an accepted response to the table parser.
+      const body = (await response.text()).trimStart().slice(0, 8192);
+      let text;
+      if (body.startsWith('{') || body.startsWith('[')) {
+        try { text = JSON.parse(body).message; } catch { throw Error('incomplete'); }
+        if (typeof text !== 'string') throw Error('incomplete');
+      } else {
+        text = body.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+          .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, ' ').replace(/<[^>]+>/g, ' ');
+      }
+      const prompt = text.trim().replace(/\s+/g, ' ');
+      if (/^(?:安全验证|人机验证|访问验证|验证码|verification required|security check)[。.!！:]?$/i.test(prompt) ||
+          /(?:请(?:先)?(?:完成|进行|通过)|^需要(?:先)?(?:完成|进行|通过)?)(?:安全|人机|访问)?验证|请(?:输入|填写)验证码/.test(prompt.replace(/\s/g, '')) ||
+          /\b(?:please verify (?:that )?you are (?:a )?human|please complete (?:the )?(?:security check|captcha))\b/i.test(prompt)) throw Error('verify');
+      throw Error('incomplete');
+    }
+    if (response.status === 401 || response.type === 'opaqueredirect') throw Error('verify');
     if (response.status !== 200) throw Error('network');
     const text = await response.text();
     if (text.length > 2 * 1024 * 1024) throw Error('format');

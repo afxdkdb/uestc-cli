@@ -225,7 +225,7 @@ export const syncTools = String.raw`
       applyAcademicData(b, data, key, saveImport);
       if ($('problem').dataset.module === key) $('problem').hidden = true;
     } catch (e) {
-      if (!saveImport && (key === 'schedule' || key === 'exams') && (e.kind === 'captcha' || e.kind === 'unauthenticated')) {
+      if (!saveImport && (key === 'schedule' || key === 'exams') && (e.kind === 'captcha' || e.kind === 'unauthenticated' || e.http202 === 'incomplete')) {
         const bar = $('problem');
         bar.hidden = false;
         bar.dataset.module = key;

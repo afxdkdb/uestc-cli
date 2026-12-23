@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AcademicCacheStore } from '../core/config.js';
-import { AppError } from '../core/errors.js';
+import { AppError, http202Outcome, type Http202Outcome } from '../core/errors.js';
 import { updateAcademic } from '../modules/eams.js';
 import { labelOf } from '../modules/terms.js';
 import type { UiServerDeps } from './server.js';
@@ -15,6 +15,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
   const access = deps.academicAccess!;
   let owner: string | undefined;
   let settings: Settings = { route: 'auto', enabled: false };
+  let http202: Http202Outcome | undefined;
   let timer: NodeJS.Timeout | undefined;
   let stopped = false,
     running = false,
@@ -29,6 +30,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     else access.set(settings.route);
     next = settings.completedAt ? settings.completedAt + SIX_HOURS : 0;
     message = '';
+    http202 = undefined;
   }
 
   function configure(mode: string | null, enabled: boolean, account: string) {
@@ -55,6 +57,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     running,
     completedAt: settings.completedAt || 0,
     message,
+    ...(http202 ? { http202 } : {}),
   });
 
   async function check(now = Date.now()) {
@@ -65,6 +68,8 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     const session = deps.auth.getState();
     if (session.pendingWechat && now - session.updatedAt < 6 * 60000) return;
     running = true;
+    http202 = undefined;
+    message = '';
     setBusy(true);
     next = now + SIX_HOURS;
     try {
@@ -124,10 +129,14 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
       next = syncedAt + SIX_HOURS;
       message = '';
     } catch (error) {
-      message =
-        error instanceof AppError && error.kind === 'captcha'
-          ? '学校要求安全验证，自动同步已暂停至下一周期，原记录未更改'
-          : '自动同步未完成，已保留原课表和考表';
+      http202 = http202Outcome(error);
+      if (error instanceof AppError && error.kind === 'captcha') {
+        message = '学校要求安全验证，自动同步已暂停至下一周期，原记录未更改';
+      } else if (http202 === 'incomplete') {
+        message = '教务系统暂未返回完整数据（HTTP 202），已保留原课表和考表，将在下一周期再试。';
+      } else {
+        message = '自动同步未完成，已保留原课表和考表';
+      }
     } finally {
       running = false;
       setBusy(false);

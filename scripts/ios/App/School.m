@@ -166,7 +166,7 @@ static BOOL syncPage(NSURL *url) {
          "return window.fetch(url,{...options,signal:job.controller.signal});};"
          "try { const read=((fetch)=>(%@\n))(request);"
          "return {value:JSON.stringify(await read(term,n=>job.step=n,job.controller.signal)),step:job.step}; } catch(e) {"
-         "return {step:job.step,value:['identity','denied','verify','term','format'].includes(e.message)?e.message:'network'}; }"
+         "return {step:job.step,value:['identity','denied','verify','incomplete','term','format'].includes(e.message)?e.message:'network'}; }"
          "finally { if(window.campusRead===job)delete window.campusRead; }",source];
 }
 - (void)readPage {
@@ -274,6 +274,9 @@ static BOOL syncPage(NSURL *url) {
     NSString *title = @"重新同步";
     self.guide.text = [self.stepTitle stringByAppendingString:
         [reason isEqual:@"network"] ? @"未完成，请检查网络后重试。" : @"时数据不完整，请核对账号和学期。"];
+    if ([reason isEqual:@"incomplete"]) {
+        self.guide.text = @"暂未收到完整数据（HTTP 202）。本地安排未变，请稍后重试。";
+    }
     if ([reason isEqual:@"verify"]) {
         if (self.step == 0) title = @"继续同步";
         else if (self.step >= 2 && self.step <= 4) {

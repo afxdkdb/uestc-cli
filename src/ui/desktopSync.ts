@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { UiServerDeps } from './server.js';
 import type { TraySink } from './tray.js';
 import { academicService } from './academicAccess.js';
-import { AppError } from '../core/errors.js';
+import { stopsAcademicBatch } from '../modules/eams.js';
 import { sessionHealth } from './login.js';
 
 // A check holds only hashed baselines in memory. Switching accounts starts a fresh baseline.
@@ -44,11 +44,7 @@ export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: 
           try {
             await task();
           } catch (error) {
-            if (
-              error instanceof AppError &&
-              ['captcha', 'unauthenticated', 'mfa_required', 'security'].includes(error.kind)
-            )
-              throw error;
+            if (stopsAcademicBatch(error)) throw error;
             synced = false;
           }
           if (!active()) return;
