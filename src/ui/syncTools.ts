@@ -7,6 +7,7 @@ export const syncTools = String.raw`
       .catch((e) => showToast(e.message));
   const updates = $('deskUpdates');
   function showUpdates() {
+    autoSchoolStatus();
     updates.replaceChildren();
     for (const [key, title] of [
       ['schedule', '课表'],
@@ -123,15 +124,15 @@ export const syncTools = String.raw`
       }
       stamps[key] = Date.now();
     } catch (e) {
-      moduleErrors.set(key, e.message);
+      if (b === state.brief) moduleErrors.set(key, e.message);
       throw e;
     } finally {
       pendingModules.delete(key);
-      refreshWarnings(b);
+      if (b === state.brief) refreshWarnings(b);
       showUpdates();
     }
   }
-  async function hydrate(connected) {
+  async function hydrate(connected, retained) {
     moduleErrors.clear();
     let health = connected ? 'checking' : 'signed-out';
     if (connected) {
@@ -157,6 +158,23 @@ export const syncTools = String.raw`
         )
       );
       return;
+    }
+    const current = state.brief;
+    if (retained && !__uestcClient.isSessionInactive(health)) {
+      for (const [key,field] of [['card','ecard'],['inbox','inbox'],['loans','loans'],['profile','displayName']]) {
+        if (current[field] == null && retained.brief[field] != null) {
+          current[field] = retained.brief[field];
+          stamps[key] = retained.stamps[key];
+        }
+      }
+      if (!state.notices.length && retained.notices.length) {
+        state.notices = retained.notices;
+        stamps.news = retained.stamps.news;
+      }
+      renderInboxView();
+      renderPowerView();
+      renderNoticePanels();
+      renderHeaderAndAlerts();
     }
     const tasks = list.map((k) => moduleLoad(k));
     renderKpis();
@@ -205,11 +223,23 @@ export const syncTools = String.raw`
       const data = await get('local');
       if (data.brief.principal !== b.principal) throw Error('账号已切换，请刷新页面');
       applyAcademicData(b, data, key, saveImport);
+      if ($('problem').dataset.module === key) $('problem').hidden = true;
+    } catch (e) {
+      if (!saveImport && (key === 'schedule' || key === 'exams') && (e.kind === 'captcha' || e.kind === 'unauthenticated')) {
+        const bar = $('problem');
+        bar.hidden = false;
+        bar.dataset.module = key;
+        bar.textContent = (key === 'schedule' ? '课表' : '考表') + '未更新。' +
+          (stamps[key] ? '已保留 ' + fmt(stamps[key]) + ' 的记录。' : '') + e.message;
+        academicHelp(bar, e);
+      }
+      throw e;
     } finally {
       setBusy(false);
     }
   }
   function applyAcademicData(b, data, key, saveImport) {
+      const before = previousAcademics();
       const previous = state.exams;
       state.exams = data.exams;
       for (const prop of [
@@ -238,6 +268,7 @@ export const syncTools = String.raw`
       }
       if (key !== 'exams') changeNotice(comparePlans(original, data.courses), true);
       applyLessons(data.courses);
+      compareAcademics(before);
       makeIndex();
       updateTrips();
       lastMinute = '';
@@ -276,6 +307,7 @@ export const syncTools = String.raw`
   document.addEventListener('visibilitychange', readAutoSync);
   setInterval(readAutoSync, 60000);
   function liveTable() {
+    drawTime();
     const next = archive ? null : index.find((e) => e.kind === '课程' && e.date + e.from > nowDay + nowTime);
     for (const n of document.querySelectorAll('.tt-block[data-start]')) {
       const from = Number(n.dataset.start),
@@ -330,6 +362,7 @@ export const syncTools = String.raw`
     liveTable();
     if (lastMinute === today + time) return;
     lastMinute = today + time;
+    checkLater();
     if (!busy) {
       checkExams();
       shiftReviews();
@@ -359,6 +392,7 @@ export const syncTools = String.raw`
       });
     state.clock = time;
     renderClassList($('todayClassesList'), classes, '今天');
+    dayGuide();
     renderExamsList($('todayExamsList'), b.upcomingExams);
     todayStrip();
     renderHeaderAndAlerts();
@@ -378,8 +412,10 @@ export const syncTools = String.raw`
     const b = data.brief;
     const key = b.principal && crypto.subtle ? 'uestc-campus-v1-' + (await digest(String(b.principal))) : '';
     if (key !== owner) {
+      moduleErrors.clear();
       document.dispatchEvent(new Event('selection-reset'));
       owner = key;
+      resetFeed();
       lastValues.clear();
       trayOnline = false;
       prefs = key ? read(owner, {}) : {};
@@ -416,6 +452,7 @@ export const syncTools = String.raw`
     startFocusClock();
     resetMailbox(key);
     applyLessons(state.courses);
+    restoreWorkspace();
     makeIndex();
     updateTrips();
     inboxTools();
@@ -425,7 +462,7 @@ export const syncTools = String.raw`
   }
   appearance();
   return {
-    loaded,
+    loaded, showFeedReader, leaveFeed, paintFeed, closeEmbedded, messageDates, previousAcademics, compareAcademics, dayGuide, routeKey, routeTo, saveWorkspace, centerToday, drawTime, expandWeek, syncFeedback, markTile,
     manualTheme,
     toolPage,
     calendarTasks,
@@ -439,6 +476,7 @@ export const syncTools = String.raw`
     openAcademicImport,
     dueSchoolSync, syncPhone, phoneConnected, schoolPause,
     pendingModules,
+    lastSyncTimes: () => ({...stamps}),
     moduleErrors,
     async switchAcademicVpn() {
       const account = owner;

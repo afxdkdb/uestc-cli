@@ -137,12 +137,14 @@ export const personalize = String.raw`
       accent: palette.map((x) => x[0]),
       paper: ['default', 'sky', 'mint', 'sun', 'purple'],
       font: ['normal', 'small', 'large'],
+      density: ['regular','compact'],
     })) {
       if (k in a) {
         ensure(choices.includes(a[k]));
         appearance[k] = a[k];
       }
     }
+    if (typeof a.foldHero === 'boolean') appearance.foldHero = a.foldHero;
     if ('hidden' in a) {
       ensure(Array.isArray(a.hidden) && a.hidden.length <= 4 && a.hidden.every((i) => [0, 1, 2, 3].includes(i)));
       appearance.hidden = a.hidden;

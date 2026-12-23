@@ -84,6 +84,7 @@ export const mailPanel = String.raw`
     }
   }
   function renderMail(message = '', expanded = false) {
+    paintFeed();
     const total = mailData?.total ?? state.brief.inbox?.unreadEmails;
     const head = flex(node('h3', '未读邮件'), chip(total == null ? '学生邮箱' : total + ' 封', 'accent'));
     mailArea.replaceChildren(head);
@@ -199,6 +200,7 @@ export const mailPanel = String.raw`
       if (!reading()) return;
       if (!data.text?.trim()) throw Error('邮件正文为空，未标为已读');
       $('noticeBody').textContent = data.text;
+      messageDates(item.subject, data.text, item.date);
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       if (!reading()) return;
       if (document.hidden) {

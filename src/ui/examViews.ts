@@ -52,12 +52,15 @@ export const examViews = `
     renderExamsList(box, visible);
   }
 
-  examView.addEventListener('click', () => {
-    calendarView = !calendarView;
+  function setExamView(show) {
+    calendarView = show;
     examView.replaceChildren(
       icon(calendarView ? 'list' : 'calendar'),
       calendarView ? '切换为列表显示' : '切换为日历显示'
     );
+  }
+  examView.addEventListener('click', () => {
+    setExamView(!calendarView);
     renderTermExams();
   });
 
@@ -71,9 +74,12 @@ export const examViews = `
 
   function examEvent(ex) {
     const when = ex.start ? ex.start + '–' + ex.end : ex.timeRange || '时间待定';
+    const daysLeft = (Date.parse(ex.day) - Date.parse(termToday)) / 86400000;
+    const remaining = !ex.finished && !ex.ongoing && Number.isFinite(daysLeft) && daysLeft >= 0
+      ? daysLeft === 0 ? '今天' : daysLeft === 1 ? '明天' : '还有 ' + daysLeft + ' 天' : '';
     const location = [ex.address, ex.seat ? '座位 ' + ex.seat : '', ex.status !== '正常' && ex.status].filter(Boolean);
     return el('div', { className: 'exam-event ' + (ex.finished ? 'green' : 'yellow') }, [
-      named('div', 'exam-event-time', when),
+      named('div', 'exam-event-time', [remaining,when].filter(Boolean).join(' · ')),
       named('strong', '', ex.courseName),
       location.length ? named('div', '', location.join(' · ')) : null,
       ex.finished || ex.ongoing ? named('div', ex.finished ? 'exam-done' : 'exam-live', desk?.examTag(ex) || (ex.finished?'已考完':'考试中')) : null,
@@ -148,6 +154,11 @@ export const examViews = `
         const number = el('time', { datetime: date, text: day });
         cell.append(number);
         if (entries.length) {
+          cell.dataset.density = String(Math.min(3,entries.length));
+          if (desk && (!entries.every(ex => ex.finished))) {
+            const remaining = (Date.parse(date) - Date.parse(termToday)) / 86400000;
+            cell.title = entries.length + ' 场考试' + (remaining > 0 ? ' · 距今 ' + remaining + ' 天' : '');
+          }
           // Small screens keep the seven-day grid and move the full details directly below it.
           const details = el('div', { id: 'exams-' + date, tabindex: -1 });
           renderExamsList(details, entries);
@@ -200,7 +211,7 @@ export const examViews = `
         box,
         'exam',
         hasExams() ? '暂无考试安排' : '考表尚未加载',
-        hasExams() || state.isStatic ? '' : '同步课表后可查看考试时间和地点。',
+        hasExams() || state.isStatic ? '' : '同步教务后可查看考试时间和地点。',
         'yellow'
       );
       return;

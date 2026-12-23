@@ -41,15 +41,19 @@ const desk = (() => {
   }
   async function get(route, args = {}) {
     const path = '/api/campus/' + route + '?' + new URLSearchParams(args);
-    try {
-      return await apiGet(path);
-    } catch (e) {
-      if (!(e instanceof TypeError || e.kind === 'service') || route === 'local' || route === 'rooms') throw e;
+    const run = async signal => {
       const account = owner;
-      await new Promise((resolve) => setTimeout(resolve, 650));
-      if (account !== owner) throw e;
-      return apiGet(path);
-    }
+      try {
+        return await apiGet(path, signal);
+      } catch (e) {
+        if (!(e instanceof TypeError || e.kind === 'service') || route === 'local' || route === 'rooms') throw e;
+        await new Promise(resolve => setTimeout(resolve, 650));
+        if (signal?.aborted || account !== owner) throw e;
+        return apiGet(path, signal);
+      }
+    };
+    const name = queryName(path);
+    return name ? controlledRead(name, run) : run();
   }
   const two = (n) => String(n).padStart(2, '0');
   const bj = () => new Date(Date.now() + 28800000).toISOString();
@@ -111,6 +115,7 @@ const desk = (() => {
   }
   function appearance() {
     scheduleTray();
+    sizeWorkspace();
     applyQuick();
     drawDeck();
     automaticTheme();
@@ -177,6 +182,7 @@ const desk = (() => {
     panels[key](query);
   }
   const titles = {
+    timeline: '变更时间线',
     todos: '待办中心',
     diagnostics: '校园服务诊断',
     lessons: '管理课表',
@@ -184,6 +190,7 @@ const desk = (() => {
     plan: '我的日程',
     collections: '通知收藏与标签',
     grade: '成绩与绩点',
+    degree: '学业规划中心',
     grad: '研究生教务',
     revision: '考试与复习计划',
     studyPlan: '智能复习排期',

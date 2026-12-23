@@ -1671,6 +1671,8 @@ export interface EamsPlanGroup {
 }
 
 export interface EamsPlanCourse {
+  group?: string;
+  prerequisite?: string;
   index: string;
   code: string;
   name: string;
@@ -1774,8 +1776,14 @@ export function parseEamsPlanCompletion(html: string): {
   const courses: EamsPlanCourse[] = [];
   const detailTable = tables.find((t) => t.includes('课程') && t.includes('完成学分')) ?? tables[1];
   if (detailTable) {
+    let group = '', prerequisite = -1, notes = 7;
     for (const row of extractRawTableRows(detailTable)) {
-      if (row[0] === '课程' && row[1] === '代码') continue;
+      if (row[0] === '课程' && row[1] === '代码') {
+        prerequisite = row.findIndex(h => /先修|前置/.test(h));
+        const index = row.findIndex(h => /备注/.test(h));
+        if (index >= 0) notes = index;
+        continue;
+      }
       if (row.length >= 8 && /^\d+$/.test(row[0]!)) {
         courses.push({
           index: row[0]!,
@@ -1785,11 +1793,14 @@ export function parseEamsPlanCompletion(html: string): {
           earnedCredits: row[4]!,
           score: row[5]!,
           passed: row[6]!,
-          note: row[7]!,
+          note: row[notes] ?? '',
+          ...(group ? { group } : {}),
+          ...(prerequisite >= 0 && row[prerequisite] ? { prerequisite: row[prerequisite]! } : {}),
         });
       } else if (row.length >= 5 && row[0]) {
+        group = row[0];
         groups.push({
-          title: row[0]!,
+          title: group,
           requiredCredits: row[1] ?? '',
           earnedCredits: row[2] ?? '',
           gapNote: row[4] ?? row[3] ?? '',

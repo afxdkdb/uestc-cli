@@ -40,6 +40,7 @@ import type { MoocService } from '../modules/mooc.js';
 import { getCampusNewsDetail, getGradSchoolNoticeDetail } from '../modules/public-feeds.js';
 import type { PowerService } from '../modules/power.js';
 import type { TodayService } from '../modules/today.js';
+import { sendWebAsset, sendWebPage } from './webAssets.js';
 import { renderDashboardHtml, type StaticDashboardSnapshot } from './dashboard.js';
 
 export interface UiServerDeps {
@@ -211,7 +212,7 @@ async function limitedRequestBody(req: http.IncomingMessage, limit = MAX_POST_BO
 function scheduleFromCache(deps: UiServerDeps, explicitStartDate?: string) {
   const cache = loadOwnAcademicCache(deps);
   if (!cache.schedule || cache.schedule.courses.length === 0) {
-    throw new AppError('input', '尚无本地课表缓存，请先点击「同步课表」');
+    throw new AppError('input', '尚无本地课表缓存，请先点击「同步教务」');
   }
   const semId = cache.schedule.semesterId;
   let startDate: string | undefined;
@@ -246,7 +247,7 @@ function scheduleFromCache(deps: UiServerDeps, explicitStartDate?: string) {
 function examsFromCache(deps: UiServerDeps) {
   const cache = loadOwnAcademicCache(deps);
   if (!cache.exams || cache.exams.exams.length === 0) {
-    throw new AppError('input', '尚无本地考表缓存，请先点击「同步课表」');
+    throw new AppError('input', '尚无本地考表缓存，请先点击「同步教务」');
   }
   const built = buildExamIcsEvents(cache.exams.exams);
   return { name: `UESTC 考表 (${cache.exams.semesterId})`, events: built.events, skipped: built.skippedUnparseable };
@@ -449,6 +450,14 @@ export async function startUiServer(
       return;
     }
 
+    if (req.method === 'GET' && url.pathname.startsWith('/assets/ui/')) {
+      applySecurityHeaders(res);
+      if (sendWebAsset(url.pathname, req.headers['accept-encoding'], res)) return;
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+
     // 4. 写操作（POST）强制校验非空同源 Origin、自定义头 X-Uestc-Ui 与请求体大小上限
     let postBody: Buffer | undefined;
     if (req.method === 'POST') {
@@ -469,10 +478,9 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
-      const html = renderDashboardHtml({ nonce, mobile: !!mobile, progressive: !options.mode, offlinePlanner: options.mode === 'offline', demo: options.mode === 'demo' });
+      const html = renderDashboardHtml({ nonce, splitAssets: true, mobile: !!mobile, progressive: !options.mode, offlinePlanner: options.mode === 'offline', demo: options.mode === 'demo' });
       applySecurityHeaders(res, nonce);
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(html);
+      sendWebPage(html, req.headers['accept-encoding'], res);
       return;
     }
 

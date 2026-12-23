@@ -14,7 +14,7 @@ export const workbench = String.raw`
     }
     activeTool = view = key;
     fetchId++;
-    $('view-' + key).append(main);
+    $('view-' + key).prepend(main);
     main.replaceChildren(node('h2', titles[key]));
     panels[key]();
   }
@@ -144,6 +144,7 @@ export const workbench = String.raw`
   function alternateTable(courses, week) {
     const out = $('ttContainer'),
       day = $('singleDay');
+    $('timetableHeading').textContent = tableMode === 'day' ? '日课表' : tableMode === 'pair' ? '单双周对比' : '周课表';
     day.hidden = tableMode !== 'day';
     if (tableMode === 'week') return false;
     const getRows = (n, d) =>
@@ -158,20 +159,16 @@ export const workbench = String.raw`
       const entries = getRows(w, d);
       const block = box('slot-day');
       if (!entries.length) block.append(help('无课程'));
-      for (const { c, s } of entries)
-        block.append(
-          btn(
-            '第 ' +
-              s.startSection +
-              '–' +
-              s.endSection +
-              ' 节 · ' +
-              c.courseName +
-              ' · ' +
-              [c.room, c.teacher].filter(Boolean).join(' / '),
-            () => showCourseDetail(c, d, s.startSection, s.endSection)
-          )
-        );
+      for (const { c, s } of entries) {
+        const lesson = btn('', () => showCourseDetail(c, d, s.startSection, s.endSection));
+        const sections = '第 ' + s.startSection + (s.startSection === s.endSection ? '' : '–' + s.endSection) + ' 节';
+        const from = periodStart(s.startSection), end = periodStart(s.endSection);
+        const time = from && end ? from + '–' + clock(minute(end) + 45) : '';
+        lesson.append(node('small',[time,sections].filter(Boolean).join(' · ')),node('strong',c.courseName),
+          node('span',[c.room || '教室待定', c.teacher].filter(Boolean).join(' · ')));
+        Object.assign(lesson, {lesson: c, slotDay: s.dayOfWeek, slotStart: s.startSection});
+        block.append(lesson);
+      }
       return block;
     };
     if (tableMode === 'day') {
@@ -217,9 +214,11 @@ export const workbench = String.raw`
   tableChoice.onchange = () => {
     tableMode = tableChoice.value;
     renderTimetable();
+    centerToday();
   };
   document.querySelector('.plan-actions').prepend(tableChoice, singleDay);
   function calendarTasks(date, cell) {
+    reviewCount(date, cell);
     for (const task of (prefs.tasks || []).filter((t) => t.date === date && !t.done)) {
       const b = btn(task.from + ' ' + task.name, () => open('reviewTask', task), 'month-task');
       b.title = task.kind + ' · ' + task.name;

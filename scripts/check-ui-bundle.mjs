@@ -188,8 +188,9 @@ async function runCliCheck() {
   }
   const { renderDashboardHtml } = await import(pathToFileURL(distDashboard).href);
   verifyDashboardHtml('live', renderDashboardHtml({ nonce: 'verifyNonceLive123', progressive: true }));
+  verifyDashboardHtml('desktop', renderDashboardHtml({ nonce: 'verifyNonceDesktop123', progressive: true, splitAssets: true }));
   verifyDashboardHtml('static', renderDashboardHtml({ nonce: 'verifyNonceStatic123', staticSnapshot: staticFixture }));
-  console.log('[check-ui-bundle] live & static dashboard bundles verified (all scripts, AST sinks, browser-only TS scope)');
+  console.log('[check-ui-bundle] live, desktop & static dashboard bundles verified (all scripts, AST sinks, browser-only TS scope)');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

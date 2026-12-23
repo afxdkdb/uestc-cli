@@ -1,7 +1,7 @@
 import { AppError } from '../core/errors.js';
 import type { UiServerDeps } from './server.js';
 
-export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()) {
+export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()): unknown {
   const bj = new Date(now.getTime() + 28800000),
     weekday = bj.getUTCDay() || 7;
   const shift = (n: number) => new Date(+bj + n * 86400000).toISOString().slice(0, 10);
@@ -82,6 +82,13 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()) {
         };
       });
   switch (url.pathname) {
+    case '/api/selection': {
+      const op = url.searchParams.get('op');
+      if (op === 'open' || op === 'check') return { owner: 'demo' };
+      if (op && ['courses','plan','terms','compare'].includes(op))
+        return demoQuery(new URL('/api/campus/' + op + url.search, url), deps, now);
+      throw new AppError('input','演示模式不保存选课草稿');
+    }
     case '/api/dashboard':
       return {
         mode: 'demo',
@@ -257,10 +264,19 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()) {
           auditResult: '未通过',
           auditTime: shift(0),
         },
-        groups: [{ title: '一 通识教育课', requiredCredits: '41', earnedCredits: '12', gapNote: '缺29分' }],
-        courses: [],
-        groupCount: 1,
-        courseCount: 0,
+        groups: [
+          { title: '通识教育课', requiredCredits: '41', earnedCredits: '12', gapNote: '缺29分' },
+          { title: '专业必修', requiredCredits: '82.5', earnedCredits: '30', gapNote: '缺52.5分' },
+          { title: '专业选修', requiredCredits: '30', earnedCredits: '0', gapNote: '缺30分' },
+        ],
+        courses: [
+          {name:'高等数学', code:'DEMO0', group:'通识教育课', credits:'5', earnedCredits:'5', passed:'是'},
+          {name:'微积分（示例开课）', code:'CS1001', group:'专业必修', credits:'5', earnedCredits:'0', passed:'否', note:'先修：高等数学'},
+          {name:'高级算法设计', code:'CS2010', group:'专业选修', credits:'2', earnedCredits:'0', passed:'否', note:'先修：算法设计'},
+          {name:'文化鉴赏', code:'DEMO10', group:'通识教育课', credits:'2', earnedCredits:'0', passed:'否'},
+        ],
+        groupCount: 3,
+        courseCount: 4,
       };
     case '/api/campus/courses':
       return {

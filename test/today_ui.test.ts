@@ -621,6 +621,38 @@ describe('modules/today + new life APIs + local UI server security', () => {
           assert.doesNotThrow(() => new Function(m[1]!), 'embedded dashboard JS must parse cleanly');
         }
 
+        // Desktop bundles must never contain session data or weaken the dashboard CSP.
+        assert.equal(htmlRes.headers['cache-control'], 'no-store');
+        assert.ok(!htmlRes.body.includes('学分进度与单科绩点模拟'));
+        const compressedPage = await fetch(ui.baseUrl + '/', {headers: {cookie: cookiePair, 'accept-encoding': 'gzip'}});
+        assert.equal(compressedPage.headers.get('content-encoding'), 'gzip');
+        assert.equal(compressedPage.headers.get('cache-control'), 'no-store');
+        assert.notEqual(compressedPage.headers.get('content-security-policy'), htmlRes.headers['content-security-policy']);
+        assert.ok((await compressedPage.text()).includes('id="mainNav"'));
+        const plainPage = await rawHttpGet(ui.port, '/', {Cookie:cookiePair, 'Accept-Encoding':'br, gzip;q=0'});
+        assert.equal(plainPage.headers['content-encoding'], undefined);
+        assert.ok(plainPage.body.includes('id="mainNav"'));
+        const assets = [...htmlRes.body.matchAll(/\/assets\/ui\/[a-zA-Z]+\.[0-9a-f]{20}\.(js|css)/g)];
+        assert.equal(assets.length, 5);
+        for (const [path, ext] of assets) {
+          assert.equal((await rawHttpGet(ui.port, path)).status, 401);
+          const asset = await rawHttpGet(ui.port, path, { Cookie: cookiePair });
+          assert.equal(asset.status, 200);
+          assert.match(String(asset.headers['cache-control']), /private, max-age=31536000, immutable/);
+          assert.equal(asset.headers.vary, 'Accept-Encoding');
+          assert.equal(asset.headers['x-content-type-options'], 'nosniff');
+          assert.ok(!asset.body.includes('模拟姓名') && !asset.body.includes(cookiePair));
+          assert.ok(asset.body.length > 1000);
+          if (ext === 'js') assert.doesNotThrow(() => new Function(asset.body));
+          else assert.match(String(asset.headers['content-type']), /^text\/css/);
+          const gzip = await fetch(ui.baseUrl + path, { headers: { cookie: cookiePair, 'accept-encoding': 'gzip' } });
+          assert.equal(gzip.headers.get('content-encoding'), 'gzip');
+          assert.equal(await gzip.text(), asset.body);
+        }
+        const miss = await rawHttpGet(ui.port, '/assets/ui/unknown.js', { Cookie: cookiePair });
+        assert.equal(miss.status, 404);
+        assert.equal(miss.headers['cache-control'], 'no-store');
+
         // 6) Authenticated /api/dashboard & /api/ics/schedule succeed
         const dashRes = await rawHttpGet(ui.port, '/api/dashboard', {
           Host: `127.0.0.1:${ui.port}`,

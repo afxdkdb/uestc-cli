@@ -1,5 +1,5 @@
 export const lifeInsights = String.raw`
-  function expenseReport(transactions, range, refresh) {
+  function expenseReport(transactions, refresh) {
     const panel = el('details', { className: 'desk-box' }, [node('summary', '消费分类、趋势与年度报告')]);
     const totals = new Map(),
       merchants = new Set(),
@@ -26,10 +26,6 @@ export const lifeInsights = String.raw`
       save();
       refresh();
     });
-    const month = nowDay.slice(0, 7);
-    const count = +nowDay.slice(-2);
-    const daysInMonth = new Date(Date.UTC(+nowDay.slice(0, 4), +nowDay.slice(5, 7), 0)).getUTCDate();
-    const complete = range.from <= month + '-01' && range.to >= nowDay && !range.recentOnly;
     const baseline = Array.from(daily.values()).sort((a, b) => a - b);
     const median = baseline[Math.floor(baseline.length / 2)];
     const peaks = baseline.length >= 5 ? [...daily].filter(([, n]) => n > 2 * median) : [];
@@ -42,12 +38,6 @@ export const lifeInsights = String.raw`
       flex(selectShop, category, saveCategory),
       help('分类规则按商户保存到当前账号，留空恢复自动识别。'),
       totalsTable(totals),
-      line(
-        '本月预计支出',
-        complete && count >= 3 && totals.has(month)
-          ? '¥' + ((totals.get(month) * daysInMonth) / count / 100).toFixed(2) + ' · 按本月日均估算'
-          : '需覆盖本月至今至少 3 天的流水'
-      ),
       help('至少 5 个有消费的日期后，列出支出超过中位数两倍的日期。')
     );
     for (const [date, n] of peaks) panel.append(line(date, '支出偏高 · ¥' + (n / 100).toFixed(2)));
@@ -170,6 +160,7 @@ export const lifeInsights = String.raw`
           });
           save();
           draw();
+          dayGuide();
           amount.value = '';
         })
       ),
@@ -251,6 +242,7 @@ export const lifeInsights = String.raw`
           (prefs.destinations ??= {})['r:' + place] = target.value;
           save();
           draw();
+          dayGuide();
         };
         const ready = Math.max(
           c.date === nowDay ? minute(nowTime) + 1 : 0,
@@ -287,6 +279,7 @@ export const lifeInsights = String.raw`
           Object.assign(prefs, { transit: +mins.value, holiday: weekend.value, fromCampus: campus.value });
           save();
           draw();
+          dayGuide();
         })
       ),
       help('按内置时刻和上课地点估算，每天从所选校区出发。实际班次、节假日调整和预约请核对企业微信。'),

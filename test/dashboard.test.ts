@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { demoQuery } from '../src/ui/demo.js';
+import { startUiServer, type UiServerDeps } from '../src/ui/server.js';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -81,8 +84,10 @@ it('keeps live and exported dashboard scripts self-contained and nonce protected
       'https://eportal.uestc.edu.cn/new/index.html?browser=no',
       'https://ms.uestc.edu.cn/',
       'https://cxxl.uestc.edu.cn/System/Home/Default',
+      'https://dyjbpx.uestc.edu.cn/dyuser/#/home/index',
     ]);
-    assert.match(sites.at(-1)![0], /aria-label="大创（在新标签页打开）"/);
+    assert.match(sites.at(-2)![0], /aria-label="大创（在新标签页打开）"/);
+    assert.match(sites.at(-1)![0], /aria-label="成电党员培训系统（在新标签页打开）"/);
     let resources = html;
     for (const [anchor, href] of sites) {
       assert.match(anchor, /target="_blank"/);
@@ -1788,6 +1793,249 @@ it('keeps zero runtime npm dependencies and synchronized package-lock version', 
   assert.equal(pkg.peerDependencies, undefined, 'peerDependencies must not be set');
   assert.equal(lock.version, pkg.version, 'package-lock.json root version must match package.json');
   assert.equal(lock.packages?.['']?.version, pkg.version, 'package-lock.json root package version must match package.json');
+});
+
+const demoDeps = {
+  auth: {
+    getState: () => ({}),
+    http: { useWebVpn: true },
+    getCachedSemesters: () => null,
+    store: { loadAcademicCache: () => ({}) },
+    cookies: { hasCookie: () => false },
+  },
+  life: { getNextBusSchedule: () => ({ nowBeijing:'08:00', dayType:'weekday', departures:[] }) },
+} as unknown as UiServerDeps;
+
+it('opens a split desktop session under strict CSP and requests only the selected features', {skip: !browser}, async () => {
+  const ui = await startUiServer(demoDeps, {port:0, mode:'demo'});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-web-client-'));
+  try {
+    const paths: string[] = [];
+    ui.server.on('request', req => paths.push(new URL(req.url!, ui.baseUrl).pathname));
+    const {stdout} = await promisify(execFile)(browser!, [
+      '--headless=new', '--disable-gpu', '--disable-background-networking', '--no-first-run',
+      '--no-default-browser-check', '--user-data-dir=' + dir, '--window-size=1024,768',
+      '--virtual-time-budget=5000', '--dump-dom', ui.launchUrl + '#/grade',
+    ], {encoding:'utf8', windowsHide:true, timeout:60000, maxBuffer: 4 * 1024 * 1024});
+    assert.equal(stdout.split('<section class="grade-term">').length - 1, 2);
+    assert.ok(stdout.includes('class="grade-analysis"'));
+    assert.ok(stdout.includes('data-ext-mounted="1"'));
+    assert.ok(stdout.indexOf('class="grade-controls"') < stdout.indexOf('培养方案完成度审计'));
+    const loaded = paths.filter(p => p.startsWith('/assets/ui/')).map(p => p.split('/').at(-1)?.split('.')[0]);
+    assert.deepEqual(loaded.sort(), ['campus','campusExtensions','degree']);
+  } finally {
+    await ui.close();
+    fs.rmSync(dir, {recursive:true,force:true,maxRetries:5});
+  }
+});
+
+function exerciseWorkspace(code: string, width = 1440, setup = '') {
+  const now = new Date('2026-12-23T00:00:00Z');
+  const fixtures = Object.fromEntries(['dashboard', 'session', 'campus/terms', 'campus/grades',
+    'campus/plan', 'campus/courses', 'campus/bills'].map(path => [
+      '/api/' + path, demoQuery(new URL('http://localhost/api/' + path), demoDeps, now)
+    ]));
+  const html = renderDashboardHtml({nonce, demo:true});
+  const mock = `<script nonce="${nonce}">
+    const RealClock = Date;
+    window.Date = class extends RealClock {
+      static now() { return ${+now}; }
+      constructor(...args) { super(...(args.length ? args : [Date.now()])); }
+    };
+    const pages = ${JSON.stringify(fixtures)};
+    const dashboard = pages['/api/dashboard'];
+    const ok = data => new Response(JSON.stringify({ok:true, data}));
+    const requests = [];
+    window.fetch = async (url, options) => {
+      const req = new URL(url, 'http://localhost/');
+      requests.push(req.pathname);
+      if (req.pathname === '/api/selection') {
+        const op = req.searchParams.get('op');
+        return ok(op === 'open' || op === 'check' ? {owner:'demo'} : pages['/api/campus/' + op]);
+      }
+      return ok(pages[req.pathname] || {});
+    };
+    ${setup}
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const field = id => document.getElementById(id);
+      const q = (selector, parent=document) => parent.querySelector(selector);
+      const button = (name, parent=document) => [...parent.querySelectorAll('button')].find(b => b.textContent.trim()===name);
+      const delay = ms => new Promise(done=>setTimeout(done,ms));
+      const expect = (ok, msg) => { if (!ok) throw Error(msg); };
+      const ready = async (test, msg) => {
+        for (let n=0;n<100;n++) { if(test()) return; await delay(15); }
+        throw Error(msg);
+      };
+      try {
+        await ready(()=>window.__uestcState?.brief && !field('btnRefresh').disabled,'dashboard not ready');
+        ${code}
+        document.body.textContent = 'workspace passed';
+      } catch(e) { document.body.textContent=e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>', mock+'</head>').replace('</body>', probe+'</body>'),
+    'workspace passed', ['--window-size='+width+',900','--virtual-time-budget=6000']);
+}
+
+it('keeps week, month and filters across reloads and locates the next class on mobile', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    if (!sessionStorage.getItem('again')) {
+      q('[data-view="schedule"]').click();
+      expect(!field('singleDay').hidden && field('singleDay').value === '3','mobile day default');
+      expect(q('.day-plan').textContent.includes('08:30–10:05'),'class hours');
+      field('btnNextWeek').click();
+      q('#examFilter [value="pending"]').click();
+      field('btnExamView').click();
+      field('btnNextExamMonth').click();
+      sessionStorage.setItem('again',field('examMonthLabel').textContent);
+      location.reload();
+      await new Promise(()=>{});
+    }
+    expect(field('main').dataset.page==='schedule','restored page');
+    expect(field('weekIndicator').textContent.includes('9'),'restored week');
+    expect(!field('examMonthNav').hidden && q('#examFilter :checked').value === 'pending','restored exam view');
+    expect(field('examMonthLabel').textContent===sessionStorage.getItem('again'),'restored month');
+    q('[data-view=today]').click();
+    history.back();
+    await ready(()=>field('main').dataset.page==='schedule','back button');
+    history.forward();
+    await ready(()=>field('main').dataset.page==='today','forward button');
+    field('topQuery').click();
+    const input = q('[aria-label="全局搜索"]');
+    input.value='党员培训'; input.dispatchEvent(new Event('input'));
+    const external = q('#deskContent a.site-result');
+    expect(external?.href === 'https://dyjbpx.uestc.edu.cn/dyuser/#/home/index' && external.rel.includes('noopener')
+      && external.target === '_blank', 'training portal route');
+    input.value='数据结构'; input.dispatchEvent(new Event('input'));
+    q('#deskContent .desk-line').click();
+    expect(field('weekIndicator').textContent.includes('8'),'nearest week');
+    expect(field('singleDay').value==='4' && q('#ttContainer .located')?.textContent.includes('数据结构'),'focused lesson');
+    expect(!location.hash.includes('数据结构'),'URL leaked search text');
+    field('focusWeek').click();
+    expect(document.documentElement.classList.contains('week-only') && field('termExams').inert,'focus mode');
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+    expect(!document.documentElement.classList.contains('week-only') && !field('termExams').inert,'leave focus mode');
+  `,390);
+});
+
+it('retains previous grades after cancellation and opens a degree gap in the planner', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=grade]').click();
+    await ready(()=>q('.grade-term'),'grade term list');
+    const saved = window.fetch;
+    window.fetch=(url,options)=>url.startsWith('/api/campus/grades?') ? new Promise(resolve =>
+      setTimeout(()=>resolve(ok({items:[]})),1000)) : saved(url,options);
+    button('刷新成绩').click();
+    await ready(()=>button('取消成绩查询'),'cancellable read');
+    button('取消成绩查询').click();
+    await delay(1100);
+    expect(q('.grade-term') && field('deskContent').textContent.includes('保留上次成功结果'),'late result replaced grades');
+    button('学业规划中心').click();
+    await ready(()=>q('.degree-row'),'degree list');
+    expect(q('.degree-row').textContent.includes('已满足先修'),'known prerequisite');
+    button('去选课规划',q('.degree-row')).click();
+    await ready(()=>q('dialog[open]')?.textContent.includes('演示专业'),'degree transfer to planner');
+    const panel = q('dialog[open]');
+    expect([...panel.querySelectorAll('input')].some(i=>i.value==='微积分（示例开课）'),'prefilled course');
+  `);
+});
+
+it('combines duplicate notices, snoozes without marking read and keeps desktop reading inline', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=inbox]').click();
+    expect(q('.feed-open')?.textContent.includes('合并 2 条'),'duplicate notification');
+    expect(!requests.includes('/api/notice/detail'),'no prefetch');
+    q('.feed-later').click();
+    expect(!q('.feed-open') && !requests.includes('/api/notice/detail'),'unopened snooze');
+    field('feedFilter').value='later';
+    field('feedFilter').dispatchEvent(new Event('input'));
+    expect(q('.feed-open'),'later list');
+    q('.feed-later').click();
+    field('feedFilter').value='all';
+    field('feedFilter').dispatchEvent(new Event('input'));
+    q('.feed-open').click();
+    await ready(()=>field('noticeBody').textContent.includes('演示正文'),'notice body');
+    expect(q('#feedReader #noticeDialog[open]') && !q('#noticeDialog:modal'),'inline preview');
+    q('[data-view=today]').click();
+    expect(!field('noticeDialog').open,'reader close');
+  `,1440,`
+    dashboard.brief.notices.push({...dashboard.brief.notices[0],id:'2',source:'学生事务'});
+    pages['/api/notice/detail'] = {id:'1', parts:[{text:'演示正文'}]};
+  `);
+});
+
+it('links classroom gaps, cross-campus trips, sync recovery and the account change journal', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    expect(field('dayGuide').textContent.includes('清水河 → 沙河'),'cross-campus direction: '+field('dayGuide').textContent);
+    expect(field('dayGuide').textContent.includes('空教室'),'free period action');
+    expect(!field('schoolStatus').hidden && field('schoolStatus').textContent.includes('需要验证'),'auto sync alert');
+    expect(q('#schoolStatus a')?.hostname === 'eams.uestc.edu.cn','official verification portal');
+    field('btnSync').click();
+    await ready(()=>!field('btnSync').disabled && !field('problem').hidden,'202 feedback');
+    expect(field('syncReport').textContent.includes('保留') && !field('btnSync').disabled,'cached schedule');
+    expect(q('#problem a')?.hostname==='eams.uestc.edu.cn','challenge link');
+    expect(requests.filter(p=>p==='/api/eams/sync').length===1,'challenge should not trigger retries');
+    dashboard.courses[0].room='教学楼 B102';
+    field('btnRefresh').click();
+    await ready(()=>!field('btnRefresh').disabled,'refresh');
+    q('[data-view=inbox]').click();
+    button('变更时间线',field('campusFeed')).click();
+    expect(field('deskContent').textContent.includes('高等数学'),'room change history');
+    field('deskClose').click();
+    dashboard.brief.principal='different-demo';
+    field('btnRefresh').click();
+    await ready(()=>!field('btnRefresh').disabled,'account switch');
+    button('变更时间线',field('campusFeed')).click();
+    expect(!field('deskContent').textContent.includes('高等数学'),'journal crossed accounts');
+  `,1440,`
+    delete dashboard.mode;
+    window.Date.now = () => RealClock.parse('2026-12-23T01:15:00Z');
+    dashboard.brief.beijingTime='09:15';
+    dashboard.courses[1].slots[0]={dayOfWeek:3,startSection:5,endSection:6};
+    dashboard.academic={autoSync:true,mode:'direct',message:'学校要求安全验证，自动同步已暂停至下一周期，原记录未更改'};
+    const originalFetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      if(url.startsWith('/api/eams/sync')) {
+        requests.push('/api/eams/sync');
+        return new Response(JSON.stringify({ok:false,error:{kind:'captcha',message:'直连收到验证页 HTTP 202'}}),{status:400});
+      }
+      return originalFetch(url,opts);
+    };
+  `);
+});
+
+it('limits spending estimates to usable data and keeps the previous range on failure', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=bill]').click();
+    const panel = field('deskContent');
+    const query = () => button('查询流水',panel).click();
+    expect(q('[aria-label="用电趋势粒度"]'), 'energy trend control');
+    query();
+    await ready(()=>panel.textContent.includes('月底预计结余'),'spending');
+    expect(panel.textContent.includes('本月预计总支出') && panel.textContent.includes('1 笔较大支出'),'valid monthly forecast');
+    const unit = q('[aria-label="消费趋势粒度"]');
+    unit.value='week'; unit.dispatchEvent(new Event('change'));
+    expect(panel.textContent.includes('周一为起始日'),'weekly view');
+    pages['/api/campus/bills'].recentOnly = true;
+    query();
+    await ready(()=>panel.textContent.includes('近期或缺失记录不推算余额'),'ambiguous history');
+    expect(!panel.textContent.includes('本月预计总支出'),'forecast from partial rows');
+    pages['/api/campus/bills'].recentOnly = false;
+    pages['/api/campus/bills'].bills[0].交易金额 = '不可用';
+    query();
+    await ready(()=>!button('查询流水',panel).disabled,'incomplete transfer');
+    expect(!panel.textContent.includes('本月预计总支出') && !panel.textContent.includes('本月预计支出'),'unreliable transaction amount');
+    window.fetch = async () => {throw new TypeError('offline');};
+    query();
+    await ready(()=>panel.textContent.includes('保留上次成功结果'),'retained previous bills');
+    expect(panel.textContent.includes('月底预计结余'),'previous output lost');
+  `,1440,`
+    pages['/api/campus/bills']={bills:[10,10,10,10,100].map((n,i)=>({
+      商户:'餐厅',交易时间:'2026-12-1'+i,交易类型:'消费',交易金额:String(-n)
+    }))};
+  `);
 });
 
 function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {

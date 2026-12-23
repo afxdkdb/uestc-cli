@@ -99,6 +99,7 @@ export const coursePlan = String.raw`
       if (account !== owner || state.brief.cacheStatus?.semesterId !== id) return;
       const diff = comparePlans(original, result.courses);
       changeNotice(diff);
+      rememberChanges('课表', diff, '待核对');
       prefs.lastCompare = diff.length ? 0 : Date.now();
       save();
       if (manual && view === 'lessons') {
@@ -112,6 +113,14 @@ export const coursePlan = String.raw`
     }
   }
   function commitLesson(next) {
+    const old = additions();
+    const adding = next.length > old.length;
+    const changed = adding ? next.at(-1) : old.find(r => !next.includes(r));
+    if (changed) {
+      const kind = changed.remove ? changed.slots ? '调课' : '停课' : '补课';
+      rememberChanges('课表', [[changed.courseName || changed.prior, (adding ? '' : '撤销') + kind,
+        [changed.prior, changed.slots ? lessonText(changed) : ''].filter(Boolean).join(' → ')]], '本机');
+    }
     prefs.lessons ??= {};
     prefs.lessons[currentTerm()] = next;
     save();
@@ -207,6 +216,7 @@ export const coursePlan = String.raw`
     main.append(
       flex(
         btn('检查课表变化', () => compareSchedule(true)),
+        btn('变更时间线', () => open('timeline','课表')),
         state.academic?.autoSync ? help('已开启每 6 小时自动同步') : check('每 12 小时检查课表', 'autoCheck')
       )
     );

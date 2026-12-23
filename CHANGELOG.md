@@ -2,6 +2,13 @@
 
 All notable changes to `uestc-cli` are documented in this file.
 
+## [Unreleased]
+
+- Restore dashboard routes, term filters and calendar state. Locate upcoming lessons, switch to daily schedules on narrow screens and show separate academic sync results.
+- Connect free periods and shuttle advice to the schedule. Add review progress, a degree planner, draft credit estimates and an account-specific change history.
+- Add the unified message reader, reminder controls, spending and energy trends, and the UESTC training portal shortcut.
+- Defer desktop feature bundles, version static assets, compress the live shell, and retain successful results when queries fail or are cancelled.
+
 ## [1.3.1] - 2026-12-18
 
 - Prefer school WebVPN for desktop dashboard EAMS queries, with direct fallback on network unavailability. Other services retain their routes.

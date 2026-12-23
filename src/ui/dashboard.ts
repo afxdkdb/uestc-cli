@@ -18,6 +18,15 @@ import { examWatch } from './examWatch.js';
 import { studyPlanner } from './studyPlanner.js';
 import { todoCenter } from './todoCenter.js';
 import { academicHub } from './academicHub.js';
+import { webStyle } from './webStyle.js';
+import { queryControl } from './queryControl.js';
+import { moneyView } from './moneyView.js';
+import { degreeView } from './degreeView.js';
+import { feed } from './feed.js';
+import { journal } from './journal.js';
+import { dayGuide } from './dayGuide.js';
+import { webTools } from './webTools.js';
+import { workspaceState } from './workspaceState.js';
 import { workbench } from './workbench.js';
 import { lifeInsights } from './lifeInsights.js';
 import { dataTools } from './dataTools.js';
@@ -35,6 +44,8 @@ import { upgradesStyle } from './upgradesStyle.js';
 import { deskStyle } from './deskStyle.js';
 import { dashboardStyles } from './dashboard-styles.js';
 import { chargerStyle } from './chargerStyle.js';
+import { desktopCss, desktopRuntime } from './webAssets.js';
+import { gradeWidgets } from './gradeWidgets.js';
 import { clientRuntimeBundle } from './generated/clientRuntime.js';
 
 export interface StaticDashboardSnapshot {
@@ -63,6 +74,7 @@ const campusSites = [
   { title: '云中成电', detail: '在线办事 · 服务查询', href: 'https://eportal.uestc.edu.cn/new/index.html?browser=no', tone: 'yellow', symbol: 'services' },
   { title: '正版软件', detail: '软件下载 · 激活指南', href: 'https://ms.uestc.edu.cn/', tone: 'c5', symbol: 'software' },
   { title: '大创', detail: '创新创业 · 训练计划', href: 'https://cxxl.uestc.edu.cn/System/Home/Default', tone: 'purple', symbol: 'bulb' },
+  { title: '成电党员培训系统', detail: '党员培训 · 在线学习', href: 'https://dyjbpx.uestc.edu.cn/dyuser/#/home/index', tone: 'blue', symbol: 'book' },
 ] as const;
 
 const campusLinks = campusSites.map(({ title, detail, href, tone, symbol }) => `
@@ -99,6 +111,7 @@ const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]{8,128}$/;
 export function renderDashboardHtml(options: {
   nonce: string;
   progressive?: boolean;
+  splitAssets?: boolean;
   offlinePlanner?: boolean;
   demo?: boolean;
   android?: boolean;
@@ -106,6 +119,14 @@ export function renderDashboardHtml(options: {
   staticSnapshot?: StaticDashboardSnapshot;
 }): string {
   const { nonce, staticSnapshot } = options;
+  const desktop = options.splitAssets && !options.mobile && !options.android && !options.offlinePlanner && !staticSnapshot;
+  const styles = desktop ? '' : dashboardStyles + (staticSnapshot ? '' : deskStyle + upgradesStyle + chargerStyle + webStyle);
+  const startClient = desktop ? desktopRuntime : [
+    clientRuntimeBundle, gradeWidgets,
+    'const feature = async () => ({ ...__uestcClient, createGradeWidgets });',
+    'const pageFeatures = () => {};',
+    '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);',
+  ].join('\n');
   const showCharger = !staticSnapshot && !options.offlinePlanner;
   if (!SAFE_NONCE_RE.test(nonce)) {
     throw new Error('Invalid CSP nonce format');
@@ -134,7 +155,8 @@ ${staticCspMeta}
   }
 </script>
 <title>成电校园 · UESTC Campus</title>
-<style nonce="${nonce}">${dashboardStyles}${staticSnapshot ? '' : deskStyle + upgradesStyle + chargerStyle}
+${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''}
+<style nonce="${nonce}">${styles}
 #phoneLogin:not([hidden]){display:grid;gap:14px;margin-top:12px}
 #phoneLogin label{display:grid;gap:7px;text-align:left;font-size:14px;font-weight:600}
 #phoneLogin input{width:100%;border:1px solid var(--border);padding:12px;border-radius:12px;background:var(--bg);color:var(--text);font-size:16px}
@@ -218,6 +240,7 @@ ${staticCspMeta}
       </button>`}
     </nav>
     <div class="tools">
+      ${staticSnapshot ? '' : '<label class="top-query">' + icon('search') + '<input type="search" id="topQuery" autocomplete="off" placeholder="搜索" aria-label="搜索校园服务和课程"><kbd>Ctrl K</kbd></label>'}
       <button class="icon-btn" id="btnTheme" aria-label="切换深色模式" title="切换深色模式">${icon('moon')}</button>
       <button
         class="icon-btn"
@@ -244,6 +267,7 @@ ${staticCspMeta}
       <div hidden id="alertsPanel" class="popover">
         <strong>校园提醒</strong>
         <div id="alertsBox"></div>
+        ${staticSnapshot ? '' : '<button type="button" class="link" data-desk="timeline">变更时间线</button>'}
       </div>
       <div hidden id="userPanel" class="popover">
         <strong>账号与数据</strong>
@@ -257,13 +281,14 @@ ${staticCspMeta}
 <main id="main" tabindex="-1" class="wrap" data-page="today">
   <div class="hero">
     ${campus}
+    ${staticSnapshot ? '' : '<button id="compactHero" type="button" aria-expanded="true">收起横幅</button>'}
     <div class="hero-copy">
       <h1 id="heroTitle">成电校园</h1>
       <div id="hdrMeta" class="meta">${icon('calendar')}正在读取校园数据…</div>
       <div class="actions">
-        <button class="btn btn-primary" id="btnSync" ${options.offlinePlanner ? 'hidden' : ''} title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步课表</button>
+        <button class="btn btn-primary" id="btnSync" ${options.offlinePlanner ? 'hidden' : ''} title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步教务</button>
         ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button" title="选课规划">' + icon('list') + (options.offlinePlanner ? '本地选课规划' : '选课规划') + '</button>'}
-        <button class="btn glass" id="btnRefresh">${icon('refresh')}刷新数据</button>
+        <button class="btn glass" id="btnRefresh" title="刷新校园数据，课表和考表使用已有记录">${icon('refresh')}刷新数据</button>
         <span id="status" role="status"></span>
       </div>
     </div>
@@ -271,15 +296,16 @@ ${staticCspMeta}
   ${staticSnapshot ? '' : `<div id="loginBar" role="status" hidden><span id="loginText"></span>
     <button type="button" id="loginButton" class="btn btn-primary">重新登录</button>
   </div>`}
+  ${staticSnapshot ? '' : '<div id="schoolStatus" role="status" hidden></div><div id="syncReport" role="status" hidden></div>'}
   <div id="problem" role="alert" hidden></div>
   <div id="dayChanged" role="status" hidden>北京时间已跨日，课程和考试将自动更新。若未能更新，请点「刷新数据」。</div>
   <div id="hot"></div>
   <div id="loading" role="status">
-    <div class="loader"></div>
-    正在读取校园数据…
+    <div class="loading-copy"><div class="loader"></div>正在读取校园数据…</div>
+    <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   </div>
   <section class="view active" id="view-today">
-    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="examUpdate" hidden></div><div id="examFocus" class="desk-sensitive" hidden></div><div id="nowStrip"></div>'}
+    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="examUpdate" hidden></div><div id="nowStrip"></div><div id="examFocus" class="desk-sensitive" hidden></div>'}
     <div class="kpis" id="kpiStrip"></div>
     ${staticSnapshot ? '' : '<div class="desk-updates" id="deskUpdates" aria-label="点击单独刷新"></div>'}
     <div class="grid-2">
@@ -295,6 +321,7 @@ ${staticCspMeta}
               <button aria-pressed="false" data-day="tomorrow">明天</button>
             </div>
           </div>
+          ${staticSnapshot ? '' : '<div id="dayGuide"></div>'}
           <div id="todayClassesList"></div>
           <div id="tomorrowClassesList" hidden></div>
           <div class="footline">
@@ -354,7 +381,7 @@ ${staticCspMeta}
       <div class="section-head weekbar">
         <h2>
           <i class="tint purple">${icon('calendar')}</i>
-          周课表
+          <span id="timetableHeading">周课表</span>
         </h2>
         <div class="weeks">
           <button id="btnPrevWeek" aria-label="上一周">${icon('left')}</button>
@@ -364,7 +391,7 @@ ${staticCspMeta}
         </div>
         <button class="link" data-export="schedule">${icon('download')}导出课表</button>
       </div>
-      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="btnCoursePlan">管理课表</button><button class="link" id="importSchedule" hidden>导入课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
+      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="focusWeek" aria-pressed="false">全屏课表</button><button class="link" id="btnCoursePlan">管理课表</button><button class="link" id="importSchedule" hidden>导入课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
       <div class="drawer" id="courseDrawer"></div>
       <div class="tt-wrap" id="ttContainer" role="region" aria-label="每周课程，左右滚动查看各天" tabindex="0"></div>
     </article>
@@ -492,6 +519,7 @@ ${staticCspMeta}
     </div>
   </section>
   <section class="view" id="view-inbox">
+    ${staticSnapshot ? '' : '<article class="card" id="campusFeed"></article>'}
     <div class="grid-2">
       <div class="stack">
         <article class="card">
@@ -736,6 +764,8 @@ ${bootstrapCode}
   }
 
   async function apiGet(path, signal) {
+    const label = queryName(path);
+    if (!signal && label) return controlledRead(label, s => apiGet(path,s));
     const resp = await fetch(path, { credentials: 'same-origin', signal });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
@@ -779,6 +809,7 @@ ${bootstrapCode}
 
 
   const $ = (id) => document.getElementById(id);
+  ${queryControl}
   const named = (tag, cls, value) => el(tag, { className: cls, text: value });
   const text = (cls, value) => named('span', cls, value);
   const icon = (key) => $('icon-' + key).content.firstElementChild.cloneNode(true);
@@ -851,7 +882,7 @@ ${bootstrapCode}
         icon('alert'),
         el('div', {}, [
           named('strong', '', isCache ? '课表未加载' : a.title),
-          text('', isCache ? (state.isStatic ? '快照中没有课表。' : '点击「同步课表」获取课程和考试安排。') : a.detail),
+          text('', isCache ? (state.isStatic ? '快照中没有课表。' : '点击「同步教务」获取课程和考试安排。') : a.detail),
         ]),
       ]);
       box.append(alert);
@@ -890,6 +921,7 @@ ${bootstrapCode}
       if(pending) tile.classList.add('updating');
       tile.dataset.originalTitle = tile.title;
       target.append(tile);
+      desk?.markTile(tile,art);
       desk?.tileDetail(tile,art,value);
     }
     const powerNote = p
@@ -921,7 +953,11 @@ ${bootstrapCode}
       'wallet'
     );
     const day = x?.daysLeft;
-    add(
+    if (desk && !$('examFocus').hidden && state.exams.length) {
+      const done = state.exams.filter(e => termExam(e, b.beijingDate, state.clock || b.beijingTime).finished).length;
+      add('exam', 'yellow', '考试进度', done, '/ ' + state.exams.length + ' 场',
+        '剩余 ' + (state.exams.length - done) + ' 场 · 查看考表', 'schedule', 'termExams');
+    } else add(
       'exam',
       'yellow',
       '最近考试',
@@ -951,7 +987,7 @@ ${bootstrapCode}
           box,
           'calendar',
           '课表尚未加载',
-          state.isStatic ? '快照中没有课程记录。' : '点击「同步课表」获取本学期课程和考试安排。'
+          state.isStatic ? '快照中没有课程记录。' : '点击「同步教务」获取本学期课程和考试安排。'
         );
       else if (!(day === '今天' ? state.currentWeek : state.brief.tomorrowWeek))
         empty(box, 'calendar', '暂无教学周信息', '可切换到周课表查看课程。');
@@ -986,6 +1022,7 @@ ${bootstrapCode}
   function updateClassDay() {
     const next = state.classDay === 'tomorrow';
     $('todayClassesList').hidden = next;
+    if (state.brief) desk?.dayGuide();
     $('tomorrowClassesList').hidden = !next;
     const list = state.brief?.[next ? 'tomorrowClasses' : 'todayClasses'] || [];
     $('classMeta').textContent =
@@ -1135,6 +1172,7 @@ ${bootstrapCode}
 
   const noticeRows = new WeakMap();
   function updateNoticeStatus() {
+    desk?.paintFeed();
     const notices = currentNotices();
     const hasUnread = notices.some(n => !readNotices.has(n.key));
     for (const button of document.querySelectorAll('[data-read-notices]')) {
@@ -1355,6 +1393,7 @@ ${bootstrapCode}
   // Week switcher
   function switchWeek(nextWeek) {
     state.selectedWeek = nextWeek;
+    desk?.saveWorkspace();
     document.getElementById('courseDrawer').classList.remove('show');
     renderTimetable();
   }
@@ -1422,7 +1461,7 @@ ${bootstrapCode}
       }
     } catch (err) {
       clear(box);
-      box.appendChild(el('div', { className: 'empty', text: '检索失败：' + err.message }));
+      box.appendChild(el('div', { className: 'empty', text: err.name === 'AbortError' ? err.message : '检索失败：' + err.message }));
     } finally {
       submit.disabled = false;
     }
@@ -1471,7 +1510,7 @@ ${bootstrapCode}
       if (id !== detailId) return;
       clear(drawer);
       drawer.append(el('button', { className: 'btn', text: '关闭', onclick: () => drawer.classList.remove('show') }));
-      drawer.appendChild(el('div', { className: 'empty', text: '获取详情失败：' + err.message }));
+      drawer.appendChild(el('div', { className: 'empty', text: err.name === 'AbortError' ? err.message : '获取详情失败：' + err.message }));
     }
   }
 
@@ -1519,7 +1558,7 @@ ${bootstrapCode}
       }
     } catch (err) {
       clear(box);
-      box.appendChild(el('div', { className: 'empty', text: '检索失败：' + err.message }));
+      box.appendChild(el('div', { className: 'empty', text: err.name === 'AbortError' ? err.message : '检索失败：' + err.message }));
     } finally {
       submit.disabled = false;
     }
@@ -1548,6 +1587,7 @@ ${bootstrapCode}
     const tab = navButtons.find((b) => b.dataset.view === key);
     if (!tab) return;
     const inkStart = navInk.isConnected ? navInk.getBoundingClientRect() : null;
+    desk?.routeTo(key, scroll);
     $('main').dataset.page = key;
     // Keep long campus alerts available below the week, without displacing the last periods.
     (key === 'schedule' ? $('termExams') : $('loading')).before($('hot'));
@@ -1558,9 +1598,12 @@ ${bootstrapCode}
     });
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + key));
     moveInk(tab, inkStart);
+    pageFeatures(key);
     updateHero();
+    if (key !== 'schedule') desk?.expandWeek(false);
+    if (key !== 'inbox') desk?.closeEmbedded();
     desk?.toolPage(key);
-    if (key === 'schedule') fitTimetable();
+    if (key === 'schedule') { fitTimetable(); desk?.centerToday(); desk?.drawTime(); }
     if (scroll) {
       if (anchor && $(anchor)) {
         const dest = $(anchor);
@@ -1673,7 +1716,7 @@ ${bootstrapCode}
         const ready = (schedule ? state.courses : state.exams).length > 0;
         const loaded = schedule ? hasSched() : hasExams();
         button.disabled = !ready;
-        button.title = ready ? '选择 Excel、CSV 或日历格式' : loaded ? '暂无可导出的日程' : '请先同步课表与考表';
+        button.title = ready ? '选择 Excel、CSV 或日历格式' : loaded ? '暂无可导出的日程' : '请先同步教务与考表';
       }
     }
   }
@@ -1686,8 +1729,13 @@ ${bootstrapCode}
     }
     data ||= await apiGet('/api/dashboard');
     if (!data?.brief) throw Error('未获取到校园数据');
+    const before = desk?.previousAcademics();
     const initial = !state.brief,
       follow = state.selectedWeek === state.currentWeek;
+    const same = !!data.brief.principal && data.brief.principal === state.brief?.principal;
+    const retained = data.local && same && data.connected ? {
+      brief:state.brief, notices:state.notices, stamps:desk.lastSyncTimes()
+    } : undefined;
     const notices = data.brief.notices || [];
     state.notices = notices.length
       ? await Promise.all(notices.map(async n => ({ ...n, key: await noticeKey(n, data.brief.principal) })))
@@ -1709,6 +1757,7 @@ ${bootstrapCode}
     $('courseDrawer').classList.remove('show');
     if (desk) {
       await desk.loaded(data);
+      desk.compareAcademics(before);
       desk.toolPage($('main').dataset.page);
     }
     renderAll();
@@ -1716,7 +1765,7 @@ ${bootstrapCode}
     $('problem').hidden = true;
     if(data.local){
       $('loading').hidden=true;
-      await desk.hydrate(data.connected);
+      await desk.hydrate(data.connected, retained);
     }
     return data;
   }
@@ -1772,6 +1821,7 @@ ${bootstrapCode}
     trigger.removeAttribute('data-result');
     trigger.setAttribute('aria-busy', 'true');
     $('problem').hidden = true;
+    delete $('problem').dataset.module;
     const status = { sync: '正在同步教务数据…', power: '正在查询电量…', refresh: '正在更新…' };
     $('status').textContent = status[type] || '';
     if (!state.brief) {
@@ -1779,10 +1829,12 @@ ${bootstrapCode}
       $('loading').hidden = false;
     }
     let note = '';
-    let warning = '';
+    let warning = '', syncResult;
+    if ($('syncReport')) $('syncReport').hidden = true;
     try {
       if (type === 'sync') {
         const r = await apiPost('/api/eams/sync?type=' + $('deskExamType').value, {});
+        syncResult = r;
         if (r.warnings?.length) {
           warning = '教务同步未全部完成。' + r.warnings.join('。') + '。未更新的项目保留原缓存。';
           note = '部分教务数据未更新，请查看页面提示';
@@ -1791,6 +1843,7 @@ ${bootstrapCode}
         }
       }
       const data = await loadDashboard();
+      if (syncResult) desk.syncFeedback(syncResult);
       if (warning) {
         $('problem').textContent = warning;
         if (warning.includes('HTTP 202')) academicHelp($('problem'), {kind:'captcha',message:warning});
@@ -1820,7 +1873,10 @@ ${bootstrapCode}
               : '读取失败') +
         '。' +
         e.message;
-      if (type === 'sync') academicHelp($('problem'), e);
+      if (type === 'sync') {
+        if (!schoolPort) desk.syncFeedback(syncResult, !syncResult);
+        academicHelp($('problem'), e);
+      }
       if (state.brief) showToast('更新未完成，仍显示上次数据。');
     } finally {
       setBusy(false);
@@ -2028,9 +2084,9 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null;' : [clientRuntimeBundle, '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);', deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, lifeInsights, dataTools, importPanel, phoneSync, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state; __uestcClient?.initCampusExtensions?.(); __uestcClient?.initCharger?.();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
-  navigate('today', null, false);
+  navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;
   if (!state.isStatic) {
     try {

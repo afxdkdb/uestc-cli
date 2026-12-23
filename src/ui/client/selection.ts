@@ -1,3 +1,4 @@
+import { draftProgress, remainingPlan, type PlanCourse } from './degree.js';
 import { parsePlannerSchedule, planCourses, type PlannerInput } from '../../modules/course-planner.js';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '') {
@@ -16,6 +17,18 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     pane = el('div'),
     summary = el('div'),
     notice = el('p');
+  const coverage = el('p');
+  coverage.className = 'desk-sensitive';
+  let degree: {courses: PlanCourse[]; required?: number; earned?: number} | undefined;
+  function reflectPlan() {
+    coverage.replaceChildren();
+    if (!degree) return;
+    const {matched, credits} = draftProgress(degree.courses, plan.courses);
+    const gap = degree.required != null && degree.earned != null ? Math.max(0,degree.required-degree.earned) : null;
+    coverage.textContent = '草稿匹配 ' + matched.length + ' 门未完成课程 · 预计覆盖 ' + credits + ' 学分' +
+      (gap !== null ? ' · 毕业总学分缺口 ' + gap + '，试排后约余 ' + Math.max(0,gap-credits) : '') +
+      (matched.length ? '（' + matched.join('、') + '）' : '') + '。选修组上限、先修资格与学分认定以教务审核为准。';
+  }
   const choices = el('div'),
     grid = el('div'),
     compare = el('div');
@@ -58,6 +71,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     bar,
     input,
     notice,
+    coverage,
     pane,
     el('small', '仅在本页试排，不提交教务系统。本机保存按登录账号隔离。关闭前请保存或导出。'),
   );
@@ -136,6 +150,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
   function update(focus?: Course) {
     try {
       const p = planCourses(plan);
+      reflectPlan();
       persist.disabled = save.disabled = false;
       summary.replaceChildren(
         ...[
@@ -280,6 +295,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
                 choices.replaceChildren();
                 pane.hidden = true;
                 save.disabled = persist.disabled = true;
+                reflectPlan();
                 notice.textContent = '草稿已空。';
               }
             }),
@@ -434,7 +450,10 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     dialog.insertBefore(localTools, source);
   }
   function clear() {
+    stopLookup();
     unlocked = undefined;
+    degree = undefined;
+    coverage.replaceChildren();
     refreshActions.length = 0;
     weekInfo.textContent = '';
     localName.value = password.value = title.value = id.value = credits.value = time.value = '';
@@ -453,7 +472,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
       importButton.disabled =
         true;
   }
-  async function request(op: string, body?: unknown) {
+  async function request(op: string, body?: unknown, signal?: AbortSignal) {
     const ticket = revision;
     if (offline) {
       if (!unlocked) throw Error('请先解锁本地档案');
@@ -465,7 +484,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
       throw Error('离线模式不能查询学校服务');
     }
     const r = await fetch('/api/selection?op=' + op, {
-      cache: 'no-store',
+      cache: 'no-store', signal,
       headers: { 'X-Selection-Owner': owner, 'X-Uestc-Ui': '1', 'Content-Type': 'application/json' },
       ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}),
     });
@@ -512,6 +531,17 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     });
   }
   let lookupId = 0;
+  let pending: AbortController | undefined;
+  const cancel = action('取消查询', () => stopLookup());
+  cancel.hidden = true;
+  function stopLookup() {
+    if (!pending) return;
+    ++lookupId;
+    pending.abort();
+    pending = undefined;
+    cancel.hidden = true;
+    status.textContent = '已取消查询';
+  }
   function lookup(op: string) {
     if (op !== 'plan' && !term.value) {
       status.textContent = '请先选择学期';
@@ -523,14 +553,30 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     }
     refreshActions.length = 0;
     result.replaceChildren();
+    stopLookup();
     const selected = term.value, lookupTicket = ++lookupId;
+    const controller = new AbortController();
+    pending = controller;
+    cancel.hidden = false;
     void run(async () => {
-      const data = await request(
-        op + '&term=' + encodeURIComponent(selected) + '&keyword=' + encodeURIComponent(keyword.value.trim()),
-      );
+      let data;
+      try {
+        data = await request(
+          op + '&term=' + encodeURIComponent(selected) + '&keyword=' + encodeURIComponent(keyword.value.trim()),
+          undefined, controller.signal
+        );
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+        return;
+      } finally {
+        if (pending === controller) { pending = undefined; cancel.hidden = true; }
+      }
       if (selected !== term.value || lookupTicket !== lookupId) return;
       if (op === 'plan') {
         const s = data.summary;
+        const courses: PlanCourse[] = data.courses || [];
+        degree = {courses, required:s.requiredCredits, earned:s.earnedCredits};
+        reflectPlan();
         result.replaceChildren(
           el(
             'p',
@@ -550,6 +596,14 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
               g.gapNote,
             ]),
           ),
+          table(['待核对课程','模块','先修情况',''], remainingPlan(courses).map(r => [
+            r.course.name, r.course.group || '待核对', r.reason,
+            action('查开课', () => {
+              keyword.value = r.course.name;
+              if (term.value) lookup('courses');
+              else { term.focus(); status.textContent = '请选择目标学期，再点查全校开课。'; }
+            }),
+          ])),
         );
         return;
       }
@@ -653,18 +707,29 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     action('个人课表', () => lookup('compare')),
     keyword,
     action('查全校开课', () => lookup('courses')),
+    cancel,
     remove,
     result,
   );
   if (offline) localTools.append(remove);
   term.onchange = () => {
+    stopLookup();
     lookupId++;
     refreshActions.length = 0;
     result.replaceChildren();
   };
   open.onclick = () => {
     dialog.showModal();
-    void start();
+    const intent = open.dataset.course;
+    delete open.dataset.course;
+    const launch = start();
+    const ticket = revision;
+    void launch.then(() => {
+      if (!intent || offline || !owner || ticket !== revision || !dialog.open) return;
+      keyword.value = intent;
+      term.focus();
+      lookup('plan');
+    });
   };
   dialog.onclose = () => {
     if (!dialog.open) clear();
