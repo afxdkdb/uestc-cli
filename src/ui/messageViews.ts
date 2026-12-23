@@ -14,8 +14,10 @@ export const messageViews = `
   function closeNotice() {
     pendingNotice?.abort();
     pendingNotice = null;
+    const embedded = noticeDialog.parentElement === $('feedReader');
     noticeDialog.close();
-    if (activeMessage) focusMessage(activeMessage.index);
+    desk?.leaveFeed();
+    if (activeMessage && !embedded) focusMessage(activeMessage.index);
     activeMessage = null;
     desk?.closeMailReader();
     clear($('noticeBody'));
@@ -35,7 +37,7 @@ export const messageViews = `
     $('messageOriginal').hidden = true;
     $('messageStatus').textContent = '';
     $('retryNotice').hidden = true;
-    if (!noticeDialog.open) noticeDialog.showModal();
+    if (!noticeDialog.open && !desk?.showFeedReader()) noticeDialog.showModal();
     $('closeNotice').focus({ preventScroll: true });
     $('noticeArticle').scrollTop = 0;
   }
@@ -130,7 +132,7 @@ export const messageViews = `
   function renderNoticePanels() {
     const hasJwc = state.notices.some(n => n.source);
     const unavailable = state.brief.jwcUnavailable || [];
-    if (!hasJwc) noticeSource = '';
+    if (!hasJwc && !progressive) noticeSource = '';
     for (const bar of document.querySelectorAll('.notice-filters')) {
       bar.hidden = !hasJwc;
       for (const button of bar.querySelectorAll('button')) {
@@ -166,7 +168,10 @@ export const messageViews = `
     const all = inbox.messages || [];
     const rows = state.filter === 'unread' ? inbox.unreadPreview ?? all.filter(m => !m.hasRead) : all;
     desk?.readerList(rows, message, (item, i) => item.detail && openInboxMessage(item, i));
-    if (hasBody) renderReaderBody(detail.parts);
+    if (hasBody) {
+      renderReaderBody(detail.parts);
+      desk?.messageDates(message.title, $('noticeBody').textContent, message.time);
+    }
     else $('noticeBody').textContent = hasOriginal ? '请打开原文查看详情。' : '这条消息未附带正文。';
     if (hasOriginal) {
       const link = $('messageOriginal');
@@ -191,6 +196,7 @@ export const messageViews = `
       for (const item of inbox.messages) {
         if (item.id === id) item.hasRead = true;
       }
+      message.hasRead = true;
       if (inbox.unreadPreview) inbox.unreadPreview = inbox.unreadPreview.filter(m => m.id !== id);
       confirmed = true;
       inbox.unreadMessages = Math.max(0, inbox.unreadMessages - 1);
@@ -209,6 +215,7 @@ export const messageViews = `
   }
 
   function renderInboxView() {
+    desk?.paintFeed();
     const inbox = state.brief?.inbox,
       box = $('inboxMessagesList');
     const unread = state.filter === 'unread';

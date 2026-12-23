@@ -160,6 +160,7 @@ export const examWatch = String.raw`
             ? '请核对下列差异。更新后才会替换本地考表。'
             : '与本地考表一致');
       showExamChange();
+      rememberChanges('考表',result.changes,'待核对');
       await notifyExamChanges(result, account);
     } catch (e) {
       result.message = '核对未完成，已保留本地考表和上次结果。' + e.message;

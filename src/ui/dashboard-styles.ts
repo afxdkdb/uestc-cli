@@ -551,7 +551,12 @@ h1 {
 .campus-sites .tint { width: 40px; height: 40px; background: var(--surface); }
 @container (min-width: 740px) {
   .campus-sites a { flex-basis: 30%; }
+  .campus-sites a:nth-child(n+4) { flex-basis: 45%; }
 }
+@container (min-width: 1030px) {
+  .campus-sites a:nth-child(n) { flex-basis: 23%; }
+}
+.campus-sites a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .campus-sites small { display: block; font-size: 13px; margin-top: 2px; color: var(--sub); }
 .campus-sites .i-arrow { margin-left: auto; transform: rotate(-45deg); transition: transform 0.18s; }
 .campus-sites a:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px currentColor; }

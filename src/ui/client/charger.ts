@@ -1200,6 +1200,7 @@ export function initCharger(): void {
     }
   };
 
+  if (root.classList.contains('active')) onActivate();
   document.addEventListener('visibilitychange', onActivate);
   const obs = new MutationObserver(onActivate);
   obs.observe(root, { attributes: true, attributeFilter: ['class'] });

@@ -122,31 +122,6 @@ export const study = String.raw`
     });
     return box('grade-scroll', grid);
   }
-  function gradeAnalysis(rows, summary) {
-    const byCredit = (r) => r.credit;
-    const all = summary
-      .filter((r) => !r.isTotal && numeric(r.gpa) !== null)
-      .sort((a, b) => (a.schoolYear + a.semester).localeCompare(b.schoolYear + b.semester));
-    return el('details', { className: 'grade-analysis' }, [
-      node('summary', '成绩分析与绩点走势'),
-      stats([
-        ['总 GPA', summary.find((s) => s.isTotal)?.gpa || '—'],
-        ['所选绩点估算', avg(rows, (r) => r.gpa, byCredit)],
-        ['平均分', avg(rows, mark)],
-        ['加权平均分', avg(rows, mark, byCredit)],
-      ]),
-      box(
-        'desk-pair',
-        box(
-          'desk-box',
-          node('strong', '历年学期 GPA'),
-          plot(all.map((r) => [r.schoolYear.slice(0, 4) + '-' + r.semester.slice(-1), Number(r.gpa)]))
-        ),
-        box('desk-box', node('strong', '分数段 · 课程数'), distribution(rows))
-      ),
-      help('均分和分布只统计明细中的数字成绩。绩点估算只计入教务系统提供单科绩点的课程，按学分加权。'),
-    ]);
-  }
   panels.grade = (initial = '') => {
     const terms = select(
       [
@@ -180,7 +155,7 @@ export const study = String.raw`
         'primary'
       ),
       excel = btn('导出 Excel', download);
-    main.append(btn('研究生教务', () => open('grad')));
+    main.append(flex(btn('学业规划中心', () => open('degree'), 'primary'), btn('研究生教务', () => open('grad'))));
     const search = box('grade-search', icon('search'), query);
     action.prepend(icon('refresh'));
     excel.prepend(icon('download'));
@@ -190,7 +165,8 @@ export const study = String.raw`
       args,
       stamp,
       ready = false,
-      fetchingTerms = false;
+      fetchingTerms = false,
+      widgets, lastArgs;
     const calculator = box('desk-box desk-sensitive');
     const g = inp('number', '', { min: 0, max: 10, step: 0.01 }),
       done = inp('number', '', { min: 0, step: 0.5 }),
@@ -243,9 +219,11 @@ export const study = String.raw`
       const seq = fetchId;
       excel.disabled = true;
       try {
-        const resp = await fetch('/api/campus/grades.xlsx?' + new URLSearchParams(args));
-        if (!resp.ok) throw Error('导出失败，请检查登录或网络');
-        const blob = await resp.blob();
+        const blob = await controlledRead('成绩导出', async signal => {
+          const resp = await fetch('/api/campus/grades.xlsx?' + new URLSearchParams(args),{signal});
+          if (!resp.ok) throw Error('导出失败，请检查登录或网络');
+          return resp.blob();
+        });
         if (seq !== fetchId) return;
         downloadFile(blob, 'uestc-grades.xlsx');
       } catch (e) {
@@ -316,7 +294,7 @@ export const study = String.raw`
           ])
         );
       }
-      if (args.mode !== 'usual') results.append(gradeCenter(filtered, summary), advancedGrades(filtered, summary));
+      if (args.mode !== 'usual') results.append(widgets.gradeCenter(filtered, summary), advancedGrades(filtered, summary));
       const sorted = [...groups.keys()].sort((a, b) => b.localeCompare(a, 'zh-CN', { numeric: true }));
       for (const key of sorted) {
         const list = groups.get(key),
@@ -345,21 +323,23 @@ export const study = String.raw`
         }
         results.append(el('section', { className: 'grade-term' }, [head, gradeTable(title, list, args.mode)]));
       }
-      results.append(gradeAnalysis(filtered, summary));
+      results.append(widgets.gradeAnalysis(filtered, summary));
     }
     async function load() {
       const seq = ++fetchId,
         account = owner;
       const all = terms.value === 'all';
       args = { mode: all ? 'all' : mode.value === 'usual' ? 'usual' : 'term', term: all ? '' : terms.value };
+      const previous = {args: lastArgs, ready: !!lastArgs};
       ready = false;
       main.scrollTop = 0;
       action.disabled = excel.disabled = true;
-      results.replaceChildren();
+      results.setAttribute('aria-busy','true');
       tip.textContent = '正在查询教务系统…';
       try {
-        const result = await get('grades', args);
+        const [result, module] = await Promise.all([get('grades', args), feature('degree')]);
         if (seq !== fetchId || account !== owner) return;
+        widgets = module.createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp, flex, label, btn, help, select, line, box, stats, plot, save, notifyUI});
         rows = result.items;
         if (all) {
           await recordMarks(rows);
@@ -372,6 +352,8 @@ export const study = String.raw`
             done.value = total.totalCredits;
           }
         }
+        lastArgs = args;
+        try { if (tabKey && !initial) sessionStorage.setItem(tabKey+'-grade',JSON.stringify(args)); } catch {}
         stamp = stamps.grade = Date.now();
         ready = true;
         excel.disabled = !rows.length;
@@ -379,15 +361,40 @@ export const study = String.raw`
         if (all) await checkGrades(rows);
       } catch (e) {
         if (seq === fetchId && account === owner) {
-          tip.textContent = e.message;
+          if (previous.ready && previous.args) {
+            args = previous.args;
+            terms.value = args.mode === 'all' ? 'all' : args.term;
+            mode.value = args.mode === 'usual' ? 'usual' : 'grades';
+            ready = true;
+            excel.disabled = !rows.length;
+          }
+          tip.textContent = e.message + (ready ? ' · 保留上次成功结果 ' + fmt(stamp) : '');
           academicHelp(tip, e);
         }
       } finally {
-        if (seq === fetchId) action.disabled = false;
+        if (seq === fetchId) {
+          action.disabled = false;
+          results.removeAttribute('aria-busy');
+        }
       }
     }
-    fetchTerms();
-    load();
+    let saved;
+    if (!initial && tabKey) {
+      try { saved = JSON.parse(sessionStorage.getItem(tabKey+'-grade')); } catch {}
+    }
+    if (saved && saved.mode !== 'all') {
+      const restore = async () => {
+        await fetchTerms();
+        if (!controls.isConnected || args) return;
+        choice(terms, saved.term, 'all');
+        if (terms.value !== 'all' && saved.mode === 'usual') mode.value = 'usual';
+        load();
+      };
+      restore();
+    } else {
+      fetchTerms();
+      load();
+    }
   };
   panels.room = (keyword = '') => {
     const campus = select(
@@ -400,8 +407,9 @@ export const study = String.raw`
       '',
       '校区'
     );
-    const date = inp('date', nowDay),
-      building = inp('search', keyword, { placeholder: '楼名或教室，如 立人楼' });
+    const suggested = typeof keyword === 'object' ? keyword : null;
+    const date = inp('date', suggested?.date || nowDay),
+      building = inp('search', suggested ? '' : keyword, { placeholder: '楼名或教室，如 立人楼' });
     const choices = PERIODS.map(([i, s]) => [i, '第 ' + i + ' 节 · ' + s]);
     const first = select(choices, '1', '开始节次'),
       last = select(choices, '2', '结束节次');
@@ -662,5 +670,13 @@ export const study = String.raw`
       }
     }
     render();
+    if (suggested) {
+      session = suggested;
+      first.value = suggested.first;
+      last.value = suggested.last;
+      campus.value = suggested.campus || '';
+      hints.append(help(suggested.from + '–' + suggested.to + (suggested.near ? ' · 优先显示' + suggested.near + '附近的教室' : ' · 按课表空档查询')));
+      load();
+    }
   };
 `;

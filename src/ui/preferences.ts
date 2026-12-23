@@ -223,6 +223,7 @@ export const preferences = String.raw`
     main.append(
       flex(
         field('主题色', 'accent', palette, 'purple', layout),
+        field('内容密度', 'density', [['regular','舒展'],['compact','紧凑']], 'regular', layout),
         field(
           '背景',
           'paper',
@@ -367,7 +368,10 @@ export const preferences = String.raw`
     const current = owner;
     try {
       const r = await get('grades', { mode: 'all' });
-      if (current === owner) await checkGrades(r.items);
+      if (current === owner) {
+        await checkGrades(r.items);
+        if (current === owner) await recordMarks(r.items, true);
+      }
     } catch {}
   }
   // A minimized window suspends the visible timetable's minute timer.

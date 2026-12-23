@@ -1,7 +1,7 @@
 export const spending = String.raw`
   function billRows(rows) {
     return rows.map((record) => {
-      const field = (pattern) => String(Object.entries(record).find(([key]) => pattern.test(key))?.[1] || '');
+      const field = (pattern) => String(Object.entries(record).find(([key]) => pattern.test(key))?.[1] ?? '');
       const desc = field(/商户|商家|交易地点|交易设备|消费地点|摘要|交易内容|交易名称|终端/);
       const type = field(/交易类型|收支|业务类型|交易方式|交易类别/);
       const date = (field(/日期/) || field(/交易时间|发生时间|消费时间|时间/))
@@ -46,8 +46,7 @@ export const spending = String.raw`
       async () => {
         load.disabled = true;
         msg.textContent = '正在查询校园卡…';
-        range = undefined;
-        out.replaceChildren();
+        out.setAttribute('aria-busy','true');
         try {
           const args = { from: from.value, to: to.value };
           const account = owner,
@@ -59,8 +58,9 @@ export const spending = String.raw`
           stamps.bill = Date.now();
           paint(range.from, range.to);
         } catch (e) {
-          msg.textContent = e.message;
+          msg.textContent = e.message + (range ? ' · 保留上次成功结果 ' + range.from + ' 至 ' + range.to : '');
         } finally {
+          out.removeAttribute('aria-busy');
           load.disabled = false;
         }
       },
@@ -138,12 +138,14 @@ export const spending = String.raw`
         if (diff < 0) alertOnce('budget' + month, '消费已超出月预算', '请查看校园卡流水');
       }
       out.append(
+        monthlyOutlook(spent, range),
         box(
           'desk-pair',
-          box('desk-box', node('strong', '每日支出 · 元'), plot(pairs(days))),
+          periodTrend(Object.entries(days),'支出趋势 · 元','消费趋势粒度',
+            (range.recentOnly ? '仅近期记录。' : '') + '仅汇总所选区间的已知支出，未返回日期不计为零。', 100),
           box('desk-box', node('strong', '分项支出'), plot(pairs(cats), 'pie'))
         ),
-        expenseReport(spent, range, () => {
+        expenseReport(spent, () => {
           bills = billRows(bills.map((b) => b.record));
           paint(start, end);
         }),

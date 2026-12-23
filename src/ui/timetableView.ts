@@ -31,7 +31,7 @@ export const timetableView = `
     if (!courses?.length) {
       const loaded = archive || hasSched();
       empty(wrap, 'calendar', loaded ? '该学期暂无课程' : '课表尚未加载',
-        state.isStatic || loaded ? '' : '点击「同步课表」获取课程和考试安排。');
+        state.isStatic || loaded ? '' : '点击「同步教务」获取课程和考试安排。');
       return;
     }
 
@@ -115,6 +115,7 @@ export const timetableView = `
               el('div', { className: 'tt-meta', text: c.room || '教室待定' }),
               el('div', { className: 'tt-meta', text: c.teacher || '' }),
             ]);
+            Object.assign(block, {lesson: c, slotDay: d, slotStart: item.start});
             // Grid lines in the merged cell are relative to its first period.
             block.style.gridRow = (item.start - sec + 1) + ' / span ' + (item.end - item.start + 1);
             stack.appendChild(block);
@@ -130,6 +131,7 @@ export const timetableView = `
     table.appendChild(tbody);
     wrap.appendChild(table);
     desk?.liveTable();
+    desk?.centerToday();
     fitTimetable();
   }
 

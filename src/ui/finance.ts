@@ -18,7 +18,7 @@ export const finance = String.raw`
     const year = +nowDay.slice(0, 4),
       m = +nowDay.slice(5, 7) - 1;
     const current = metric(month);
-    const known = !range.recentOnly && current !== '—';
+    const known = monthComplete(range) && current !== '—';
     const available =
       known && prefs.budget ? Math.max(0, prefs.budget - Number(current)) / (monthDays(year, m) - till + 1) : null;
     out.append(
@@ -72,9 +72,12 @@ export const finance = String.raw`
     const download = btn('流水 Excel', async () => {
       download.disabled = true;
       try {
-        const r = await fetch('/api/campus/bills.xlsx?' + new URLSearchParams({ from: range.from, to: range.to }));
-        if (!r.ok) throw Error('导出失败，请检查网络或登录状态');
-        if (out.isConnected) saveBlob(await r.blob(), '校园卡流水-' + range.from + '-' + range.to + '.xlsx');
+        const blob = await controlledRead('流水导出',async signal => {
+          const r = await fetch('/api/campus/bills.xlsx?' + new URLSearchParams({ from: range.from, to: range.to }),{signal});
+          if (!r.ok) throw Error('导出失败，请检查网络或登录状态');
+          return r.blob();
+        });
+        if (out.isConnected) saveBlob(blob, '校园卡流水-' + range.from + '-' + range.to + '.xlsx');
       } catch (e) {
         notifyUI(e.message);
       } finally {
@@ -154,26 +157,21 @@ export const finance = String.raw`
       base.length >= 3 &&
       rates.at(-1) !== null &&
       rates.at(-1) > Math.max(1, (2 * base.reduce((a, v) => a + v, 0)) / base.length);
-    return { latest, topups, bars, avg, spike, price: avg ? (cost * 24) / hours : 0 };
+    return { latest, topups, bars, daily, avg, spike, price: avg ? (cost * 24) / hours : 0 };
   }
   function energyDetails(samples) {
-    const { latest, topups, bars, avg, spike, price } = energyUsage(samples);
+    const { latest, topups, daily, avg, spike, price } = energyUsage(samples);
     const days = new Date(Date.UTC(+nowDay.slice(0, 4), +nowDay.slice(5, 7), 0)).getUTCDate();
     const end = avg ? latest.ts + (Math.max(0, latest.remainingEnergy) / avg) * 86400000 : null;
     const panel = box(
       'desk-box',
-      node('strong', '每日用电 · 度'),
+      node('strong', '宿舍用电分析'),
       help(
         '按北京时间跨日分摊，假设两次读数间均匀用电。间隔超过 36 小时或余额增加时跳过，空缺不计为零。至少 24 小时有效记录后按日均用量估算。'
       )
     );
-    if (bars.length)
-      panel.append(
-        plot(
-          bars.map(([d, v]) => [d.slice(5), +v.toFixed(2)]),
-          'bar'
-        )
-      );
+    if (daily.size)
+      panel.append(periodTrend(daily,'用电趋势 · 度','用电趋势粒度','仅汇总已有采样覆盖的时段，缺失时段未计入。'));
     if (spike)
       panel.append(
         node('strong', '最近采样日用电速率超过此前均值两倍（仅比较覆盖至少 18 小时的日期）。', 'desk-error')
@@ -188,6 +186,7 @@ export const finance = String.raw`
         ['日均 · 度', avg ? avg.toFixed(2) : '—'],
       ])
     );
+    panel.append(recommendedTopup(latest,avg));
     if (topups.size)
       panel.append(
         table(
