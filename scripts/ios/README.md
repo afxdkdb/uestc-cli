@@ -20,6 +20,8 @@ GitHub 提供 ARM64 真机包 `Campus-unsigned.ipa` 和 SHA-256 校验文件。*
 - 导出时选择「文件」中的目标位置，支持 Excel、CSV、ICS、PNG、JSON，单次最多 8 MB。外部 HTTPS 链接交给系统打开。
 - 仅监听手机本机回环地址。Node 在应用进程内运行，数据写入私有的 Application Support 目录并排除系统备份。校方页面按账号使用独立的 WebKit 存储空间，不向网页提供原生消息接口。切到后台时遮挡应用预览。没有系统常驻后台任务。
 
+应用内登录成功后会更换本地会话。发行构建关闭网页检查，使用与 Android 相同的压缩运行文件，不包含源码映射。签名仍需由使用者或发行者单独完成。
+
 ## 从源码构建
 
 在带 iOS SDK 和 iPhone 模拟器的 Apple 芯片 Mac 上，安装 Xcode、XcodeGen、Node.js 22 和 Python 3，在仓库根目录执行

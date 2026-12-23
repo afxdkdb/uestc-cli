@@ -11,7 +11,7 @@ import {
   type ExamItem,
 } from './eams.js';
 
-export const YJSJY_BASE = 'http://yjsjy.uestc.edu.cn/pyxx';
+export const YJSJY_BASE = 'https://yjsjy.uestc.edu.cn/pyxx';
 
 export interface GradGradeItem {
   semester: string;

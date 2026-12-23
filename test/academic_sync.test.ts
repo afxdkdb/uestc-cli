@@ -50,6 +50,7 @@ function setup() {
         useWebVpn: false,
         clone: () => ({ get: async () => ({ status: 200, url: 'https://example.org/home' }) }),
       },
+      authBase: 'https://example.org/authserver',
       personCenterUrl: 'https://example.org/home',
       cookies: { hasCookie: () => !state.expired, serialize: () => [] },
       getCachedSemesters: () => ({ items: [{ id: '42', label }] }),
@@ -167,6 +168,7 @@ it('protects both tables on failed, cached, empty, concurrent or cross-account r
       assert.equal(app.info().http202, undefined);
       assert.equal(app.info().message, '');
     }
+    if (problem === 'expired') assert.match(app.info().message, /重新登录/);
     if (['expired', 'stopped', 'busy'].includes(problem)) assert.equal(state.reads, 2);
   }
 });

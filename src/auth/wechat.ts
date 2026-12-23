@@ -1,4 +1,5 @@
 import type { PendingWechatState } from '../core/config.js';
+import { assertAuthResponse } from '../core/response.js';
 import { AppError } from '../core/errors.js';
 import { isLoopbackHost, type SafeHttpClient } from '../core/http.js';
 import { redactUrl } from '../core/redact.js';
@@ -183,25 +184,14 @@ export async function startWechatSession(
     ...(options.mode === 'reauth' ? { headers: { Referer: REAUTH_REFERER } } : {}),
   });
 
-  const expectedHost = new URL(openBase).hostname.toLowerCase();
-  let landedHost = '';
-  try {
-    landedHost = new URL(resp.url).hostname.toLowerCase();
-  } catch {
-    landedHost = '';
-  }
-  if (landedHost !== expectedHost) {
-    throw new AppError(
-      'login',
-      `未能跳转到微信扫码授权页，当前停留在：${redactUrl(resp.url)}`
-    );
-  }
-
+  assertAuthResponse(resp, openBase);
   const params = parseWechatAuthParams(resp.url, authBase);
   const xmlResp = await http.get(buildWechatQrXmlUrl(params, openBase), { channel: 'wechat' });
+  assertAuthResponse(xmlResp, openBase);
   let uuid = parseWechatUuidFromXml(xmlResp.body);
   if (!uuid) {
     const htmlResp = await http.get(buildWechatQrHtmlUrl(params, openBase), { channel: 'wechat' });
+    assertAuthResponse(htmlResp, openBase);
     uuid = parseWechatUuidFromHtml(htmlResp.body);
   }
   if (!uuid) {
@@ -236,5 +226,6 @@ export async function pollWechatOnce(
     timeoutMs: 30_000,
     followRedirects: false,
   });
+  assertAuthResponse(resp, lpBase);
   return parseWechatScanStatus(resp.body);
 }

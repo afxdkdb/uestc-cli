@@ -11,7 +11,15 @@ import org.json.JSONObject;
 /** One Node instance per application process, including when the Activity is recreated. */
 final class Engine {
     private static CompletableFuture<Engine> instance;
-    final String base, cookie;
+    final String base;
+    private String cookie;
+
+    // After sign-in WebView holds a rotated HttpOnly cookie. Never restore the old value.
+    synchronized String takeInitialCookie() {
+        String initial = cookie;
+        cookie = null;
+        return initial;
+    }
     private static native int run(String root);
 
     private Engine(JSONObject value) throws Exception {

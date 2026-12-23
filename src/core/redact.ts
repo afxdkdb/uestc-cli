@@ -5,21 +5,25 @@ const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f-\u009f]/g;
 // Unsafe terminal control characters (preserves \n and \t for multiline text/QR rendering)
 const UNSAFE_JSON_CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
+const SECRET_FIELD = /^(?:password|secret|passphrase|passwd|pwd|cardPassword|savedPassword|mailPassword|wx_?code|dynamic_?code|otp(?:_?code)?|access_?token|refresh_?token|id_?token|session_?token|client_?secret|token|uestc_ui_token|authorization|proxy-authorization|cookie|set-cookie|x-uestc-attempt|x-selection-owner|CASTGC|JSESSIONID|iPlanetDirectoryPro|p_auth_token|wengine_vpn_ticketwebvpn_uestc_edu_cn)$/i;
+
+export const isSecretField = (key: string) => SECRET_FIELD.test(key);
+
 const SENSITIVE_KV_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> = [
   {
-    pattern: /\b(CASTGC|JSESSIONID|iPlanetDirectoryPro|p_auth_token|MULTIFACTOR_BROWSER_FINGERPRINT|wengine_vpn_ticketwebvpn_uestc_edu_cn|route|SESSION|MOD_AUTH_CAS)=([^;\s,&"']+)/gi,
+    pattern: /\b(uestc_ui_token|CASTGC|JSESSIONID|iPlanetDirectoryPro|p_auth_token|MULTIFACTOR_BROWSER_FINGERPRINT|wengine_vpn_ticketwebvpn_uestc_edu_cn|route|SESSION|MOD_AUTH_CAS)=([^;\s,&"']+)/gi,
     replacement: '$1=<redacted>',
   },
   {
-    pattern: /([?&](?:ticket|state|code|uuid|sign|data|password|pwd|token|access_token|wx_code)=)([^&#\s"']+)/gi,
+    pattern: /([?&](?:ticket|state|code|uuid|sign|data|password|secret|passphrase|pwd|token|(?:access|refresh|session|id)_?token|client_?secret|wx_?code|dynamic_?code|otp(?:_?code)?|uestc_ui_token)=)([^&#\s"']+)/gi,
     replacement: '$1<redacted>',
   },
   {
-    pattern: /(^|[\s;])((?:password|pwd|cardPassword|savedPassword|wx_code|access_token)=)([^&#\s;"']+)/gi,
+    pattern: /(^|[\s;])((?:password|secret|passphrase|pwd|cardPassword|savedPassword|wx_?code|(?:access|refresh|id|session)_?token|token|client_?secret|dynamic_?code|otp(?:_?code)?)=)([^&#\s;"']+)/gi,
     replacement: '$1$2<redacted>',
   },
   {
-    pattern: /("(?:password|pwd|cardPassword|savedPassword|wxCode|wx_code|access_token|token|CASTGC|JSESSIONID|iPlanetDirectoryPro|p_auth_token|wengine_vpn_ticketwebvpn_uestc_edu_cn)"\s*:\s*")((?:\\.|[^"\\])*)(")/gi,
+    pattern: /("(?:password|secret|passphrase|pwd|cardPassword|savedPassword|wx_?code|(?:access|refresh|id|session)_?token|token|client_?secret|dynamic_?code|otp(?:_?code)?|uestc_ui_token|authorization|cookie|set-cookie|x-uestc-attempt|x-selection-owner|CASTGC|JSESSIONID|iPlanetDirectoryPro|p_auth_token|wengine_vpn_ticketwebvpn_uestc_edu_cn)"\s*:\s*")((?:\\.|[^"\\])*)(")/gi,
     replacement: '$1<redacted>$3',
   },
   {
@@ -27,7 +31,7 @@ const SENSITIVE_KV_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: strin
     replacement: '$1 <redacted>',
   },
   {
-    pattern: /\b(Authorization|Cookie|Set-Cookie)\s*:\s*([^\r\n]+)/gi,
+    pattern: /\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-Uestc-Attempt|X-Selection-Owner)\s*:\s*([^\r\n]+)/gi,
     replacement: '$1: <redacted>',
   },
   {

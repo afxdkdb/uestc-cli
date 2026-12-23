@@ -26,7 +26,7 @@
 - `POST https://idas.uestc.edu.cn/authserver/login`（`application/x-www-form-urlencoded`），包含页面提取的所有隐藏字段及 `username`、`password`（密文）。
 - 判定分支：
   1. 最终 URL 含 `reAuthCheck` 或 `reAuthLoginView`：密码通过但 TGT 被多因子锁定，进入 MFA reauth 流程。
-  2. 状态为 2xx/3xx 且最终 URL 不含 `/authserver/login`：登录成功。
+  2. 账号登录须收到认证来源的 HTTP 200，离开登录页并取得相应的 `CASTGC` 票据。HTTP 202 停止本轮认证。控制台刷新前还会核验会话。
   3. 仍停在登录页：提取 `span#showErrorTip` 文本；若包含「图形」「验证码」归类为 `captcha`，否则归类为 `login`。
 
 ### 1.4 多因子二次认证（MFA Reauth）
@@ -104,7 +104,7 @@
 
 来源：`auto.uestc.edu.cn`（2026-11-24 入口链接）、信息中心服务手册。
 
-- SSO 入口：`https://idas.uestc.edu.cn/authserver/login?service=http://yjsjy.uestc.edu.cn/pyxx/jzsso/login`（支持 HTTPS 回退与 WebVPN 代理）
+- 客户端使用 `https://yjsjy.uestc.edu.cn/pyxx/jzsso/login` 作为 SSO 目标，拒绝明文降级。此 HTTPS 目标尚待研究生账号验证。
 - 典型子路径（需研究生真账号校准确认）：
   - 个人信息与培养计划：`/pyxx/grgl/xsjbxx.aspx` 或 GMIS REST JSON 端
   - 课表查询：`/pyxx/pygl/kbcx_xs.aspx`

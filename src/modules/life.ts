@@ -1520,7 +1520,7 @@ export class CampusLifeService {
       { name: 'webvpn', url: 'https://webvpn.uestc.edu.cn/' },
       { name: 'opac', url: 'https://opac.uestc.edu.cn/' },
       { name: 'ecard_legacy', url: 'https://ecard.uestc.edu.cn/' },
-      { name: 'yjsjy', url: 'http://yjsjy.uestc.edu.cn/pyxx/jzsso/login' },
+      { name: 'yjsjy', url: 'https://yjsjy.uestc.edu.cn/pyxx/jzsso/login' },
     ];
 
     const probeClient = this.auth.http.clone({ cookies: new CookieJar(), useWebVpn: false, timeoutMs: 6_000 });

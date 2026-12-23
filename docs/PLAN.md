@@ -14,7 +14,7 @@
    - **严苛传输层防 SSRF / 防 Cookie 跨源泄漏**：
      - `src/core/http.ts` 强制 `redirect: 'manual'` 手动逐跳跟随（上限 10 跳）。
      - **主机白名单矩阵**：
-       - `campus` 通道：仅允许 `*.uestc.edu.cn`、`*.uestc.cn`（HTTPS 优先，仅明确允许的校内老接口如 `eams`/`yjsjy` 支持 HTTP）。
+       - `campus` 通道：仅允许 `*.uestc.edu.cn`、`*.uestc.cn`（登录与校园会话只允许 HTTPS，电量网关按下方独立策略处理）。
        - `wechat` 通道：仅微信扫码链路启用，额外允许 `open.weixin.qq.com` 与 `lp.open.weixin.qq.com`，且 **CookieJar 按域名严格隔离，严禁向微信域发送任何 UESTC Cookie**；跨源跳转自动剥离 `Authorization`、`Cookie`、`Referer`（除显式白名单外）。
        - `power_gateway` 通道：独立无 Cookie、禁止重定向客户端，仅允许精确匹配 `http://222.197.164.98:7000/zxapi/services/query/findeletric`（无 userinfo、无 fragment、必须含非空 `sign` 与 `data`）。
        - `portal_srun` 通道：仅允许深澜校园网认证网关 `10.253.0.237`、`10.253.0.235`、`192.168.9.8`（若用户显式 `--server` 覆盖，校验必须为私网 RFC1918 IPv4，拒绝 `127.0.0.0/8`、`169.254.0.0/16` 等敏感地址）。
@@ -122,7 +122,7 @@ uestc-cli/
    - 随后 Agent/用户通过显式子命令推进：
      - `uestc auth mfa list`（查看待完成 MFA 方式）
      - `uestc auth mfa send --type <id>`（自动按需切换方式并发送动态码）
-     - `uestc auth mfa verify --type <id> --code <动态码> [--trust-device]`（或 `--wechat` 走微信扫码 reauth）
+     - `uestc auth mfa verify --type <id> [--code-stdin] [--trust-device]`（或 `--wechat` 走微信扫码 reauth）
 2. **微信扫码（TTY 与非 TTY 兼容）**：
    - TTY 终端直接运行 `uestc auth login-wechat`：在 `stderr` 绘制纯 Unicode 半块二维码并轮询直至确认（超时 300s），成功后在 `stdout` 输出 JSON。
    - 非 TTY / Agent 模式：`uestc auth login-wechat --start` 获取 `qrUrl`、`uuid` 摘要（状态加密存入本地 `pendingWechat`，不把 `state` 暴露进 stdout），并将二维码 ASCII/SVG 可选输出或告知用户扫码链接，随后调用 `uestc auth login-wechat --poll [--wait 30]` 非阻塞/有界轮询完成登录！
@@ -133,7 +133,7 @@ uestc-cli/
 - **`uestc auth`**（认证与会话管理）：
   - `uestc auth login -u <学号> [--password-stdin | -p <密码>] [--remember-password]`（写）
   - `uestc auth login-wechat [--start | --poll] [--wait <sec>]`（写）
-  - `uestc auth mfa list`（只读）/ `send --type <id>`（写）/ `verify --type <id> [--code <码> | --wechat] [--trust-device]`（写）
+  - `uestc auth mfa list`（只读）/ `send --type <id>`（写）/ `verify --type <id> [--code-stdin | --wechat] [--trust-device]`（写）
   - `uestc auth whoami [--online]`（只读：查本地会话及可选在线探测）
   - `uestc auth logout [--forget-device]`（写，doOnce）
   - `uestc auth doctor`（只读：探测本机对 idas/eams/online/webvpn/ecard 的网络可达性）

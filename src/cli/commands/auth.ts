@@ -2,7 +2,9 @@ import type { UestcAuth } from '../../auth/idas.js';
 import { AppError } from '../../core/errors.js';
 import type { CampusLifeService } from '../../modules/life.js';
 import { getBoolFlag, getIntFlag, getStringFlag } from '../args.js';
-import { resolvePasswordInput } from '../secret.js';
+import { classifyReauthMethod } from '../../auth/reauth.js';
+import { writeDiag } from '../../core/output.js';
+import { readVerificationCode, resolvePasswordInput } from '../secret.js';
 
 export interface AuthCommandDeps {
   auth: UestcAuth;
@@ -101,7 +103,11 @@ export async function handleAuthCommand(
       const useWechat = getBoolFlag(flags, 'wechat');
       const trustDevice = getBoolFlag(flags, 'trust-device');
       const typeId = getIntFlag(flags, 'type', 1, 99);
-      const code = getStringFlag(flags, 'code');
+      let code = getStringFlag(flags, 'code');
+      const codeStdin = getBoolFlag(flags, 'code-stdin');
+      if (codeStdin && (code !== undefined || getBoolFlag(flags,'password-stdin') || useWechat))
+        throw new AppError('input', '请单独使用 --code-stdin 输入动态码');
+      if (code !== undefined) writeDiag('命令行动态码可能留在历史记录中，建议使用隐藏输入或 --code-stdin');
       const waitSec = getIntFlag(flags, 'wait', 5, 300);
 
       const effectiveTypeId =
@@ -110,6 +116,12 @@ export async function handleAuthCommand(
           ? Number.parseInt(deps.auth.getState().pendingReauth!.reAuthType, 10)
           : undefined);
 
+      const dynamic = !!effectiveTypeId && classifyReauthMethod(effectiveTypeId) === 'dynamic_code';
+      if (codeStdin && !dynamic) throw new AppError('input', '请指定学校提供的动态码验证方式');
+      if (!useWechat && dynamic && code === undefined) {
+        code = await readVerificationCode(codeStdin);
+        deps.secretCollector.push(code);
+      }
       let password: string | undefined;
       if (!useWechat && effectiveTypeId === 2) {
         password = await resolvePasswordInput({

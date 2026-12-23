@@ -110,6 +110,7 @@ static BOOL validExportName(NSString *name) {
     [config.userContentController addScriptMessageHandlerWithReply:self
         contentWorld:WKContentWorld.pageWorld name:@"campus"];
     self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+    self.web.inspectable = NO;
     self.web.navigationDelegate = self;
     self.web.UIDelegate = self;
     self.web.hidden = YES;

@@ -70,6 +70,12 @@ export function isTrustedBfpCookie(c: Pick<StoredCookie, 'name' | 'domain'>): bo
   return c.name === 'MULTIFACTOR_BROWSER_FINGERPRINT' && BFP_ALLOWED_DOMAINS.has(c.domain);
 }
 
+// The single sign-on credential belongs to the identity provider, never to the
+// entire campus domain or a sibling service. Loopback is reserved for local tests.
+function isIdentityHost(host: string): boolean {
+  return ['idas.uestc.edu.cn', 'localhost', '127.0.0.1', '[::1]'].includes(host);
+}
+
 export class CookieJar {
   private readonly cookies = new Map<string, StoredCookie>();
 
@@ -140,6 +146,14 @@ export class CookieJar {
       return;
     }
 
+    if (name === 'CASTGC') {
+      if (!isIdentityHost(reqHost) || (!isHttps && reqHost === 'idas.uestc.edu.cn')) return;
+      domain = reqHost;
+      hostOnly = true;
+      secure = isHttps;
+      httpOnly = true;
+    }
+
     const record: StoredCookie = {
       name,
       value,
@@ -190,6 +204,11 @@ export class CookieJar {
       domain: normalizeDomain(cookie.domain),
       path: cookie.path || '/',
     };
+    if (normalized.name === 'CASTGC') {
+      if (!isIdentityHost(normalized.domain)) return;
+      normalized.hostOnly = normalized.httpOnly = true;
+      if (normalized.domain === 'idas.uestc.edu.cn') normalized.secure = true;
+    }
     this.cookies.set(this.keyOf(normalized), normalized);
   }
 

@@ -11,7 +11,7 @@ import { ConfigStore } from '../src/core/config.js';
 import { AppError } from '../src/core/errors.js';
 
 interface MockIdasState {
-  mode: 'ok' | 'badpass' | 'captcha' | 'mfa';
+  mode: 'ok' | 'badpass' | 'captcha' | 'mfa' | 'pending' | 'no-session' | 'unknown-mfa';
   mfaCurrentType: string;
   sendCodeCalls: number;
   changeTypeCalls: number;
@@ -94,6 +94,16 @@ describe('auth/idas + reauth + wechat (local HTTP mock server)', () => {
         }
 
         if (url.pathname === '/authserver/login' && req.method === 'POST') {
+          if (state.mode === 'pending') {
+            res.writeHead(202, { 'set-cookie': 'CASTGC=pending; Path=/' });
+            res.end('<p>still processing TEST-PRIVATE-REPLY</p>');
+            return;
+          }
+          if (state.mode === 'no-session') {
+            res.writeHead(302, { location: baseUrl + '/personalInfo/personCenter/index.html' });
+            res.end();
+            return;
+          }
           if (state.mode === 'badpass') {
             res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
             res.end(`<span id="showErrorTip">您提供的用户名或者密码有误</span>${buildLoginHtml()}`);
@@ -104,7 +114,7 @@ describe('auth/idas + reauth + wechat (local HTTP mock server)', () => {
             res.end(`<span id="showErrorTip">请输入图形验证码</span>${buildLoginHtml()}`);
             return;
           }
-          if (state.mode === 'mfa') {
+          if (state.mode === 'mfa' || state.mode === 'unknown-mfa') {
             res.writeHead(302, {
               location: `${baseUrl}/authserver/reAuthCheck/reAuthLoginView.do?isMultifactor=true`,
               'set-cookie': 'REAUTH_SESS=1; Path=/',
@@ -147,6 +157,11 @@ describe('auth/idas + reauth + wechat (local HTTP mock server)', () => {
 
         if (url.pathname === '/authserver/reAuthCheck/reAuthSubmit.do') {
           const params = new URLSearchParams(body);
+          if (state.mode === 'unknown-mfa') {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ code: 'pending', msg: 'TEST-PRIVATE-REPLY' }));
+            return;
+          }
           if (params.get('dynamicCode') !== '654321') {
             res.writeHead(200, { 'content-type': 'application/json' });
             res.end(JSON.stringify({ code: 'reAuth_failed', msg: '验证码错误' }));
@@ -313,6 +328,30 @@ describe('auth/idas + reauth + wechat (local HTTP mock server)', () => {
       );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects pending, cookieless or unconfirmed logins without echoing private replies', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-idas-status-'));
+    try {
+      for (const mode of ['pending', 'no-session', 'unknown-mfa'] as const) {
+        state.mode = mode;
+        const auth = makeAuth(tmp);
+        await assert.rejects(auth.loginWithPassword('demo', 'fixture', {force:true}),
+          (e:unknown) => e instanceof AppError &&
+            e.kind === (mode === 'pending' ? 'service' : mode === 'no-session' ? 'login' : 'mfa_required') &&
+            !e.message.includes('TEST-PRIVATE-REPLY'));
+        if (mode === 'unknown-mfa') {
+          await assert.rejects(auth.mfaVerify({ methodId: 11, code: '654321', trustDevice: false }),
+            (e:unknown) => e instanceof AppError && e.kind === 'login' && !e.message.includes('TEST-PRIVATE-REPLY'));
+        }
+        assert.equal(auth.cookies.hasCookie('CASTGC'), false);
+        assert.equal(auth.getPrincipal(), undefined);
+        assert.equal(makeAuth(tmp).getState().savedPassword, undefined);
+      }
+    } finally {
+      state.mode = 'ok';
+      fs.rmSync(tmp, {recursive:true, force:true});
     }
   });
 

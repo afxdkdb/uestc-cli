@@ -85,15 +85,16 @@ it('does not report success after an unconfirmed store or share a connection bet
     getPrincipal: () => owner,
     http: { openStudentMail: () => socket },
   } as unknown as UestcAuth);
-  const request = (action: string, view = 'a') =>
+  const request = (action: string, view = 'a', client = 'first') =>
     session.request(
       action,
       Buffer.from(
         JSON.stringify({ view: view.repeat(36), account: 'demo', secret: 'test', page: 1, limit: 5, uid: '6' })
-      )
+      ), client
     );
   try {
     await request('connect');
+    await assert.rejects(request('preview','a','other'), /重新连接/);
     await assert.rejects(request('preview', 'b'));
     await request('preview');
     await assert.rejects(request('seen'), /未能确认/);

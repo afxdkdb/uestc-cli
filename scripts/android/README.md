@@ -40,6 +40,8 @@ Android 1.3.0-2 起，支持独立 WebView 数据目录的设备（Android API 2
 
 登录会话和教务缓存保存在应用私有目录。安装包不包含开发者账号、会话、草稿或签名私钥。请妥善保管导出的文件。
 
+发行构建关闭 WebView 调试并裁剪原生符号。应用内登录成功后会更换本地会话，重建页面时沿用 WebView 中更新后的 Cookie。安装包不含个人账号、密钥和开发源码树。请只安装可信来源、签名一致的 APK。
+
 ## 从源码构建
 
 需要 Python 3.10+、Node.js 20+、npm、JDK 17+、Android SDK Platform 35、Build Tools 35.0.1 和 NDK r28c。使用 JDK 24 和 Windows x64 验证。先设置 `JAVA_HOME`、`ANDROID_HOME`。如 SDK 不在默认位置，可以设置 `ANDROID_JAR`、`ANDROID_BUILD_TOOLS` 和 `ANDROID_NDK_HOME`。

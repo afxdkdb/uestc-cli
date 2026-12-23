@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
 
     private void open(Engine engine) {
         origin = engine.base;
+        WebView.setWebContentsDebuggingEnabled(false);
         browser = new WebView(this);
         WebSettings settings = browser.getSettings();
         settings.setAllowFileAccess(false);
@@ -109,7 +110,12 @@ public final class MainActivity extends Activity {
         root.addView(browser);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptThirdPartyCookies(browser, false);
-        cookies.setCookie(origin + "/", engine.cookie, ok -> {
+        String initial = engine.takeInitialCookie();
+        if (initial == null) {
+            browser.loadUrl(origin + "/");
+            return;
+        }
+        cookies.setCookie(origin + "/", initial, ok -> {
             if (isDestroyed()) return;
             if (ok) browser.loadUrl(origin + "/");
             else status.setText("本机会话创建失败，请重新启动。");

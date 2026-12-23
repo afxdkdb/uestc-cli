@@ -1,5 +1,6 @@
 import { AppError, type ErrorKind } from './errors.js';
 import {
+  isSecretField,
   redactSecrets,
   sanitizeControlChars,
   sanitizeTerminalControlsPreservingNewlines,
@@ -33,13 +34,14 @@ function isCompact(opt?: OutputOptions): boolean {
 }
 
 const WECHAT_CONFIRM_QR_URL_RE =
-  /^https?:\/\/(?:open\.weixin\.qq\.com|127\.0\.0\.1(?::\d+)?|localhost(?::\d+)?)\/connect\/confirm\?uuid=[0-9A-Za-z_-]{4,}$/;
+  /^(?:https:\/\/open\.weixin\.qq\.com|https?:\/\/127\.0\.0\.1(?::\d+)?|https?:\/\/localhost(?::\d+)?)\/connect\/confirm\?uuid=[0-9A-Za-z_-]{4,}$/;
 
 export function sanitizeJsonValue(
   val: unknown,
   extraSecrets?: readonly string[],
   fieldKey?: string
 ): unknown {
+  if (fieldKey && isSecretField(fieldKey)) return '<redacted>';
   if (typeof val === 'string') {
     const ctrlClean = sanitizeTerminalControlsPreservingNewlines(val);
     // qrUrl 是明确给用户扫码的微信确认链接，必须保留 uuid 参数，但仍执行显式密钥与控制字符清洗

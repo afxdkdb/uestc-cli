@@ -20,6 +20,7 @@ it('keeps desktop checks account-local and reports counts without names, even ac
   const deps = {
     auth: {
       getPrincipal: () => user,
+      authBase: 'https://example.org/authserver',
       personCenterUrl: 'https://example.org/home',
       cookies: { hasCookie: () => true, serialize: () => [] },
       http: {

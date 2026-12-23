@@ -52,6 +52,7 @@ static BOOL syncPage(NSURL *url) {
     NSUUID *profile = [[NSUUID alloc] initWithUUIDBytes:(const unsigned char *)digest.bytes];
     config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:profile];
     self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+    self.web.inspectable = NO;
     self.web.navigationDelegate = self;
     self.web.allowsBackForwardNavigationGestures = !self.silent;
     if (self.silent) {

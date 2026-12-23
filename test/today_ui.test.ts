@@ -39,7 +39,7 @@ it('guards dashboard login, never returns QR links and restores data only to the
     const headers = { Cookie, Origin: server.baseUrl, 'X-Uestc-Ui': '1' };
     const post = (p: string, id = '') => rawHttpGet(server.port, '/api/login/' + p,
       { ...headers, 'X-Uestc-Attempt': id }, 'POST');
-    const health = async () => JSON.parse((await rawHttpGet(server.port, '/api/session', { Cookie })).body).data.health;
+    const health = async () => JSON.parse((await rawHttpGet(server.port, '/api/session', { Cookie: headers.Cookie })).body).data.health;
     assert.equal(await health(), 'signed-out');
     auth.setPrincipal('owner');
     assert.equal(await health(), 'expired');
@@ -62,7 +62,21 @@ it('guards dashboard login, never returns QR links and restores data only to the
       const { id, modules } = JSON.parse(start.body).data;
       assert.ok(modules.length > 20);
       assert.equal((await post('poll', 'stale')).status, 400);
-      assert.equal(JSON.parse((await post('poll', id)).body).data.status, 'authenticated');
+      const prior = headers.Cookie;
+      const second = await rawHttpGet(server.port, server.renewLaunchUrl().slice(server.baseUrl.length));
+      const other = second.headers['set-cookie']![0]!.split(';')[0]!;
+      assert.notEqual(other, prior);
+      assert.equal((await rawHttpGet(server.port,'/api/login/poll',
+        { ...headers, Cookie: other, 'X-Uestc-Attempt': id }, 'POST')).status, 400);
+      const pendingLink = server.renewLaunchUrl();
+      const signedIn = await post('poll', id);
+      assert.equal(JSON.parse(signedIn.body).data.status, 'authenticated');
+      headers.Cookie = signedIn.headers['set-cookie']![0]!.split(';')[0]!;
+      assert.notEqual(headers.Cookie, prior);
+      for (const old of [prior, other])
+        assert.equal((await rawHttpGet(server.port, '/', {Cookie:old})).status, 401);
+      assert.equal((await rawHttpGet(server.port,pendingLink.slice(server.baseUrl.length))).status, 401);
+      assert.equal((await rawHttpGet(server.port, '/', headers)).status, 200);
       assert.equal((await post('poll', id)).status, 400);
       assert.equal(!!store.loadAcademicCache().schedule, next === 'owner');
     }
@@ -114,6 +128,7 @@ describe('modules/today + new life APIs + local UI server security', () => {
       try {
         const visit = (url: string, cookie?: string) =>
           rawHttpGet(ui.port, url.slice(ui.baseUrl.length), cookie ? { Cookie: cookie } : {});
+        assert.equal((await visit(ui.launchUrl + '&token=' + ui.token)).status, 401);
         const original = await visit(ui.launchUrl);
         assert.equal(original.status, 302);
         const cookie = original.headers['set-cookie']![0]!.split(';')[0]!;
@@ -131,7 +146,13 @@ describe('modules/today + new life APIs + local UI server security', () => {
         assert.equal((await rawHttpGet(ui.port, '/', { Cookie: cookie })).status, 200);
 
         const returning = ui.renewLaunchUrl();
+        assert.equal((await rawHttpGet(ui.port, '/', {Cookie: cookie + '; ' + cookie})).status, 401);
+        assert.equal((await rawHttpGet(ui.port, '/api/session', {Cookie: cookie, 'Sec-Fetch-Site': 'same-site'})).status, 403);
+        assert.equal((await rawHttpGet(ui.port, '/api/login/start', {
+          Cookie: cookie, Origin: 'http://localhost:' + ui.port, 'X-Uestc-Ui':'1'
+        }, 'POST')).status, 403);
         assert.equal((await visit(returning, cookie)).status, 302);
+        assert.equal((await rawHttpGet(ui.port, '/', {Cookie:cookie})).status, 401);
         assert.equal((await visit(returning)).status, 401);
         assert.equal((await rawHttpGet(ui.port, '/api/dashboard')).status, 401);
       } finally {
