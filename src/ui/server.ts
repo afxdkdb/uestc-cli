@@ -348,7 +348,9 @@ export async function startUiServer(
 
   const mailbox = studentMailSession(deps.auth);
   let requests = 0;
-  const idle = () => !requests && !syncInFlight && !login.busy();
+  let unconfirmedLogin = false;
+  const storageError = () => new AppError('config', '未能确认本机已保存本次登录，已暂停同步。请检查磁盘空间、写入权限和其他窗口的登录状态，再重试。');
+  const idle = () => !unconfirmedLogin && !requests && !syncInFlight && !login.busy();
   const setBackgroundBusy = (busy: boolean) => { backgroundBusy = syncInFlight = busy; };
   const academicSync = createAcademicSync(deps, idle, setBackgroundBusy);
   const schoolSync = mobile && !options.mode ? createSchoolSync(deps) : null;
@@ -486,6 +488,7 @@ export async function startUiServer(
         (mobile && url.pathname === '/api/login/account') ||
         ['/api/login/start','/api/login/poll','/api/login/send','/api/login/verify','/api/login/wechat'].includes(url.pathname)
       );
+      if (unconfirmedLogin && !isLogin) throw storageError();
       if ((backgroundBusy && isLogin) || login.busy() || (isLogin && requests > 1)) {
         throw new AppError('service', '有请求尚未完成，请稍后重试');
       }
@@ -500,9 +503,16 @@ export async function startUiServer(
         options.tray?.({reset:true});
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
-        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined, url.pathname.slice('/api/login/'.length), postBody, client);
-        if ('status' in data && data.status === 'authenticated') {
+        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined,
+          url.pathname.slice('/api/login/'.length), postBody, client).catch(err => {
+          if (isAppError(err) && err.kind === 'config') return undefined;
+          throw err;
+        });
+        if (!data || ('status' in data && data.status === 'authenticated')) {
+          // Always revoke pre-login clients, even when storage cannot confirm the new account.
           res.setHeader('Set-Cookie', sessions.rotate());
+          unconfirmedLogin = !data || !deps.auth.hasSavedLogin();
+          if (unconfirmedLogin) throw storageError();
           academicSync.restore();
         }
         sendJson(res, 200, { ok: true, data }, extraSecrets());

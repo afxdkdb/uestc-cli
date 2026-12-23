@@ -17,6 +17,7 @@ interface MockIdasState {
   changeTypeCalls: number;
   reauthSubmitted: boolean;
   wxPollStep: number;
+  wxOldSessionSent?: boolean;
   bfpReported: string[];
 }
 
@@ -215,6 +216,12 @@ describe('auth/idas + reauth + wechat (local HTTP mock server)', () => {
         }
 
         if (url.pathname === '/authserver/callback') {
+          state.wxOldSessionSent = cookie.includes('CASTGC=');
+          if (state.mode === 'no-session') {
+            res.writeHead(302, { location: baseUrl + '/personalInfo/personCenter/index.html' });
+            res.end();
+            return;
+          }
           res.writeHead(302, {
             location: `${baseUrl}/personalInfo/personCenter/index.html`,
             'set-cookie': 'CASTGC=TGT-WX-VALID; Path=/',
@@ -404,6 +411,62 @@ describe('auth/idas + reauth + wechat (local HTTP mock server)', () => {
       );
       assert.equal(auth3.getState().savedPassword, undefined);
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('requires the current account and ticket to match the saved login and conceals storage failures', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-login-saved-'));
+    try {
+      state.mode = 'ok';
+      const auth = makeAuth(tmp);
+      assert.equal(auth.hasSavedLogin(), false);
+      await auth.loginWithPassword('owner', 'fixture');
+      assert.ok(auth.hasSavedLogin());
+      const saved = auth.store.loadSession();
+      auth.store.loadSession = () => ({ ...saved, updatedAt: 1 });
+      assert.equal(auth.hasSavedLogin(), false);
+      auth.store.loadSession = () => ({ ...saved, cookies: [] });
+      assert.equal(auth.hasSavedLogin(), false);
+      auth.store.loadSession = () => ({ ...saved, cookies: saved.cookies.map(c => ({ ...c, value:'other' })) });
+      assert.equal(auth.hasSavedLogin(), false);
+      auth.store.loadSession = () => { throw Error('PRIVATE-PATH'); };
+      assert.equal(auth.hasSavedLogin(), false);
+      auth.store.saveSession = () => { throw Error('PRIVATE-PATH'); };
+      assert.throws(() => auth.persist(), (err:unknown) => err instanceof AppError &&
+        err.kind === 'config' && !err.message.includes('PRIVATE-PATH'));
+    } finally {
+      fs.rmSync(tmp, { recursive:true, force:true });
+    }
+  });
+
+  it('does not accept a previous account ticket as the result of a new WeChat login', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-login-refresh-'));
+    try {
+      state.mode = 'ok';
+      const auth = makeAuth(tmp);
+      await auth.loginWithPassword('owner', 'fixture');
+      auth.store.saveAcademicCache({ v: 1, principal: 'owner', schedule: { semesterId:'1', syncedAt:10, courses:[] } });
+      await auth.startWechatLogin();
+      state.mode = 'no-session';
+      state.wxPollStep = 2;
+      const confirmed = makeAuth(tmp);
+      await assert.rejects(confirmed.pollWechatOnceAndFinish(),
+        (e:unknown) => e instanceof AppError && e.kind === 'login');
+      assert.equal(state.wxOldSessionSent, false);
+      const reload = makeAuth(tmp);
+      assert.equal(reload.getPrincipal(), 'owner');
+      assert.equal(reload.getState().pendingWechat, undefined);
+      assert.equal(reload.store.loadAcademicCache().schedule?.syncedAt, 10);
+      assert.ok(await reload.isSessionActive());
+      state.mode = 'ok';
+      state.wxPollStep = 2;
+      await reload.startWechatLogin();
+      assert.equal((await reload.pollWechatOnceAndFinish()).status,'authenticated');
+      assert.equal(state.wxOldSessionSent, false);
+      assert.equal(makeAuth(tmp).getPrincipal(), undefined);
+    } finally {
+      state.mode = 'ok';
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
