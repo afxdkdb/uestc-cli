@@ -59,7 +59,7 @@ export function renderGroupHelp(group: string): string {
   uestc auth login-wechat [--start | --poll] [--wait <秒>]
   uestc auth mfa list
   uestc auth mfa send --type <id>                    （id 来源：uestc auth mfa list）
-  uestc auth mfa verify [--type <id> --code <码> | --wechat] [--trust-device]
+  uestc auth mfa verify [--type <id> [--code-stdin] | --wechat] [--trust-device]
   uestc auth whoami [--online]
   uestc auth logout [--forget-device]
   uestc auth doctor                                  （免认证探测校内各系统可达性）

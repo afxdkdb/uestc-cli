@@ -77,13 +77,14 @@ export async function handleNetCommand(
     const dryRun = getBoolFlag(flags, 'dry-run');
     let password = '';
     if (dryRun) {
-      password = getStringFlag(flags, 'password') ?? process.env.UESTC_PASSWORD ?? 'dry-run-placeholder';
+      password = 'dry-run';
     } else {
       password = await resolvePasswordInput({
         ...(getStringFlag(flags, 'password') !== undefined
           ? { flagPassword: getStringFlag(flags, 'password')! }
           : {}),
         passwordStdin: getBoolFlag(flags, 'password-stdin'),
+        envVarName: 'UESTC_NET_PASSWORD',
         promptLabel: '请输入校园网密码（不回显）：',
         secretCollector,
       });

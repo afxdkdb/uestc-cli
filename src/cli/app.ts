@@ -62,6 +62,8 @@ export async function runCli(
     if (cliPwd) secretCollector.push(cliPwd);
     const cliCardPwd = getStringFlag(flags, 'card-password');
     if (cliCardPwd) secretCollector.push(cliCardPwd);
+    const code = getStringFlag(flags, 'code');
+    if (code) secretCollector.push(code);
 
     const compactFlag = getOptionalBoolFlag(flags, 'compact');
     if (compactFlag !== undefined) {
@@ -222,5 +224,7 @@ export async function runCli(
       : new AppError('service', err instanceof Error ? err.message : String(err));
     writeError(appErr, { compact, extraSecrets: secretCollector });
     return appErr.exitCode;
+  } finally {
+    secretCollector.length = 0;
   }
 }

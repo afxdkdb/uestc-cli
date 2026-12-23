@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { CookieJar } from '../core/cookies.js';
-import { AppError } from '../core/errors.js';
+import { AppError, http202Outcome } from '../core/errors.js';
 import { encodeQrMatrix } from '../core/qr.js';
 import type { UiServerDeps } from './server.js';
 
 // Read-only probe. A failed connection is not evidence of an expired session.
 export async function sessionHealth({ auth }: UiServerDeps) {
-  if (!auth.cookies.hasCookie('CASTGC')) return auth.getPrincipal() ? 'expired' : 'signed-out';
+  if (!auth.cookies.hasCookie('CASTGC', new URL(auth.authBase).hostname)) return auth.getPrincipal() ? 'expired' : 'signed-out';
   try {
     const cookies = new CookieJar();
     cookies.load(auth.cookies.serialize());
@@ -19,9 +19,26 @@ export async function sessionHealth({ auth }: UiServerDeps) {
   return 'unknown';
 }
 
-export function dashboardLogin(deps: UiServerDeps) {
+export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now) {
   const { auth } = deps;
   let attempt = '';
+  let owner = '';
+  let nextSend = 0;
+  let failures: number[] = [];
+
+  // Shared by all local browsers. A new QR or launch URL must not reset the limit.
+  function checkFailures() {
+    const time = now();
+    failures = failures.filter(at => time - at < 60_000);
+    if (failures.length >= 5) throw new AppError('login', '验证失败次数较多，请 1 分钟后再试');
+  }
+
+  function completed() {
+    attempt = owner = '';
+    challenge = secondScan = false;
+    failures = [];
+    return { status: 'authenticated' };
+  }
   let expires = 0;
   let running = false;
   let challenge = false;
@@ -36,42 +53,47 @@ export function dashboardLogin(deps: UiServerDeps) {
     return { status: 'challenge', methods };
   }
 
-  async function request(start: boolean, id: string | undefined, action = 'poll', body?: Buffer) {
+  async function request(start: boolean, id: string | undefined, action = 'poll', body?: Buffer, client = '') {
     if (running) throw new AppError('service', '正在核验微信登录，请稍候');
     running = true;
     try {
       if (action === 'account') {
+        checkFailures();
+        owner = client;
         attempt = '';
         challenge = secondScan = false;
         let input;
         try { input = JSON.parse(body?.toString() || '{}'); }
         catch { throw new AppError('input', '请检查登录信息'); }
-        body?.fill(0);
         if (typeof input?.username !== 'string' || !input.username.trim() || input.username.length > 80 ||
             typeof input?.password !== 'string' || !input.password || input.password.length > 512)
           throw new AppError('input', '请填写学号或工号和密码');
         try {
           await auth.loginWithPassword(input.username, input.password, { force: true, rememberPassword: false });
         } catch (err) {
-          if (!(err instanceof AppError) || err.kind !== 'mfa_required')
+          if (http202Outcome(err)) throw err;
+          if (!(err instanceof AppError) || err.kind !== 'mfa_required') {
+            failures.push(now());
             throw new AppError('login', '学校账号登录未完成，请检查登录信息和网络，或改用微信扫码。');
+          }
           attempt = randomUUID();
-          expires = Date.now() + 5 * 60_000;
+          expires = now() + 5 * 60_000;
           return { id: attempt, ...requireChallenge() };
         } finally {
           input.password = '';
         }
-        return { status: 'authenticated' };
+        return completed();
       }
       if (start) {
+        owner = client;
         attempt = '';
         challenge = secondScan = false;
         const qr = await auth.startWechatLogin();
         attempt = randomUUID();
-        expires = Date.now() + 5 * 60_000;
+        expires = now() + 5 * 60_000;
         return { id: attempt, modules: encodeQrMatrix(qr.qrUrl).modules };
       }
-      if (!attempt || id !== attempt || Date.now() >= expires) {
+      if (!attempt || client !== owner || id !== attempt || now() >= expires) {
         throw new AppError('input', '二维码已失效，请重新获取');
       }
       // The standard WeChat callback clears the previous account. Only restore
@@ -93,13 +115,20 @@ export function dashboardLogin(deps: UiServerDeps) {
         }
         if (method.kind !== 'dynamic_code') throw new AppError('input','请在统一身份认证页继续验证');
         if (action === 'send') {
+          if (now() < nextSend) throw new AppError('login', '动态码请求过于频繁，请 60 秒后再试');
+          nextSend = now() + 60_000;
           await auth.mfaSendCode(method.id);
           return { status:'sent' };
         }
         if (action !== 'verify' || typeof payload.code !== 'string' || !/^[a-zA-Z0-9]{4,12}$/.test(payload.code))
           throw new AppError('input','请输入收到的动态码');
+        checkFailures();
         try { await auth.mfaVerify({methodId:method.id,code:payload.code,trustDevice:false}); }
-        catch { throw new AppError('login','未能完成验证，请检查动态码与有效期'); }
+        catch (err) {
+          if (http202Outcome(err)) throw err;
+          failures.push(now());
+          throw new AppError('login','未能完成验证，请检查动态码与有效期');
+        } finally { payload.code = ''; }
       } else {
         if (challenge && !secondScan) throw new AppError('input','请选择验证方式');
         try {
@@ -118,8 +147,9 @@ export function dashboardLogin(deps: UiServerDeps) {
         if (cache?.principal === previous) auth.store.saveAcademicCache(cache);
         if (power?.principal === previous) auth.store.restorePowerHistory(power);
       }
-      return { status: 'authenticated' };
+      return completed();
     } finally {
+      body?.fill(0);
       running = false;
     }
   }

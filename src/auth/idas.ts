@@ -6,7 +6,8 @@ import {
 } from '../core/config.js';
 import { CookieJar } from '../core/cookies.js';
 import { encryptIdasPassword } from '../core/crypto.js';
-import { AppError } from '../core/errors.js';
+import { AppError, http202Outcome } from '../core/errors.js';
+import { assertAuthResponse } from '../core/response.js';
 import { extractElementById, extractInputs, stripHtmlTags } from '../core/html.js';
 import { SafeHttpClient, type SafeHttpClientConfig } from '../core/http.js';
 import { writeDiag } from '../core/output.js';
@@ -206,13 +207,8 @@ export class UestcAuth {
     if (this.cookies.size() === 0) return false;
     try {
       const resp = await this.http.get(`${this.authBase}/login`, { channel: 'campus' });
-      if (resp.status === 202) return false;
-      const active =
-        resp.url.startsWith(this.personCenterUrl) ||
-        (resp.status >= 200 &&
-          resp.status < 300 &&
-          !resp.url.includes('/authserver/login') &&
-          !isReauthUrl(resp.url));
+      const active = resp.status === 200 && resp.url.startsWith(this.personCenterUrl) &&
+        this.cookies.hasCookie('CASTGC', new URL(this.authBase).hostname);
       if (active) {
         this.persist();
       }
@@ -253,8 +249,10 @@ export class UestcAuth {
       this.resetAccountLocalCaches();
     }
 
+    if (!options.rememberPassword) delete this.state.savedPassword;
     const loginUrl = `${this.authBase}/login`;
     let pageResp = await this.http.get(loginUrl, { channel: 'campus' });
+    assertAuthResponse(pageResp, this.authBase);
 
     if (isReauthUrl(pageResp.url)) {
       const ctx = parseReauthPage(pageResp.body, cleanUser);
@@ -271,6 +269,7 @@ export class UestcAuth {
       }
       this.cookies.clear(true);
       pageResp = await this.http.get(loginUrl, { channel: 'campus' });
+      assertAuthResponse(pageResp, this.authBase);
       if (isReauthUrl(pageResp.url)) {
         throw new AppError('login', '清理本地会话后仍跳转到 MFA 页面');
       }
@@ -291,6 +290,7 @@ export class UestcAuth {
     };
 
     const postResp = await this.http.postForm(loginUrl, form, { channel: 'campus' });
+    assertAuthResponse(postResp, this.authBase);
 
     if (isReauthUrl(postResp.url)) {
       const ctx = parseReauthPage(postResp.body, cleanUser);
@@ -300,7 +300,7 @@ export class UestcAuth {
       }
       this.persist();
       throw new AppError('mfa_required', '账号密码已通过，需完成多因子二次认证（MFA）', {
-        hint: '请先调用 `uestc auth mfa send --type <id>` 发送动态码，再调用 `uestc auth mfa verify --type <id> --code <动态码> --trust-device`；或直接 `uestc auth mfa verify --wechat --trust-device`',
+        hint: '请先调用 `uestc auth mfa send --type <id>` 发送动态码，再调用 `uestc auth mfa verify --type <id>`；或直接 `uestc auth mfa verify --wechat`',
         details: {
           currentType: Number.parseInt(ctx.reAuthType, 10),
           methods: ctx.availableMethods,
@@ -309,8 +309,7 @@ export class UestcAuth {
     }
 
     if (
-      postResp.status >= 200 &&
-      postResp.status < 400 &&
+      this.cookies.hasCookie('CASTGC', new URL(this.authBase).hostname) &&
       !postResp.url.includes('/authserver/login') &&
       !postResp.url.includes('webvpn.uestc.edu.cn/login')
     ) {
@@ -328,14 +327,14 @@ export class UestcAuth {
 
     const tip = extractIdasErrorTip(postResp.body);
     if (tip && /(图形|验证码|滑块|captcha)/i.test(tip)) {
-      throw new AppError('captcha', `统一身份认证触发人机验证：${tip}`, {
+      throw new AppError('captcha', '统一身份认证要求人机验证，请在学校官方页面完成验证', {
         hint: '建议改用微信扫码登录 `uestc auth login-wechat`，或在浏览器手动登录一次解除风控',
       });
     }
 
     throw new AppError(
       'login',
-      tip ? `统一身份认证失败：${tip}` : `统一身份认证失败（HTTP ${postResp.status}，${redactUrl(postResp.url)}）`
+      '统一身份认证未建立有效会话，请确认账号、密码和学校验证状态'
     );
   }
 
@@ -464,6 +463,8 @@ export class UestcAuth {
       authBase: this.authBase,
     });
 
+    if (!this.cookies.hasCookie('CASTGC', new URL(this.authBase).hostname))
+      throw new AppError('login', '二次验证未建立有效的校园登录');
     if (ctx.principal) {
       this.state.principal = ctx.principal;
     }
@@ -528,9 +529,7 @@ export class UestcAuth {
   private async completeWechatCallback(pending: PendingWechatState, wxCode: string): Promise<void> {
     const callbackUrl = buildWechatCallbackUrl(pending, wxCode, this.authBase);
     const resp = await this.http.get(callbackUrl, { channel: 'wechat' });
-    if (resp.status < 200 || resp.status >= 400) {
-      throw new AppError('service', `微信扫码回调返回异常状态（HTTP ${resp.status}）`);
-    }
+    assertAuthResponse(resp, this.authBase);
 
     if (pending.mode === 'reauth') {
       const ctx = this.state.pendingReauth;
@@ -539,6 +538,8 @@ export class UestcAuth {
       } else if (resp.url.includes('webvpn.uestc.edu.cn/login')) {
         throw new AppError('login', '微信 MFA 回调落在 WebVPN 登录页，未能完成认证');
       }
+      if (!this.cookies.hasCookie('CASTGC', new URL(this.authBase).hostname))
+        throw new AppError('login', '微信二次验证未建立有效的校园登录');
       if (ctx?.principal) {
         this.state.principal = ctx.principal;
       }
@@ -567,10 +568,7 @@ export class UestcAuth {
       throw new AppError('login', '微信扫码回调后仍停留在登录页，请确认微信已绑定统一身份认证');
     }
 
-    if (!this.cookies.hasCookie('CASTGC')) {
-      const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(resp.body);
-      const pageTitle = titleMatch?.[1] ? sanitizeExternalText(stripHtmlTags(titleMatch[1]), 80) : '';
-      const tip = extractIdasErrorTip(resp.body);
+    if (!this.cookies.hasCookie('CASTGC', new URL(this.authBase).hostname)) {
       const bodyPreview = sanitizeExternalText(stripHtmlTags(resp.body), 160);
       const isUnboundWechat =
         bodyPreview.includes('首次使用微信联合登录') || bodyPreview.includes('进行绑定校验');
@@ -580,20 +578,12 @@ export class UestcAuth {
         'login',
         isUnboundWechat
           ? '该微信号尚未与成电统一身份认证账号绑定，请先在浏览器扫码完成首次绑定，或改用学号密码登录'
-          : tip
-            ? `微信扫码回调未建立认证会话：${tip}`
-            : '微信扫码回调未下发 CASTGC 票据（可能未绑定微信、回调需二次确认或二维码已失效）',
+          : '微信扫码回调未建立有效校园登录，请确认微信绑定与二维码状态',
         {
           hint: isUnboundWechat
             ? '在浏览器访问 https://idas.uestc.edu.cn/authserver/login 点微信扫码绑定一次后即可免密登录；或先在终端运行 `uestc auth login -u <学号>` 登录'
             : '若微信未绑定成电统一身份认证，请改用账号密码登录（在终端中通过 --password-stdin 或交互输入，不要把密码发进聊天）',
-          details: {
-            landedUrl: redactUrl(resp.url),
-            status: resp.status,
-            redirectChain: resp.redirectChain,
-            ...(pageTitle ? { pageTitle } : {}),
-            ...(bodyPreview ? { bodyPreview } : {}),
-          },
+          details: { status: resp.status },
         }
       );
     }
@@ -634,7 +624,8 @@ export class UestcAuth {
           }
         }
       } catch (err) {
-        if (err instanceof AppError && (err.kind === 'login' || err.kind === 'mfa_required')) {
+        if (http202Outcome(err) || (err instanceof AppError &&
+          ['login', 'mfa_required', 'captcha', 'security'].includes(err.kind))) {
           throw err;
         }
         consecutiveFailures++;

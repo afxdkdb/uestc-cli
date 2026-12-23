@@ -48,15 +48,11 @@ def build(work, out, abis):
                       "d6fd9f610fe5d81fede8f0d400c5a62723247725a19831835f15abf4f0604250")
     notice = checked(out / "node-LICENSE", "https://raw.githubusercontent.com/fogtape/nodejs-mobile/v24.22.1-0/LICENSE",
                      "c373dabed995013e091b1908996a69a1647ef19d400e6c1fd4b7fb06d8bc0f66")
-    # Allowlist runtime sources. Do not copy user directories or the desktop launcher.
+    mobile = work / "mobile"
+    run("node", ROOT / "scripts/build-mobile.mjs", mobile)
     with ZipFile(work / "runtime.zip", "w", ZIP_DEFLATED) as runtime:
-        runtime.write(HERE / "main.mjs", "main.mjs")
-        runtime.write(ROOT / "package.json", "package.json")
-        for tree in ["auth", "core", "modules", "ui"]:
-            for file in sorted((ROOT / "dist" / tree).rglob("*.js")):
-                runtime.write(file, file.relative_to(ROOT).as_posix())
-        for name in ["uestc-light.png", "uestc-dark.png"]:
-            runtime.write(ROOT / "assets" / name, "assets/" + name)
+        for name in ("main.mjs", "package.json", "assets/uestc-light.png", "assets/uestc-dark.png"):
+            runtime.write(mobile / "runtime" / name, name)
 
     res = work / "res"
     shutil.copytree(HERE / "res", res)
@@ -68,7 +64,7 @@ def build(work, out, abis):
         "--java", work / "generated", "-o", unsigned, work / "res.zip")
     classes = work / "classes"
     classes.mkdir()
-    run(jdk / ("javac" + EXE), "--release", "11", "-encoding", "UTF-8",
+    run(jdk / ("javac" + EXE), "--release", "11", "-g:none", "-encoding", "UTF-8",
         "-classpath", android, "-d", classes,
         *(HERE / "src").glob("*.java"), *(work / "generated").rglob("*.java"))
     java = jdk / ("java" + EXE)
@@ -78,8 +74,8 @@ def build(work, out, abis):
     with ZipFile(unsigned, "a", ZIP_DEFLATED) as apk, ZipFile(archive) as node:
         apk.write(work / "classes.dex", "classes.dex")
         apk.write(work / "runtime.zip", "assets/runtime.zip")
-        apk.write(HERE / "read-table.js", "assets/read-table.js")
-        apk.write(HERE / "sync-school.js", "assets/sync-school.js")
+        apk.write(mobile / "read-table.js", "assets/read-table.js")
+        apk.write(mobile / "sync-school.js", "assets/sync-school.js")
         apk.write(notice, "assets/licenses/node.txt")
         apk.write(ndk / "NOTICE", "assets/licenses/android-ndk.txt")
         apk.write(ROOT / "LICENSE", "assets/licenses/uestc-cli.txt")
@@ -94,7 +90,7 @@ def build(work, out, abis):
             lib = libnode.parent / "libcampus.so"
             run(llvm / "bin" / ("clang++" + EXE), "--target=" + clang + "26", "-stdlib=libc++",
                 "-std=c++20", "-fPIC", "-fvisibility=hidden", "-O2", "-shared",
-                "-Wl,-z,max-page-size=16384", "-Wl,-z,defs", "-Wl,-soname,libcampus.so",
+                "-Wl,-s,-z,relro,-z,now,-z,noexecstack", "-Wl,-z,max-page-size=16384", "-Wl,-z,defs", "-Wl,-soname,libcampus.so",
                 "-I", work / "include/node", HERE / "launcher.cpp", libnode, "-o", lib)
             for file in (libnode, libcpp, lib):
                 apk.write(file, "lib/" + abi + "/" + file.name)

@@ -53,6 +53,7 @@ export function isAllowedWebVpnUrl(url: URL): boolean {
     return false;
   }
   if (innerUrl.hostname.toLowerCase() === WEBVPN_HOST) return false;
+  if (innerProto === 'http' && isCampusDomain(innerUrl.hostname)) return false;
   return isWebVpnRewritableTarget(innerUrl);
 }
 

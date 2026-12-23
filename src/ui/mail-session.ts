@@ -3,7 +3,7 @@ import type { UestcAuth } from '../auth/idas.js';
 import { StudentMailbox } from '../modules/student-mail.js';
 
 export function studentMailSession(auth: UestcAuth) {
-  let active: { view: string; owner: string; box: StudentMailbox } | undefined;
+  let active: { view: string; owner: string; client: string; box: StudentMailbox } | undefined;
   let timer: NodeJS.Timeout | undefined;
   let busy = false;
   function close() {
@@ -11,7 +11,7 @@ export function studentMailSession(auth: UestcAuth) {
     active?.box.close();
     active = undefined;
   }
-  async function request(action: string, body: Buffer) {
+  async function request(action: string, body: Buffer, client = '') {
     if (busy) throw new AppError('service', '正在处理邮箱请求，请稍候');
     const owner = auth.getPrincipal();
     if (active && owner !== active.owner) close();
@@ -32,9 +32,9 @@ export function studentMailSession(auth: UestcAuth) {
       if (typeof data.account !== 'string' || !/^[a-z0-9_.-]{1,64}$/i.test(data.account))
         throw new AppError('input', '请填写学生邮箱前缀');
       close();
-      active = { owner, view, box: new StudentMailbox(auth.http.openStudentMail()) };
+      active = { owner, client, view, box: new StudentMailbox(auth.http.openStudentMail()) };
     }
-    if (!active || active.view !== view || active.box.closed)
+    if (!active || active.client !== client || active.view !== view || active.box.closed)
       throw new AppError('unauthenticated', '邮箱连接已结束，请重新连接');
     if (action === 'disconnect') {
       close();
@@ -48,7 +48,10 @@ export function studentMailSession(auth: UestcAuth) {
       const { box } = session;
       let result;
       if (action === 'connect' || action === 'list') {
-        if (action === 'connect') await box.connect(data.account + '@std.uestc.edu.cn', data.secret);
+        if (action === 'connect') {
+          try { await box.connect(data.account + '@std.uestc.edu.cn', data.secret); }
+          finally { data.secret = ''; }
+        }
         result = await box.list(page, limit);
       } else if (action === 'preview' && typeof uid === 'string') result = await box.preview(uid);
       else if (action === 'seen' && typeof uid === 'string') result = await box.mark(uid);

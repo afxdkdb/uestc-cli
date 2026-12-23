@@ -19,12 +19,14 @@ app="$work/Derived/Build/Products/Release-iphoneos/Campus.app"
 for item in Campus Frameworks/NodeMobile.framework/NodeMobile; do
   xcrun lipo "$app/$item" -verify_arch arm64
 done
-for file in Info.plist runtime/main.mjs runtime/dist/ui/server.js runtime/assets/uestc-light.png \
+for file in Info.plist runtime/main.mjs runtime/package.json runtime/assets/uestc-light.png \
             runtime/assets/uestc-dark.png read-table.js sync-school.js Bridge.js Assets.car; do
   test -s "$app/$file" || { echo "Missing $file"; exit 1; }
 done
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.github.uestccli.campus
 test ! -e "$app/embedded.mobileprovision"
+test ! -e "$app/runtime/dist"
+test -z "$(find "$app/runtime" -type f \( -name '*.map' -o -name '*.ts' \) -print -quit)"
 # Create a fresh archive, never update a previous user's IPA.
 stage="$(mktemp -d "$work/Package.XXXXXXXX")"
 mkdir "$stage/Payload"

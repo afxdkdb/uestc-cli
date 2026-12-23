@@ -1,5 +1,6 @@
 import type { PendingReauthState, ReauthMethodInfo } from '../core/config.js';
 import { encryptIdasPassword } from '../core/crypto.js';
+import { assertAuthResponse } from '../core/response.js';
 import { AppError } from '../core/errors.js';
 import { parseAttributes } from '../core/html.js';
 import type { SafeHttpClient } from '../core/http.js';
@@ -173,16 +174,16 @@ export async function changeReauthType(
       },
     }
   );
+  assertAuthResponse(resp, authBase);
   let json: Record<string, unknown>;
   try {
     json = JSON.parse(resp.body) as Record<string, unknown>;
   } catch {
-    throw new AppError('service', `切换 MFA 方式响应非 JSON：${sanitizeExternalText(resp.body, 160)}`);
+    throw new AppError('service', `切换 MFA 方式未返回有效 JSON`);
   }
   const code = json.code;
   if (code !== 1 && code !== '1') {
-    const msg = typeof json.msg === 'string' ? sanitizeExternalText(json.msg, 120) : '服务端拒绝切换方式';
-    throw new AppError('login', `切换 MFA 方式失败（type=${methodId}）：${msg}`);
+    throw new AppError('login', '学校未接受此次验证方式切换');
   }
   return {
     ...ctx,
@@ -218,19 +219,16 @@ export async function sendReauthDynamicCode(
       },
     }
   );
+  assertAuthResponse(resp, authBase);
   let json: Record<string, unknown>;
   try {
     json = JSON.parse(resp.body) as Record<string, unknown>;
   } catch {
-    throw new AppError('service', `发送 MFA 动态码响应非 JSON：${sanitizeExternalText(resp.body, 160)}`);
+    throw new AppError('service', `发送 MFA 动态码未返回有效 JSON`);
   }
   const res = typeof json.res === 'string' ? json.res : 'unknown';
   if (!OK_SEND_RES.has(res)) {
-    const msg =
-      typeof json.returnMessage === 'string'
-        ? sanitizeExternalText(json.returnMessage, 120)
-        : sanitizeExternalText(res, 64);
-    throw new AppError('login', `发送动态验证码失败：${msg}`);
+    throw new AppError('login', '未能发送动态验证码，请确认验证方式并稍后重试');
   }
   return { methodId, res };
 }
@@ -244,9 +242,7 @@ export async function finishReauthToService(
     ? `${authBase}/login?service=${encodeURIComponent(ctx.service)}`
     : `${authBase}/login`;
   const resp = await http.get(loginUrl, { channel: 'campus' });
-  if (resp.status < 200 || resp.status >= 400) {
-    throw new AppError('service', `MFA 完成后换取会话返回异常状态（HTTP ${resp.status}）`);
-  }
+  assertAuthResponse(resp);
   if (isReauthUrl(resp.url) || resp.url.includes('webvpn.uestc.edu.cn/login')) {
     throw new AppError('login', 'MFA 提交后会话仍处于锁定状态，请重试验证');
   }
@@ -272,9 +268,8 @@ export async function finishReauthToService(
     },
     { channel: 'campus' }
   );
+  assertAuthResponse(postResp);
   if (
-    postResp.status >= 200 &&
-    postResp.status < 400 &&
     !isReauthUrl(postResp.url) &&
     !postResp.url.includes('webvpn.uestc.edu.cn/login') &&
     (postResp.url.includes('ticket=ST-') || !postResp.url.includes('/authserver/login'))
@@ -312,7 +307,7 @@ export async function submitReauthVerification(
   let dynamicCode = '';
   if (kind === 'dynamic_code') {
     if (!options.code || !options.code.trim()) {
-      throw new AppError('input', '动态码验证需要传入 --code <验证码>');
+      throw new AppError('input', '请通过终端隐藏输入或 --code-stdin 提交动态码');
     }
     dynamicCode = options.code.trim();
   } else if (kind === 'password') {
@@ -348,25 +343,17 @@ export async function submitReauthVerification(
     }
   );
 
+  assertAuthResponse(resp, authBase);
   let json: Record<string, unknown>;
   try {
     json = JSON.parse(resp.body) as Record<string, unknown>;
   } catch {
-    throw new AppError('service', `MFA 提交响应非 JSON：${sanitizeExternalText(resp.body, 160)}`);
+    throw new AppError('service', `MFA 提交未返回有效 JSON`);
   }
   const rawCode = json.code !== undefined && json.code !== null ? String(json.code).trim() : '';
   const lowerCode = rawCode.toLowerCase();
-  const isExplicitFail =
-    lowerCode.includes('fail') ||
-    lowerCode.includes('unauth') ||
-    lowerCode.includes('error') ||
-    lowerCode.includes('expired') ||
-    lowerCode.includes('invalid') ||
-    lowerCode === '0' ||
-    lowerCode === '-1';
-  if (isExplicitFail) {
-    const msg = typeof json.msg === 'string' ? sanitizeExternalText(json.msg, 120) : '二次认证失败';
-    throw new AppError('login', `MFA 校验未通过：${msg}`);
+  if (!['reauth_success', 'success', '1'].includes(lowerCode)) {
+    throw new AppError('login', '学校未确认二次认证通过，请核对验证方式与有效期');
   }
 
   await finishReauthToService(http, ctx, authBase);

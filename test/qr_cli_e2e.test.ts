@@ -212,6 +212,23 @@ describe('core/qr + CLI E2E + postinstall', () => {
       const glued = run(['auth', 'login', '-u20230001']);
       assert.equal(glued.status, 2);
 
+      for (const arg of ['-pmocked', '--password-stdin=mocked', '--code-stdin=mocked']) {
+        const failure = run(['auth','login',arg]);
+        assert.equal(failure.status,2);
+        assert.ok(!(failure.stdout + failure.stderr).includes('mocked'));
+      }
+      const mfa = spawnSync(process.execPath, [bin,'--config-dir',tmpCfg,'auth','mfa','verify','--type','11','--code-stdin'],
+        { input:'abc42858\n', encoding:'utf8', timeout:10_000 });
+      assert.equal(mfa.status,2);
+      assert.ok(!(mfa.stdout + mfa.stderr).includes('abc42858'));
+      assert.match(JSON.parse(mfa.stdout).error.message, /二次|MFA|待验证|多因子/);
+
+      // An SSO password must not be reused for the separate legacy network gateway.
+      const net = run(['net','login','-u','demo','--type','invalid'],{UESTC_PASSWORD:'mocked',UESTC_NET_PASSWORD:''});
+      assert.equal(net.status,2);
+      assert.ok(!(net.stdout + net.stderr).includes('mocked'));
+      assert.match(JSON.parse(net.stdout).error.message,/非交互/);
+
       // Ecard loss without --confirm returns dry-run JSON immediately
       const lossDry = run(['ecard', 'loss']);
       assert.equal(lossDry.status, 0);

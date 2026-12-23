@@ -113,6 +113,7 @@ public final class SchoolActivity extends Activity {
         hint.setText(automatic ? guide : guide + " 显示完整表格后点右上角读取并核对。");
         root.addView(hint);
 
+        WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         WebSettings settings = web.getSettings();

@@ -39,6 +39,7 @@ public final class SchoolService extends Service {
             return binder;
         }
         initProfile();
+        WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);

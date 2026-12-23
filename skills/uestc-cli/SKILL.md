@@ -70,9 +70,9 @@ printf '%s\n' "$UESTC_PASSWORD" | uestc auth login -u <学号> --password-stdin
 - 默认**不落盘密码**，只用 AES-256-GCM 加密保存会话 Cookie 与设备指纹（权限 `0600`）；仅用户明确要求自动续期时加 `--remember-password`。
 - 若返回 `error.kind = "mfa_required"`（`details.methods` 列出本账号已开通方式）：
   1. 查可用方式：`uestc auth mfa list`
-  2. 动态码方式（短信 3 / 企微 4 / 邮箱 11 等）：先 `uestc auth mfa send --type <id>`，请用户提供收到的验证码后执行 `uestc auth mfa verify --type <id> --code <动态码> --trust-device`。
-  3. 微信扫码二次验证：`uestc auth mfa verify --wechat --trust-device`（非 TTY 下返回 `qrUrl` 后用 `uestc auth login-wechat --poll` 收尾）。
-- 若返回 `error.kind = "captcha"`：引导改用微信扫码登录，或让用户在浏览器登录一次解除风控。
+  2. 动态码方式（短信 3 / 企微 4 / 邮箱 11 等）：先 `uestc auth mfa send --type <id>`，由用户本人在本机运行 `uestc auth mfa verify --type <id>` 并按提示输入，或使用可信的 `--code-stdin` 管道。不得索取或转发动态码。
+  3. 微信扫码二次验证：`uestc auth mfa verify --wechat`（非 TTY 下返回 `qrUrl` 后用 `uestc auth login-wechat --poll` 收尾）。
+- 若返回 `error.kind = "captcha"`，请用户在学校官方页面完成验证。仅在用户明确要求信任当前设备时使用 `--trust-device`。
 - 查当前状态：`uestc auth whoami`（加 `--online` 联网校验）；退出登录：`uestc auth logout`（默认保留可信设备指纹，加 `--forget-device` 彻底清除）。
 
 ## 4. 输出契约与错误分类

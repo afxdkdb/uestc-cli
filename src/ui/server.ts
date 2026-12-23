@@ -10,6 +10,7 @@ import { academicService, createAcademicAccess } from './academicAccess.js';
 import { importAcademic, IMPORT_LIMIT } from './academicImport.js';
 import { campusQuery } from './queries.js';
 import { studentNotice } from '../modules/news.js';
+import { localSessions, readSessionToken } from './localSessions.js';
 import { dashboardLogin, sessionHealth } from './login.js';
 import { renderCalendarCsv } from '../core/calendar-table.js';
 import { renderCalendarXlsx } from '../core/calendar-xlsx.js';
@@ -67,31 +68,8 @@ export interface StartedUiServer {
   close: () => Promise<void>;
 }
 
-const TOKEN_COOKIE_NAME = 'uestc_ui_token';
-const BOOTSTRAP_TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_POST_BODY_BYTES = 16 * 1024;
 const UNSAFE_BROWSER_URL_CHARS = /[\s\u0000-\u001f\u007f&|^%<>!"'`]/;
-
-function constantTimeTokenEquals(actual: string | undefined, expected: string): boolean {
-  if (!actual) return false;
-  const a = Buffer.from(actual, 'utf8');
-  const b = Buffer.from(expected, 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
-function parseCookieHeader(raw: string | undefined): Map<string, string> {
-  const map = new Map<string, string>();
-  if (!raw) return map;
-  for (const part of raw.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx <= 0) continue;
-    const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    if (k) map.set(k, v);
-  }
-  return map;
-}
 
 function isAllowedLocalHostHeader(hostHeader: string | undefined, port: number): boolean {
   if (!hostHeader) return false;
@@ -105,26 +83,17 @@ function isAllowedLocalHostHeader(hostHeader: string | undefined, port: number):
   return false;
 }
 
-function isAllowedLocalOrigin(
-  originHeader: string | undefined,
-  port: number,
-  requirePresent = false
-): boolean {
-  if (!originHeader) return !requirePresent;
-  const lower = originHeader.trim().toLowerCase();
-  if (lower === `http://127.0.0.1:${port}` || lower === `http://localhost:${port}`) {
-    return true;
-  }
-  if (port === 80 && (lower === 'http://127.0.0.1' || lower === 'http://localhost')) {
-    return true;
-  }
-  return false;
+function isSameLocalOrigin(req: http.IncomingMessage): boolean {
+  const host = req.headers.host?.toLowerCase();
+  return !!host && req.headers.origin?.toLowerCase() === new URL('http://' + host).origin;
 }
 
 function applySecurityHeaders(res: http.ServerResponse, nonce?: string): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Cache-Control', 'no-store');
   if (nonce) {
     res.setHeader(
@@ -200,14 +169,19 @@ async function limitedRequestBody(req: http.IncomingMessage, limit = MAX_POST_BO
     }
   }
   let received = 0;
-  for await (const chunk of req) {
-    chunks.push(Buffer.from(chunk));
-    received += Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(String(chunk));
-    if (received > limit) {
-      throw new AppError('input', `请求体超过大小上限（${limit} 字节）`);
+  try {
+    for await (const chunk of req) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      chunks.push(bytes);
+      received += bytes.byteLength;
+      if (received > limit) {
+        throw new AppError('input', `请求体超过大小上限（${limit} 字节）`);
+      }
     }
+    return Buffer.concat(chunks, received);
+  } finally {
+    for (const part of chunks) part.fill(0);
   }
-  return Buffer.concat(chunks);
 }
 
 function scheduleFromCache(deps: UiServerDeps, explicitStartDate?: string) {
@@ -344,10 +318,15 @@ export function openUrlInDefaultBrowser(url: string): void {
       cmd = 'xdg-open';
       args = [safeUrl];
     }
-    const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (/^(?:UESTC_|CAMPUS_)/i.test(key)) delete env[key];
+    }
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true, env });
+    child.once('error', () => writeDiag('无法打开浏览器，请用 uestc ui --no-open 重新启动以获取一次性链接'));
     child.unref();
   } catch {
-    // 无法自动拉起浏览器时仅依赖 stderr URL 提示
+    writeDiag('无法打开浏览器，请用 uestc ui --no-open 重新启动以获取一次性链接');
   }
 }
 
@@ -355,14 +334,10 @@ export async function startUiServer(
   deps: UiServerDeps,
   options: { port?: number; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean } = {}
 ): Promise<StartedUiServer> {
-  // 拆分一次性启动令牌（用于 URL 换 Cookie，短 TTL 且用后作废）与独立会话 Cookie 令牌
-  let bootstrapToken = '';
-  let bootstrapExpiresAt = 0;
-  const sessionToken = crypto.randomBytes(24).toString('hex');
-  let bootstrapConsumed = false;
   let syncInFlight = false;
   let backgroundBusy = false;
   const mobile = options.android || options.ios;
+  const sessions = localSessions(!!mobile);
   // Mobile verification uses the native direct EAMS session.
   const academicAccess = createAcademicAccess(deps, !mobile);
   deps = { ...deps, academicAccess };
@@ -381,10 +356,14 @@ export async function startUiServer(
   const inboxWrites = new Set<string>();
   let boundPort = options.port ?? 3721;
 
-  const extraSecrets = (): string[] => collectRuntimeSecrets(deps, [bootstrapToken, sessionToken]);
+  const requestSecrets = (req: http.IncomingMessage): string[] => {
+    const bearer = readSessionToken(req.headers.cookie);
+    return collectRuntimeSecrets(deps, bearer ? [bearer] : []);
+  };
 
   const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
-    // 1. 严格校验 Host 头，彻底防 DNS Rebinding
+    const extraSecrets = () => requestSecrets(req);
+    // Only serve HTTP origin-form requests directed to this loopback port.
     if (!isAllowedLocalHostHeader(req.headers.host, boundPort)) {
       sendJson(res, 403, { ok: false, error: { kind: 'security', message: '拒绝非法 Host 头访问' } }, extraSecrets());
       return;
@@ -392,62 +371,38 @@ export async function startUiServer(
 
     let url: URL;
     try {
-      url = new URL(req.url ?? '/', `http://127.0.0.1:${boundPort}`);
+      const base = new URL('http://' + req.headers.host);
+      url = new URL(req.url ?? '/', base);
+      if (!req.url?.startsWith('/') || url.origin !== base.origin) throw new Error();
     } catch {
       sendJson(res, 400, { ok: false, error: { kind: 'input', message: '请求 URL 格式非法' } }, extraSecrets());
       return;
     }
 
-    const cookies = parseCookieHeader(req.headers.cookie);
-    const cookieAuthed = constantTimeTokenEquals(cookies.get(TOKEN_COOKIE_NAME), sessionToken);
-
-    // 2. 一次性入口令牌换独立 HttpOnly SameSite=Strict Cookie，立即作废入口令牌并 302 清除地址栏
+    const token = readSessionToken(req.headers.cookie);
+    const client = sessions.authenticate(token);
     if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
-      const queryToken = url.searchParams.get('token') ?? '';
-      const tokenValid =
-        !bootstrapConsumed &&
-        Date.now() <= bootstrapExpiresAt &&
-        constantTimeTokenEquals(queryToken, bootstrapToken);
-      // A returning browser must also consume its fresh link, even if it already has a session.
-      if (tokenValid) bootstrapConsumed = true;
-      if (cookieAuthed) {
-        applySecurityHeaders(res);
-        res.writeHead(302, { Location: '/' });
-        res.end();
-        return;
-      }
-      if (!tokenValid) {
-        sendJson(
-          res,
-          401,
-          { ok: false, error: { kind: 'security', message: '访问令牌无效、已使用或已过期，请重启控制台获取新链接' } },
-          extraSecrets()
-        );
+      const cookie = sessions.exchange(url.searchParams.getAll('token'), client);
+      if (!cookie) {
+        sendJson(res, 401, { ok: false, error: { kind: 'security', message: '启动链接已失效，请用桌面快捷方式或终端重新打开控制台' } }, extraSecrets());
         return;
       }
       applySecurityHeaders(res);
-      res.writeHead(302, {
-        'Set-Cookie': `${TOKEN_COOKIE_NAME}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/`,
-        Location: '/',
-      });
+      res.writeHead(302, { 'Set-Cookie': cookie, Location: '/' });
       res.end();
       return;
     }
 
-    // 3. 其余全部页面与 API 强校验独立会话 HttpOnly Cookie
-    if (!cookieAuthed) {
-      sendJson(
-        res,
-        401,
-        {
-          ok: false,
-          error: {
-            kind: 'security',
-            message: '缺少有效本地控制台访问令牌，请通过终端打印的带 token 链接打开',
-          },
-        },
-        extraSecrets()
-      );
+    if (!client) {
+      sendJson(res, 401, { ok: false, error: { kind: 'security',
+        message: mobile ? '本机会话已失效，请重新启动应用' : '本机会话已失效，请用桌面快捷方式或终端重新打开控制台' } }, extraSecrets());
+      return;
+    }
+    if (url.pathname.startsWith('/api/') && (
+      (req.headers.origin !== undefined && !isSameLocalOrigin(req)) ||
+      ['same-site', 'cross-site'].includes(req.headers['sec-fetch-site'] ?? '')
+    )) {
+      sendJson(res, 403, { ok: false, error: { kind: 'security', message: '拒绝跨来源访问控制台' } }, extraSecrets());
       return;
     }
 
@@ -462,7 +417,7 @@ export async function startUiServer(
     // 4. 写操作（POST）强制校验非空同源 Origin、自定义头 X-Uestc-Ui 与请求体大小上限
     let postBody: Buffer | undefined;
     if (req.method === 'POST') {
-      if (!isAllowedLocalOrigin(req.headers.origin, boundPort, true) || req.headers['x-uestc-ui'] !== '1') {
+      if (!isSameLocalOrigin(req) || req.headers['x-uestc-ui'] !== '1') {
         sendJson(
           res,
           403,
@@ -477,6 +432,18 @@ export async function startUiServer(
       postBody = await limitedRequestBody(req, ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
+    try {
+      if (postBody && sessions.authenticate(token) !== client)
+        throw new AppError('security', '会话已变更，请重新打开控制台');
+      await dispatch(req, res, url, client, postBody);
+    } finally {
+      postBody?.fill(0);
+    }
+  };
+
+  const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, url: URL,
+    client: string, postBody?: Buffer): Promise<void> => {
+    const extraSecrets = () => requestSecrets(req);
     if (req.method === 'GET' && url.pathname === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
       const html = renderDashboardHtml({ nonce, splitAssets: true, mobile: !!mobile, progressive: !options.mode, offlinePlanner: options.mode === 'offline', demo: options.mode === 'demo' });
@@ -523,7 +490,7 @@ export async function startUiServer(
         throw new AppError('service', '有请求尚未完成，请稍后重试');
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/mail/') && postBody) {
-        const data = await mailbox.request(url.pathname.slice('/api/mail/'.length), postBody);
+        const data = await mailbox.request(url.pathname.slice('/api/mail/'.length), postBody, client);
         sendJson(res, 200, { ok: true, data }, extraSecrets());
         return;
       }
@@ -533,8 +500,11 @@ export async function startUiServer(
         options.tray?.({reset:true});
         mailbox.close();
         const id = req.headers['x-uestc-attempt'];
-        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined, url.pathname.slice('/api/login/'.length), postBody);
-        if ('status' in data && data.status === 'authenticated') academicSync.restore();
+        const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined, url.pathname.slice('/api/login/'.length), postBody, client);
+        if ('status' in data && data.status === 'authenticated') {
+          res.setHeader('Set-Cookie', sessions.rotate());
+          academicSync.restore();
+        }
         sendJson(res, 200, { ok: true, data }, extraSecrets());
         return;
       }
@@ -899,7 +869,7 @@ export async function startUiServer(
               ? 401
               : 500;
       try {
-        sendError(res, status, err, extraSecrets());
+        sendError(res, status, err, requestSecrets(req));
       } catch {
         if (!res.writableEnded) res.destroy();
       }
@@ -921,12 +891,7 @@ export async function startUiServer(
   boundPort = addr.port;
   const baseUrl = `http://127.0.0.1:${boundPort}`;
   // Only the local owner can renew a link. No HTTP route issues tokens.
-  const renewLaunchUrl = (): string => {
-    bootstrapToken = crypto.randomBytes(24).toString('hex');
-    bootstrapExpiresAt = Date.now() + BOOTSTRAP_TOKEN_TTL_MS;
-    bootstrapConsumed = false;
-    return `${baseUrl}/?token=${bootstrapToken}`;
-  };
+  const renewLaunchUrl = () => `${baseUrl}/?token=${sessions.issueLink()}`;
   const launchUrl = renewLaunchUrl();
   if (!options.mode) academicSync.start();
   const stopChecks = !options.mode && options.tray && process.env.UESTC_DESKTOP_SYNC === '1'
@@ -936,12 +901,13 @@ export async function startUiServer(
   return {
     server,
     port: boundPort,
-    token: bootstrapToken,
+    token: new URL(launchUrl).searchParams.get('token')!,
     baseUrl,
     launchUrl,
     renewLaunchUrl,
     close: () =>
       new Promise<void>((resolve) => {
+        sessions.clear();
         academicSync.stop();
         stopChecks?.();
         mailbox.close();
@@ -977,9 +943,9 @@ export async function runUiCommand(
   });
 
   writeDiag(`电子科技大学本地可视化控制台已启动（仅监听 127.0.0.1，按 Ctrl+C 退出）：`);
-  // 控制台一次性访问链接直接输出至 stderr 供用户本机打开（进页面后立即 302 转为 HttpOnly Cookie 并清除地址栏）
+  // Only explicit terminal and desktop launcher modes need the short-lived URL.
   const open = (url: string): void => {
-    process.stderr.write(`[uestc] 访问地址：${url}\n`);
+    if (options.noOpen || options.reopenOnStdin) process.stderr.write(`[uestc] 访问地址：${url}\n`);
     if (!options.noOpen) openUrlInDefaultBrowser(url);
   };
   open(started.launchUrl);

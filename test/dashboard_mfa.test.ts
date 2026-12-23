@@ -24,10 +24,10 @@ test('Android account sign-in never remembers the password and requires the issu
   assert.ok(input.every(b => b === 0));
   assert.ok('id' in result && result.id && result.status === 'challenge');
   assert.ok(!JSON.stringify(result).includes('fixture'));
-  const code = Buffer.from(JSON.stringify({methodId:2,code:'123456'}));
-  await assert.rejects(login.request(false, 'stale', 'verify', code));
-  assert.equal((await login.request(false, result.id, 'verify', code)).status, 'authenticated');
-  await assert.rejects(login.request(false, result.id, 'verify', code));
+  const code = () => Buffer.from(JSON.stringify({methodId:2,code:'123456'}));
+  await assert.rejects(login.request(false, 'stale', 'verify', code()));
+  assert.equal((await login.request(false, result.id, 'verify', code())).status, 'authenticated');
+  await assert.rejects(login.request(false, result.id, 'verify', code()));
   assert.equal((await login.request(false, undefined, 'account', body())).status, 'authenticated');
 });
 
@@ -49,18 +49,40 @@ for (const kind of ['dynamic_code','wechat']) test('in-app verification '+kind, 
   const start = await login.request(true,undefined);
   assert.ok('id' in start && start.id);
   const {id} = start;
-  const body = Buffer.from(JSON.stringify({methodId:3,code:'123456'}));
-  await assert.rejects(login.request(false,id,'send',body));
+  const body = () => Buffer.from(JSON.stringify({methodId:3,code:'123456'}));
+  await assert.rejects(login.request(false,id,'send',body()));
   assert.deepEqual(await login.request(false,id),{status:'challenge',methods:[{id:3,name:'test',kind}]});
-  await assert.rejects(login.request(false,'stale','verify',body));
+  await assert.rejects(login.request(false,'stale','verify',body()));
   if (kind==='wechat') {
-    assert.equal((await login.request(false,id,'wechat',body)).status,'scan');
+    assert.equal((await login.request(false,id,'wechat',body())).status,'scan');
     await login.request(false,id);
   } else {
-    await login.request(false,id,'send',body);
+    await login.request(false,id,'send',body());
     assert.ok(sent);
-    await login.request(false,id,'verify',body);
+    await assert.rejects(login.request(false,id,'send',body()), /60 秒/);
+    await login.request(false,id,'verify',body());
   }
   assert.equal(finished,1);
   await assert.rejects(login.request(false,id));
+});
+
+test('local sign-in limits failed credentials across clients and wipes invalid or rejected requests', async () => {
+  let count = 0, now = 10;
+  const login = dashboardLogin({auth:{
+    loginWithPassword: async () => { count++; throw new AppError('login', 'private response'); },
+  }} as unknown as UiServerDeps, () => now);
+  const invalid = Buffer.from('{');
+  await assert.rejects(login.request(false, undefined,'account', invalid), /登录信息/);
+  assert.ok(invalid.every(b => !b));
+  const fail = async (limited = false) => {
+    const payload = Buffer.from(JSON.stringify({username:'example',password:'test-secret'}));
+    await assert.rejects(login.request(false, undefined,'account', payload, String(count)), limited ? /1 分钟/ : /未完成/);
+    assert.ok(payload.every(b => !b));
+  };
+  for (let i = 0; i < 5; i++) await fail();
+  await fail(true);
+  assert.equal(count,5);
+  now += 60_000;
+  await fail();
+  assert.equal(count,6);
 });

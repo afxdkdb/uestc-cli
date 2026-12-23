@@ -1,3 +1,4 @@
+import { StringDecoder } from 'node:string_decoder';
 import { AppError } from '../core/errors.js';
 import { writeDiag } from '../core/output.js';
 
@@ -6,8 +7,10 @@ const MAX_SECRET_BYTES = 4096;
 async function readStdinSecretLine(): Promise<string> {
   return new Promise((resolve, reject) => {
     let buf = '';
+    const decoder = new StringDecoder('utf8');
     const onData = (chunk: Buffer | string): void => {
-      buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      buf += typeof chunk === 'string' ? chunk : decoder.write(chunk);
+      if (Buffer.isBuffer(chunk)) chunk.fill(0);
       if (Buffer.byteLength(buf, 'utf8') > MAX_SECRET_BYTES) {
         cleanup();
         reject(new AppError('input', 'stdin 传入的密码超过安全长度上限'));
@@ -21,14 +24,16 @@ async function readStdinSecretLine(): Promise<string> {
       }
     };
     const onEnd = (): void => {
+      const line = (buf + decoder.end()).replace(/\r?\n$/, '');
       cleanup();
-      resolve(buf.replace(/\r?\n$/, ''));
+      resolve(line);
     };
     const onError = (err: Error): void => {
       cleanup();
       reject(new AppError('input', `读取 stdin 失败：${err.message}`));
     };
     const cleanup = (): void => {
+      buf = '';
       process.stdin.off('data', onData);
       process.stdin.off('end', onEnd);
       process.stdin.off('error', onError);
@@ -45,7 +50,7 @@ async function promptTtyPassword(promptText: string): Promise<string> {
   if (!process.stdin.isTTY || !process.stderr.isTTY) {
     throw new AppError(
       'input',
-      '非交互终端下缺少密码，请通过 --password-stdin 或环境变量 UESTC_PASSWORD 传入（严禁阻塞）'
+      '非交互终端下缺少凭据，请使用对应的标准输入选项'
     );
   }
   process.stderr.write(promptText);
@@ -56,6 +61,7 @@ async function promptTtyPassword(promptText: string): Promise<string> {
     let byteLen = 0;
     let inEscapeSeq = false;
     const cleanup = (): void => {
+      chars.length = 0;
       stdin.off('data', onData);
       stdin.off('end', onEnd);
       stdin.off('error', onError);
@@ -65,9 +71,10 @@ async function promptTtyPassword(promptText: string): Promise<string> {
       stdin.pause();
     };
     const onEnd = (): void => {
+      const value = chars.join('');
       cleanup();
       process.stderr.write('\n');
-      resolve(chars.join(''));
+      resolve(value);
     };
     const onError = (err: Error): void => {
       cleanup();
@@ -76,6 +83,7 @@ async function promptTtyPassword(promptText: string): Promise<string> {
     };
     const onData = (buf: Buffer): void => {
       const str = buf.toString('utf8');
+      buf.fill(0);
       for (const ch of str) {
         const cp = ch.codePointAt(0) ?? 0;
         if (inEscapeSeq) {
@@ -102,9 +110,7 @@ async function promptTtyPassword(promptText: string): Promise<string> {
           return;
         }
         if (ch === '\r' || ch === '\n') {
-          cleanup();
-          process.stderr.write('\n');
-          resolve(chars.join(''));
+          onEnd();
           return;
         }
         if (cp === 127 || cp === 8) {
@@ -137,6 +143,15 @@ async function promptTtyPassword(promptText: string): Promise<string> {
   });
 }
 
+export async function readVerificationCode(fromStdin: boolean): Promise<string> {
+  if (!fromStdin && !process.stdin.isTTY) throw new AppError('input', '请通过 --code-stdin 输入动态码');
+  const code = (process.stdin.isTTY
+    ? await promptTtyPassword('请输入动态码（不回显）：')
+    : await readStdinSecretLine()).trim();
+  if (!/^[a-zA-Z0-9]{4,12}$/.test(code)) throw new AppError('input', '请检查动态码格式');
+  return code;
+}
+
 export async function resolvePasswordInput(options: {
   flagPassword?: string;
   passwordStdin: boolean;
@@ -148,9 +163,11 @@ export async function resolvePasswordInput(options: {
   let secret: string;
 
   if (options.passwordStdin) {
-    secret = await readStdinSecretLine();
+    secret = await (process.stdin.isTTY
+      ? promptTtyPassword(options.promptLabel ?? '请输入密码（不回显）：')
+      : readStdinSecretLine());
   } else if (options.flagPassword !== undefined) {
-    writeDiag('安全提示：命令行 -p/--password 可能留存到 shell 历史，建议优先使用 --password-stdin 或环境变量 UESTC_PASSWORD');
+    writeDiag('安全提示：命令行 -p/--password 可能留存到 shell 历史，建议优先使用隐藏输入或 --password-stdin');
     secret = options.flagPassword;
   } else if (process.env[envName]) {
     secret = process.env[envName]!;

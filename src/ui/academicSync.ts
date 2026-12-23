@@ -86,8 +86,11 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
         message = '当前不在教学周，已保留原课表和考表';
         return;
       }
-      if ((await sessionHealth(deps)) !== 'active' || !active()) {
-        message = '无法确认登录状态，已保留原课表和考表';
+      const health = await sessionHealth(deps);
+      if (health !== 'active' || !active()) {
+        message = health === 'expired' || health === 'signed-out'
+          ? '校园登录已失效，请在本机控制台重新登录。已保留原课表和考表'
+          : '无法确认登录状态，已保留原课表和考表';
         return;
       }
       const service = await access.service();

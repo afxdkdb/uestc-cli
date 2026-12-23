@@ -53,7 +53,14 @@ const SRUN_ALLOWED_PATHS = new Set([
   '/cgi-bin/get_challenge',
   '/cgi-bin/srun_portal',
 ]);
-const ALLOWED_HTTP_DOWNGRADE_HOSTS = new Set(['yjsjy.uestc.edu.cn']);
+const CROSS_ORIGIN_HEADERS = new Set(['accept', 'accept-language']);
+
+// Different campus sites behind one WebVPN origin still represent different recipients.
+function requestScope(url: URL): string {
+  if (url.hostname !== WEBVPN_HOST) return url.origin;
+  const prefix = /^\/(https?(?:-\d+)?)\/([0-9a-f]+)(?:\/|$)/i.exec(url.pathname);
+  return prefix ? url.origin + '/' + prefix[1] + '/' + prefix[2] : url.origin;
+}
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 
 const DEFAULT_MAX_REDIRECTS = 10;
@@ -134,6 +141,9 @@ export function assertUrlAllowed(
     return;
   }
 
+  if ((channel === 'campus' || channel === 'wechat') && url.protocol !== 'https:') {
+    throw new AppError('security', '校园会话和微信认证只允许使用 HTTPS，已停止发送请求');
+  }
   if (channel === 'campus') {
     if (host === WEBVPN_HOST) {
       if (!isAllowedWebVpnUrl(url)) {
@@ -299,13 +309,18 @@ export class SafeHttpClient {
     } catch {
       throw new AppError('input', `无效的请求 URL：${redactUrl(rawUrl)}`);
     }
+    assertUrlAllowed(currentUrl, channel, allowLoopback);
+    if ((channel === 'campus' || channel === 'wechat') && process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0' &&
+        !(allowLoopback && isLoopbackHost(currentUrl.hostname))) {
+      throw new AppError('security', '当前运行环境关闭了 TLS 证书验证，请恢复证书验证后再使用校园服务');
+    }
     if (shouldWebVpn && !allowLoopback && shouldRewriteThroughWebVpn(currentUrl)) {
       currentUrl = new URL(toWebVpnUrl(currentUrl.toString()));
     }
 
     let method: 'GET' | 'POST' = opt.method ?? 'GET';
     let currentBody: string | URLSearchParams | undefined = opt.body;
-    const initialOrigin = currentUrl.origin;
+    let forwardHeaders = true;
     const redirectChain: string[] = [];
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -316,13 +331,13 @@ export class SafeHttpClient {
       headers.set('User-Agent', this.userAgent);
       headers.set('Accept-Language', 'zh-CN,zh;q=0.9,en;q=0.8');
 
-      // 跨源重定向自动剥离敏感自定义请求头（Authorization / Proxy-Authorization / Cookie / Referer / Origin / X-Requested-With）
-      const sameOrigin = currentUrl.origin === initialOrigin;
+      // Once a redirect leaves the original service, never restore custom credentials.
       if (opt.headers) {
         for (const [k, v] of Object.entries(opt.headers)) {
           const lower = k.toLowerCase();
           if (lower === 'cookie' || lower === 'authorization' || lower === 'proxy-authorization') continue;
-          if (!sameOrigin && (lower === 'referer' || lower === 'x-requested-with' || lower === 'origin')) continue;
+          if (!forwardHeaders && !CROSS_ORIGIN_HEADERS.has(lower)) continue;
+          if (lower === 'host' || lower === 'content-length' || lower === 'transfer-encoding') continue;
           if (method === 'GET' && lower === 'content-type') continue;
           headers.set(k, v);
         }
@@ -403,7 +418,8 @@ export class SafeHttpClient {
       }
 
       // 仅对校园域落 Cookie，微信域与直连网关响应绝不写入主 CookieJar
-      if (channel === 'campus' || (channel === 'wechat' && !WECHAT_ALLOWED_HOSTS.has(currentUrl.hostname.toLowerCase()))) {
+      if (resp.status !== 202 &&
+          (channel === 'campus' || (channel === 'wechat' && !WECHAT_ALLOWED_HOSTS.has(currentUrl.hostname.toLowerCase())))) {
         const setCookies = extractSetCookies(resp.headers);
         if (setCookies.length > 0) {
           this.cookies.setFromHeaders(currentUrl, setCookies);
@@ -429,26 +445,18 @@ export class SafeHttpClient {
         } catch {
           throw new AppError('security', '收到格式非法的重定向 Location 头');
         }
+        // Check the actual destination before any optional routing transformation.
+        assertUrlAllowed(nextUrl, channel, allowLoopback);
         if (shouldWebVpn && !allowLoopback && shouldRewriteThroughWebVpn(nextUrl)) {
           nextUrl = new URL(toWebVpnUrl(nextUrl.toString()));
         }
-        // 阻止 HTTPS 到明文 HTTP 的静默降级重定向（仅放行已知明文入口 yjsjy.uestc.edu.cn 与测试回环）
-        if (
-          currentUrl.protocol === 'https:' &&
-          nextUrl.protocol === 'http:' &&
-          !(allowLoopback && isLoopbackHost(nextUrl.hostname)) &&
-          !ALLOWED_HTTP_DOWNGRADE_HOSTS.has(nextUrl.hostname.toLowerCase())
-        ) {
-          throw new AppError(
-            'security',
-            `拦截 HTTPS 到明文 HTTP 的不安全降级重定向：${redactUrl(nextUrl.toString())}`
-          );
-        }
+        const crossScope = requestScope(nextUrl) !== requestScope(currentUrl);
+        if (crossScope) forwardHeaders = false;
         // RFC 9110：301/302/303 重定向转 GET 并丢弃 body；307/308 仅同源保留 POST
         if (resp.status === 301 || resp.status === 302 || resp.status === 303) {
           method = 'GET';
           currentBody = undefined;
-        } else if (nextUrl.origin !== currentUrl.origin) {
+        } else if (crossScope) {
           method = 'GET';
           currentBody = undefined;
         }

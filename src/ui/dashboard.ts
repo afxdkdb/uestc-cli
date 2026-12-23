@@ -766,7 +766,7 @@ ${bootstrapCode}
   async function apiGet(path, signal) {
     const label = queryName(path);
     if (!signal && label) return controlledRead(label, s => apiGet(path,s));
-    const resp = await fetch(path, { credentials: 'same-origin', signal });
+    const resp = await fetch(path, { mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
       throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind, http202:j.error?.http202});
@@ -777,6 +777,7 @@ ${bootstrapCode}
   async function apiPost(path, body, attempt) {
     const resp = await fetch(path, {
       method: 'POST',
+      mode: 'same-origin', redirect: 'error', cache: 'no-store',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Uestc-Ui': '1', ...(attempt ? { 'X-Uestc-Attempt': attempt } : {}) },
       body: JSON.stringify(body || {}),
@@ -1946,7 +1947,9 @@ ${bootstrapCode}
             if(action==='verify'){payload.code=code.value.trim();code.value='';}
             pick.disabled=send.disabled=submit.disabled=true;
             status.textContent='正在联系学校认证服务…';
-            const reply=await apiPost('/api/login/'+action,payload,id);
+            const pending=apiPost('/api/login/'+action,payload,id);
+            if(action==='verify')payload.code='';
+            const reply=await pending;
             if(run!==generation)return;
             if(reply.status==='sent'){status.textContent='动态码已发送，请在此输入';code.focus();return;}
             clear(challengeBox);
@@ -2036,6 +2039,15 @@ ${bootstrapCode}
           if (generation !== run) return;
           if (r.status === 'authenticated') {
             canvas.hidden = true;
+            canvas.width = canvas.height = 0;
+            status.textContent = '正在确认本机登录状态…';
+            const current = await apiGet('/api/session');
+            if (generation !== run) return;
+            if (current.health !== 'active') {
+              throw Error(current.health === 'unknown'
+                ? '暂时无法核验学校登录状态，本次没有发起教务同步。请检查网络后刷新。'
+                : '此控制台尚未取得有效登录，请重新登录并完成学校验证。');
+            }
             status.textContent = '已登录，正在更新校园数据…';
             try { sessionStorage.setItem('campus-resync', '1'); } catch {}
             location.reload();

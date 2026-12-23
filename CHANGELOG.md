@@ -4,6 +4,10 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+- Require HTTPS for authenticated campus and WeChat traffic, validate login responses, and prevent credentials from crossing redirects. Legacy network login now uses `UESTC_NET_PASSWORD` instead of the SSO variable.
+- Rotate local sessions at sign-in, expire desktop sessions, bind login and mailbox actions to their browser, and check campus session health before refreshing. Add hidden MFA input and `--code-stdin`.
+- Package a minimal mobile runtime without source maps and disable native WebView inspection in release builds.
+
 - Distinguish incomplete HTTP 202 responses from explicit verification prompts on desktop and mobile. Stop both safely without overwriting cached schedules or replaying requests.
 
 - Restore dashboard routes, term filters and calendar state. Locate upcoming lessons, switch to daily schedules on narrow screens and show separate academic sync results.

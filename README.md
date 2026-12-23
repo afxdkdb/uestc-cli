@@ -326,7 +326,7 @@ uestc ui --export-html ./campus-offline.html --offline
 
 如果返回 `mfa_required`，先运行 `uestc auth mfa list` 查看可用方式。按学校返回的流程完成二次认证。
 
-- 验证码方式先执行 `uestc auth mfa send --type <编号>`，再执行 `uestc auth mfa verify --type <编号> --code <验证码>`。
+- 验证码方式先执行 `uestc auth mfa send --type <编号>`，再执行 `uestc auth mfa verify --type <编号>`，按提示输入动态码。脚本可以通过 `--code-stdin` 读取一行动态码，避免把它写进命令历史。
 - 支持微信时可运行 `uestc auth mfa verify --wechat`。若非交互终端已返回扫码会话，确认后用 `uestc auth login-wechat --poll` 继续。
 - 密码方式可通过 `--password-stdin` 提供。仅在个人可信设备上考虑添加 `--trust-device`。
 
@@ -397,7 +397,7 @@ uestc eams exams --type all --offline --ics all-exams.ics
 | --- | --- |
 | `uestc net types` | 列出清水河、沙河的 7 种深澜接入类型及网关。请从结果选择适合所在区域和运营商的 `type`。 |
 | `uestc net status --type qsh-edu` | 在校园网内查询接入状态，可用 `--server` 指定支持的网关。 |
-| `uestc net login -u <账号> --type <类型> --dry-run` | 预演校园网登录。去掉 `--dry-run` 才会登录，可用 `--password-stdin`。 |
+| `uestc net login -u <账号> --type <类型> --dry-run` | 预演不读取密码。去掉 `--dry-run` 后可用隐藏输入、`--password-stdin` 或 `UESTC_NET_PASSWORD`。 |
 | `uestc net logout --type <类型> --dry-run` | 预演校园网注销。去掉 `--dry-run` 会断开相应接入。登录和注销均可指定 `--ip`、`--server`。 |
 | `uestc sso list` | 列出已支持的单点登录子系统名称。 |
 | `uestc sso check eams` | 检查指定子系统的登录状态，名称取自 `sso list`。 |
@@ -446,9 +446,11 @@ uestc today --offline --compact
 
 ### 桌面启动器
 
+自动打开浏览器时，终端默认隐藏一次性链接。需要复制链接可使用 `uestc ui --no-open`。请勿把终端链接、二维码或浏览器 Cookie 粘贴到聊天和日志中。
+
 `uestc ui` 默认只监听 `127.0.0.1:3721`。用 `--port 0` 自动分配可用端口，或用 `--port 3722` 指定其他端口。`--no-open` 只向标准错误输出入口链接，适合自行管理浏览器的启动器。
 
-如果希望重复点击快捷方式时复用同一进程，可让启动器运行 `uestc ui --reopen-on-stdin` 并保持标准输入管道打开。每次向该管道写入一行 `open`，控制台就会生成新的一次性入口并按设置打开浏览器。旧入口立即失效，已打开的页面会话继续有效。关闭标准输入会停止服务。桌面快捷方式应指向启动器，避免保存含令牌的链接。
+如果希望重复点击快捷方式时复用同一进程，可让启动器运行 `uestc ui --reopen-on-stdin` 并保持标准输入管道打开。每次向该管道写入一行 `open`，控制台就会生成新的一次性入口并按设置打开浏览器。旧入口立即失效。同一浏览器使用新入口时更新会话。登录或换号成功后，旧会话和待用链接都会失效。关闭标准输入会停止服务。桌面快捷方式应指向启动器，避免保存含令牌的链接。
 
 **Windows 桌面操作**　按 `Ctrl+Alt+U` 打开控制台（快捷键未被占用时）。托盘菜单可切换主账号、账号 2 和账号 3，分别使用默认配置、`campus2` 和 `campus3`。也可进入演示或离线模式、置顶课表和考试倒计时。独立版和脚本版共用单实例，请退出当前托盘后再切换版本。
 
@@ -485,7 +487,8 @@ python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../re
 - **历史与导出**　`power_history.json` 以明文 JSON 保存分房间的电量采样，写入时清理该房间超过 365 天的记录。请保护整个配置目录和导出文件，不要公开上传登录二维码、Cookie、令牌或个人数据。
 - **浏览器数据**　个人日程、收藏、预算和提醒偏好按账号保存在当前浏览器的本地存储中，未加密。外观设置在同一浏览器中共享。清除站点数据会删除这些记录。隐私模式仅遮挡界面中的部分信息。请妥善保管日历与成绩导出文件。
 - **本地服务**　浏览器用一次性入口换取 `HttpOnly`、`SameSite=Strict` 会话 Cookie。服务校验 Host 和写请求来源，页面使用 CSP。教务处公开请求与登录会话隔离。
-- **网络请求**　校园服务、微信扫码、电费网关和深澜认证分别限制可访问的主机，重定向时逐跳检查。程序只解析教务页面中的数据，不执行页面脚本。
+- **网络请求**　校园会话和微信认证只接受 HTTPS，逐跳检查重定向，跨服务后不转发自定义凭据。若研究生系统只提供 HTTP，客户端将停止操作。该系统的 HTTPS 入口仍需研究生账号实测。
+- **旧网关**　深澜校园网和电费直连网关仍使用独立的 HTTP 通道，不携带校园登录 Cookie。请在可信校园网内使用。校园网登录支持隐藏输入、`--password-stdin` 或专用环境变量 `UESTC_NET_PASSWORD`，不再读取统一认证的 `UESTC_PASSWORD`。
 
 更多实现细节和私密反馈方式见 [安全说明](SECURITY.md)、[协议说明](docs/PROTOCOL.md)和[项目设计](docs/PLAN.md)。
 
@@ -501,7 +504,7 @@ python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../re
 
 **浏览器提示缺少访问令牌，或返回 401，怎么办？**
 
-新入口 10 分钟内有效，只能使用一次。浏览器已有有效会话时可以刷新页面。会话失效后，请通过[桌面启动器](#桌面启动器)重新打开，或停止原进程并重新运行 `uestc ui`，使用新链接。不要收藏旧的令牌地址。
+一次性链接在 2 分钟内有效。桌面会话连续 2 小时没有请求或满 24 小时后失效，重新打开控制台即可。学校登录有独立的有效期，页面显示「校园登录已过期」时请在当前账号下点「重新登录」。会话失效后，请通过[桌面启动器](#桌面启动器)重新打开，或停止原进程并重新运行 `uestc ui`，使用新链接。不要收藏旧的令牌地址。
 
 **教务系统超时、返回 HTTP 202 或无法同步怎么办？**
 

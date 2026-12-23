@@ -53,6 +53,7 @@ const BOOLEAN_FLAGS = new Set([
   'compact',
   'webvpn',
   'password-stdin',
+  'code-stdin',
   'remember-password',
   'force',
   'start',
@@ -104,7 +105,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
         if (eqIdx >= 0) {
           const val = token.slice(eqIdx + 1).toLowerCase();
           if (val !== 'true' && val !== '1' && val !== 'false' && val !== '0') {
-            throw new AppError('input', `布尔选项 --${name} 仅支持 true/false/1/0，收到：${val}`);
+            throw new AppError('input', `布尔选项 --${name} 仅支持 true/false/1/0`);
           }
           flags[name] = val === 'true' || val === '1';
         } else {
@@ -132,7 +133,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
     if (token.startsWith('-') && token.length >= 2) {
       if (token.length > 2) {
-        throw new AppError('input', `不支持合并或粘连短选项：${token}`, {
+        throw new AppError('input', '不支持合并或粘连短选项', {
           hint: '请用空格分隔选项与参数值（如 -u 2023xxxxxx），或运行 --help 查看支持选项',
         });
       }

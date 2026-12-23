@@ -178,7 +178,7 @@ function detectTestBrowser(): string | undefined {
 }
 
 const browser = detectTestBrowser();
-it('only offers in-app account login on Android and clears credentials before MFA', { skip: !browser }, () => {
+it('clears mobile credentials before MFA and checks local session health before refresh', { skip: !browser }, () => {
   assert.ok(!renderDashboardHtml({ nonce }).includes('id="phonePassword"'));
   const html = renderDashboardHtml({ nonce, android: true });
   const mock = `<script nonce="${nonce}">
@@ -187,10 +187,14 @@ it('only offers in-app account login on Android and clears credentials before MF
       if (url === '/api/dashboard') data = { health:'signed-out', brief:${JSON.stringify(snapshot.brief)} };
       if (url === '/api/login/account') {
         const form = JSON.parse(opts.body);
-        if (form.username !== 'example' || form.password !== 'fixture' || opts.headers['X-Uestc-Ui'] !== '1')
+        if (form.username !== 'example' || form.password !== 'fixture' || opts.headers['X-Uestc-Ui'] !== '1' ||
+            opts.mode !== 'same-origin' || opts.redirect !== 'error' || opts.cache !== 'no-store')
           throw Error('invalid account request');
         data = {status:'challenge', id:'verification', methods:[{id:1, kind:'dynamic_code', name:'动态码'}]};
       }
+      if (url === '/api/login/verify' && opts.headers['X-Uestc-Attempt'] === 'verification')
+        data = {status:'authenticated'};
+      if (url === '/api/session') data = {health:'expired'};
       return {ok:true, json:async()=>({ok:true,data})};
     };
   </script>`;
@@ -206,6 +210,12 @@ it('only offers in-app account login on Android and clears credentials before MF
         await new Promise(resolve => setTimeout(resolve, 40));
         if (field('phonePassword').value || field('phoneAccount').value ||
             !field('loginChallenge').querySelector('input')) throw Error('MFA transition');
+        const code = field('loginChallenge').querySelector('input');
+        code.value = '876543';
+        field('loginChallenge').querySelectorAll('button')[1].click();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        if (code.value || field('retryLogin').hidden || !field('loginStatus').textContent.includes('尚未取得有效登录'))
+          throw Error('missing local session check');
         field('cancelLogin').click();
         if (field('loginDialog').open || field('loginChallenge').childElementCount) throw Error('cancel');
         document.body.textContent = 'mobile login passed';
