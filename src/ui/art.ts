@@ -60,6 +60,10 @@ const strokes = {
 
   person: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
   alert: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6m0 3.5v.1',
+  check: 'M5 13l4 4L19 7',
+  sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z',
+  warning: 'M12 9v4m0 4h.01M10.3 4.3 2.7 17.5a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z',
+  info: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM12 16v-4m0-4h.01',
 };
 export function icon(key: keyof typeof strokes): string {
   return (
@@ -163,55 +167,55 @@ export const campus = `<svg aria-hidden="true" class="campus" viewBox="0 0 850 2
 
 const art = {
   power: [
-    '#cabfff',
-    '#8b74f7',
-    '#6e57d3',
+    '#d0c7ff',
+    '#7b68ee',
+    '#5042c3',
     `
   <g transform="rotate(8 54 50)" stroke-linejoin="round">
-  <path d="M53 16L23 57L26 62H47L39 88L45 92L83 45L78 39H59L73 12L68 8Z" fill="#7d67da" stroke="#7d67da" stroke-width="4"/>
+  <path d="M53 16L23 57L26 62H47L39 88L45 92L83 45L78 39H59L73 12L68 8Z" fill="#6755df" stroke="#6755df" stroke-width="4"/>
   <path d="M45 10L23 57H48L39 87L78 40H55L68 8Z" fill="url(#fpower)" stroke="url(#fpower)" stroke-width="4"/>
-  <path d="M25 54L46 12L65 10M57 41L76 41" stroke="white" stroke-opacity=".7" stroke-width="2.3" fill="none"/>
+  <path d="M25 54L46 12L65 10M57 41L76 41" stroke="white" stroke-opacity=".75" stroke-width="2.3" fill="none"/>
   </g>`,
   ],
   card: [
-    '#a9e1ff',
-    '#5b9bef',
-    '#477cca',
+    '#b5e3ff',
+    '#5696ee',
+    '#2966ba',
     `
   <g transform="rotate(-15 55 52) skewX(-2)">
-  <rect x="16" y="28" height="52" width="78" rx="10" fill="#5782cd"/>
-  <rect x="14" y="24" height="52" width="78" rx="10" fill="url(#fcard)" stroke="#d4ecff" stroke-width="1.5"/>
-  <path d="M25 76Q74 27 91 44V65Q91 76 81 76Z" fill="white" opacity=".19"/>
-  <rect x="24" y="36" width="15" height="12" rx="3" fill="#ffebaa"/>
+  <rect x="16" y="28" height="52" width="78" rx="10" fill="#4479cc"/>
+  <rect x="14" y="24" height="52" width="78" rx="10" fill="url(#fcard)" stroke="#e6f3ff" stroke-width="1.5"/>
+  <path d="M25 76Q74 27 91 44V65Q91 76 81 76Z" fill="white" opacity=".2"/>
+  <rect x="24" y="36" width="15" height="12" rx="3" fill="#fff4d6"/>
   <path d="M26 62h19m5 0h6" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
   <path d="M71 37q4 4 0 8M75 34q7 7 0 14M79 32q9 9 0 18" stroke="#fff" fill="none" stroke-width="2.3" stroke-linecap="round"/>
   </g>`,
   ],
   exam: [
-    '#ffdd82',
-    '#ffae46',
-    '#e39531',
+    '#ffe08e',
+    '#f6ab42',
+    '#ad6800',
     `
   <g transform="rotate(11 52 50)">
-  <rect x="21" y="24" width="66" height="61" rx="12" fill="#ec9b43"/>
+  <rect x="21" y="24" width="66" height="61" rx="12" fill="#e69738"/>
   <rect x="17" y="19" width="66" height="62" rx="11" fill="url(#fexam)"/>
   <path d="M17 40H83V70Q83 81 72 81H28Q17 81 17 70Z" fill="#fffefa"/>
-  <path d="M33 15v11M67 15v11" stroke="#bf7f35" stroke-width="7" stroke-linecap="round"/>
-  <path d="M33 14v10M67 14v10" stroke="#fff7d8" stroke-width="6" stroke-linecap="round"/>
-  <path d="M36 59L46 68L64 51" stroke="#ffb23d" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M33 15v11M67 15v11" stroke="#b67222" stroke-width="7" stroke-linecap="round"/>
+  <path d="M33 14v10M67 14v10" stroke="#fff4d6" stroke-width="6" stroke-linecap="round"/>
+  <path d="M36 59L46 68L64 51" stroke="#f3a634" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
   </g>`,
   ],
   mail: [
-    '#8ae7c8',
-    '#40bc9e',
-    '#34a491',
+    '#8fead0',
+    '#34b798',
+    '#137d69',
     `
   <g transform="rotate(-10 52 50)">
-  <path d="M15 40L44 16Q53 10 62 16L91 40V72Q91 82 80 82H25Q15 82 15 72Z" fill="#38ac96"/>
+  <path d="M15 40L44 16Q53 10 62 16L91 40V72Q91 82 80 82H25Q15 82 15 72Z" fill="#239e85"/>
   <rect x="24" y="21" width="56" height="51" rx="6" fill="#fff"/>
-  <path d="M34 32h34M34 42h19" stroke="#acded9" stroke-width="4" stroke-linecap="round"/>
+  <path d="M34 32h34M34 42h19" stroke="#ace4da" stroke-width="4" stroke-linecap="round"/>
   <path d="M12 37L52 60L88 37V70Q88 79 79 79H21Q12 79 12 70Z" fill="url(#fmail)"/>
-  <path d="M15 76L46 55Q50 52 55 55L85 76Q84 79 78 79H23Q18 79 15 76" fill="#9eead0" opacity=".87"/>
+  <path d="M15 76L46 55Q50 52 55 55L85 76Q84 79 78 79H23Q18 79 15 76" fill="#9eead0" opacity=".88"/>
   </g>`,
   ],
 };

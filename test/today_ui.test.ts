@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { linkFixture, sentinelFile } from './helpers/link-fixture.js';
 import { UestcAuth } from '../src/auth/idas.js';
 import { SubsystemManager } from '../src/auth/subsystem.js';
 import { ConfigStore } from '../src/core/config.js';
@@ -813,10 +814,9 @@ describe('modules/today + new life APIs + local UI server security', () => {
           assert.equal(mode, 0o600, 'static HTML export must be 0600 private');
         }
 
-        const outside = path.join(tmp, 'keep.txt');
-        fs.writeFileSync(outside, 'SAFE');
+        const outside = sentinelFile(tmp, 'keep.txt', 'SAFE');
         const symHtml = path.join(tmp, 'sym.html');
-        fs.symlinkSync(outside, symHtml);
+        linkFixture(outside, symHtml);
         await assert.rejects(
           () => exportStaticDashboardHtml({ auth, eams, power, life, today }, symHtml, true),
           (e: unknown) => e instanceof AppError && e.kind === 'security'
@@ -827,7 +827,7 @@ describe('modules/today + new life APIs + local UI server security', () => {
         const realDir = path.join(tmp, 'real-dir');
         fs.mkdirSync(realDir);
         const symDir = path.join(tmp, 'sym-dir');
-        fs.symlinkSync(realDir, symDir, 'dir');
+        linkFixture(realDir, symDir, 'dir');
         await assert.rejects(
           () => exportStaticDashboardHtml({ auth, eams, power, life, today }, path.join(symDir, 'nested', 'out.html'), true),
           (e: unknown) => e instanceof AppError && e.kind === 'security'

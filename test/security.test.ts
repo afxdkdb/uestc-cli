@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { linkFixture, sentinelFile } from './helpers/link-fixture.js';
 import { buildWechatCallbackUrl, parseWechatAuthParams } from '../src/auth/wechat.js';
 import { ConfigStore } from '../src/core/config.js';
 import { CookieJar } from '../src/core/cookies.js';
@@ -282,11 +283,10 @@ describe('security defenses', () => {
       assert.equal(loaded.cookies.length, 1);
 
       // Symlink refusal (ConfigStore + writeIcsFile)
-      const evilTarget = path.join(tmp, 'outside.txt');
-      fs.writeFileSync(evilTarget, 'hello');
+      const evilTarget = sentinelFile(tmp, 'outside.txt', 'hello');
       const symDir = path.join(tmp, 'sym-cfg');
       fs.mkdirSync(symDir);
-      fs.symlinkSync(evilTarget, path.join(symDir, 'session.enc.json'));
+      linkFixture(evilTarget, path.join(symDir, 'session.enc.json'));
       const symStore = new ConfigStore(symDir);
       assert.throws(
         () => symStore.loadSession(),
@@ -294,7 +294,7 @@ describe('security defenses', () => {
       );
 
       const symIcs = path.join(tmp, 'evil.ics');
-      fs.symlinkSync(evilTarget, symIcs);
+      linkFixture(evilTarget, symIcs);
       assert.throws(
         () => writeIcsFile(symIcs, 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n'),
         (e: unknown) => e instanceof AppError && e.kind === 'security'

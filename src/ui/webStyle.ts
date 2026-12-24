@@ -15,7 +15,7 @@ export const webStyle = String.raw`
 .top-query kbd { order:2 }
 @media (min-width:1421px) and (max-width:1580px) {
   .headbar.wrap { width:96%; max-width:1420px }
-  #mainNav button { padding-inline:4px; font-size:13px }
+  #mainNav button { padding-inline:7px; font-size:13.5px }
 }
 @media (max-width:1100px) {
   .top-query { border:none; width:38px; height:42px; padding:0; justify-content:center; background:transparent; color:var(--sub) }
@@ -49,8 +49,8 @@ export const webStyle = String.raw`
 #main #loading:not([hidden]) { display:grid; padding:20px 0 0; justify-content:stretch; gap:18px }
 .loading-copy { display:flex; align-items:center; justify-content:center; gap:10px }
 .skeleton { display:grid; gap:var(--gap); grid-template-columns:repeat(4,1fr) }
-.skeleton i { height:130px; border-radius:var(--round); background:linear-gradient(100deg,var(--border),var(--surface),var(--border)); background-size:250% }
-@media(prefers-reduced-motion:no-preference) { .skeleton i { animation:workspace-load 1.5s linear infinite } }
+.skeleton i { height:136px; border-radius:var(--round); background:linear-gradient(105deg,var(--accent-soft) 0%,var(--surface) 38%,var(--sky) 68%,var(--accent-soft) 100%); background-size:260% 100% }
+@media(prefers-reduced-motion:no-preference) { .skeleton i { animation:workspace-load 1.6s var(--ease-out) infinite } }
 @keyframes workspace-load { to { background-position: -250% 0 } }
 #schoolStatus,#syncReport { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; background:var(--surface); padding:10px 16px;
   border:1px solid var(--border); border-radius:15px; margin-bottom:12px; font-size:14px }
@@ -193,10 +193,11 @@ ${assistantStyle}
   html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav button {
     display:flex; flex:0 0 46px; align-items:center; justify-content:start; border-radius:14px;
     padding-inline:16px; gap:12px; overflow:hidden; white-space:nowrap; color:var(--sub) }
-  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav button.active { background:var(--accent-soft); color:var(--accent-text) }
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav button.active { background:transparent; color:var(--accent-text) }
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav .nav-ink { inset:0; border-radius:14px; box-shadow:inset 3px 0 0 var(--accent) }
   html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav .ic { min-width:20px;display:block }
   html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav button span {display:inline}
-  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav :is(b,.nav-ink),html[data-side=icons] #mainNav button span,
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav b,html[data-side=icons] #mainNav button span,
   html[data-side=auto] #mainNav:not(:hover,:focus-within) button span { display:none }
   .grid-2.custom-deck.desk-three { grid-template-columns:repeat(3,minmax(0,1fr)) }
   .desk-three article:last-of-type.span-two { grid-column:1/-1 }
@@ -221,11 +222,11 @@ ${assistantStyle}
 .feed-organize {display:flex;flex-wrap:wrap;align-items:center;gap:5px}
 .feed-organize .desk-btn {padding:4px 8px;font-size:12px;min-height:30px}
 @media(prefers-reduced-motion:no-preference){
-  .view.active,.exam-track,.desk-box[open]>:not(summary) {animation:campus-enter .18s ease-out}
-  @keyframes campus-enter {from{opacity:.35;translate:0 4px}to{opacity:1;translate:0 0}}
-  .desk-btn,.tile {transition:background .16s,color .16s,transform .16s}
+  .exam-track,.desk-box[open]>:not(summary) {animation:campus-enter var(--t-switch) var(--ease-out)}
+  @keyframes campus-enter {from{opacity:.35;translate:0 5px}to{opacity:1;translate:0 0}}
+  .desk-btn,.tile {transition:background var(--t-hover) var(--ease-out),color var(--t-hover) var(--ease-out),transform var(--t-hover) var(--ease-spring),box-shadow var(--t-hover) var(--ease-out)}
   @media(hover:hover){.desk-btn:hover,.tile:hover {transform:translateY(-2px)}}
-  .desk-btn:active {transform:scale(.98)}
+  .desk-btn:active {transform:scale(.97);transition-duration:var(--t-tap)}
 }
 @media print {.campus-helper,.campus-menu {display:none!important}}
 html.private .helper-messages {visibility:hidden}

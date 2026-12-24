@@ -114,6 +114,32 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
   return node;
 }
 
+const CHG_ICON_PATHS = {
+  bolt: 'M13 2 4 14h7l-1 8 10-13h-7z',
+  station: 'M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10ZM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
+  full: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM8.5 8.5l7 7M15.5 8.5l-7 7',
+  check: 'M5 13l4 4L19 7',
+  alert: 'M12 8v5m0 3.5h.01M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z',
+  moon: 'M20.8 14.5A9.5 9.5 0 0 1 9.5 3.2a9.3 9.3 0 1 0 11.3 11.3Z',
+} as const;
+
+function chgIcon(name: keyof typeof CHG_ICON_PATHS, size = 18): SVGSVGElement {
+  const svg = svgEl('svg', {
+    viewBox: '0 0 24 24',
+    width: size,
+    height: size,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 2,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+    class: 'ic',
+  });
+  svg.append(svgEl('path', { d: CHG_ICON_PATHS[name] }));
+  return svg;
+}
+
 function fmtMin(m: number | null): string {
   if (m === null || !Number.isFinite(m)) return '-';
   if (m < 60) return `${m}分`;
@@ -277,7 +303,8 @@ export function initCharger(): void {
   // Header
   const topBar = el('div', 'chg-top');
   const titleWrap = el('div', 'chg-title-wrap');
-  const brandBadge = el('div', 'chg-brand-badge', '⚡');
+  const brandBadge = el('div', 'chg-brand-badge');
+  brandBadge.append(chgIcon('bolt', 19));
   const titleBlock = el('div');
   const titleLine = el('div', 'chg-title-line');
   const statusDot = el('span', 'chg-dot');
@@ -372,7 +399,7 @@ export function initCharger(): void {
     const fullStations = stations.length - freeStations;
     const freePct = totalSlots > 0 ? Math.round((totalFree / totalSlots) * 100) : 0;
 
-    const mkStat = (cls: string, label: string, val: string, hint: string, ico: string) => {
+    const mkStat = (cls: string, label: string, val: string, hint: string, ico: keyof typeof CHG_ICON_PATHS) => {
       const box = el('div', `chg-stat ${cls}`);
       const body = el('div', 'chg-stat-body');
       body.append(
@@ -380,14 +407,16 @@ export function initCharger(): void {
         el('div', 'chg-stat-n', val),
         el('div', 'chg-stat-hint', hint)
       );
-      box.append(body, el('div', 'chg-stat-ico', ico));
+      const icoBox = el('div', 'chg-stat-ico');
+      icoBox.append(chgIcon(ico, 19));
+      box.append(body, icoBox);
       return box;
     };
 
     statsBar.replaceChildren(
-      mkStat('free', '空闲插座总数', String(totalFree), `空闲率 ${freePct}% · 共 ${totalSlots} 插座`, '⚡'),
-      mkStat('blue', '有空闲站点', `${freeStations} / ${stations.length}`, campusName(), '◉'),
-      mkStat('broken', '已满站点', String(fullStations), fullStations ? '当前无空闲插座' : '全部站点均有空位', '●')
+      mkStat('free', '空闲插座总数', String(totalFree), `空闲率 ${freePct}% · 共 ${totalSlots} 插座`, 'bolt'),
+      mkStat('blue', '有空闲站点', `${freeStations} / ${stations.length}`, campusName(), 'station'),
+      mkStat('broken', '已满站点', String(fullStations), fullStations ? '当前无空闲插座' : '全部站点均有空位', 'full')
     );
 
     if (updatedAt) {
@@ -404,7 +433,8 @@ export function initCharger(): void {
     const card = el('div', t.abnormal ? 'chg-tracker abnormal' : 'chg-tracker');
 
     const head = el('div', 'chg-tracker-head');
-    const title = el('div', 'chg-tracker-title', `⚡ 我的插座 · ${t.stationName} · 插座${t.serial}`);
+    const title = el('div', 'chg-tracker-title');
+    title.append(chgIcon('bolt', 16), document.createTextNode(` 我的插座 · ${t.stationName} · 插座${t.serial}`));
     const statusBadge = el(
       'span',
       `chg-badge ${t.abnormal ? 'full' : t.done ? 'free' : 'busy'}`,
@@ -744,7 +774,8 @@ export function initCharger(): void {
       renderMapViewport();
       renderSidePanel();
     });
-    const btnDarkMap = el('button', `chg-map-ctrl${isDarkTiles() ? ' on' : ''}`, '☾');
+    const btnDarkMap = el('button', `chg-map-ctrl${isDarkTiles() ? ' on' : ''}`);
+    btnDarkMap.append(chgIcon('moon', 16));
     btnDarkMap.type = 'button';
     btnDarkMap.title = '切换暗色底图';
     btnDarkMap.addEventListener('click', () => {
@@ -1014,17 +1045,19 @@ export function initCharger(): void {
 
     const { counts, outlets } = currentOutlets;
     const stBar = el('div', 'chg-stats');
-    const mk = (cls: string, label: string, n: number, ico: string) => {
+    const mk = (cls: string, label: string, n: number, ico: keyof typeof CHG_ICON_PATHS) => {
       const c = el('div', `chg-stat ${cls}`);
       const b = el('div', 'chg-stat-body');
       b.append(el('div', 'chg-stat-l', label), el('div', 'chg-stat-n', String(n)));
-      c.append(b, el('div', 'chg-stat-ico', ico));
+      const icoBox = el('div', 'chg-stat-ico');
+      icoBox.append(chgIcon(ico, 18));
+      c.append(b, icoBox);
       return c;
     };
     stBar.append(
-      mk('free', '空闲插座', counts.free, '✓'),
-      mk('busy', '充电中', counts.busy, '⚡'),
-      mk('broken', '故障插座', counts.broken, '!')
+      mk('free', '空闲插座', counts.free, 'check'),
+      mk('busy', '充电中', counts.busy, 'bolt'),
+      mk('broken', '故障插座', counts.broken, 'alert')
     );
     contentBox.append(stBar);
 
@@ -1069,7 +1102,8 @@ export function initCharger(): void {
 
         if (o.status === 2) {
           const isMine = !tracked?.done && tracked?.stationId === station.stationId && tracked?.outletNo === o.outletNo;
-          const myBtn = el('button', `chg-my-btn${isMine ? ' active' : ''}`, isMine ? '⚡ 监控中' : '⚡ 我的插座');
+          const myBtn = el('button', `chg-my-btn${isMine ? ' active' : ''}`);
+          myBtn.append(chgIcon('bolt', 14), document.createTextNode(isMine ? ' 监控中' : ' 我的插座'));
           myBtn.type = 'button';
           myBtn.disabled = isMine || !o.outletNo;
           myBtn.addEventListener('click', () => startTrackingOutlet(station, o));

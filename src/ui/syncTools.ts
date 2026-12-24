@@ -184,7 +184,16 @@ export const syncTools = String.raw`
       renderNoticePanels();
       renderHeaderAndAlerts();
     }
-    const tasks = list.map((k) => moduleLoad(k));
+    let doneCount = 0;
+    const totalCount = Math.max(1, list.length);
+    const tasks = list.map((k) =>
+      moduleLoad(k).finally(() => {
+        doneCount++;
+        if ($('btnRefresh').getAttribute('aria-busy') === 'true') {
+          setActionProgress($('btnRefresh'), 0.2 + 0.8 * (doneCount / totalCount));
+        }
+      })
+    );
     renderKpis();
     await Promise.allSettled(tasks);
     if (!connected) {

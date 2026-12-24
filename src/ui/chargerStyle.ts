@@ -1,95 +1,90 @@
-// Theme-adaptive Charger UI:
-// - Light mode harmonizes seamlessly with 成电校园 (--surface, --bg, --accent, --mint, --sky)
-// - Dark mode ([data-theme='dark']) renders the signature UESTC_Charger_Monitor Apple dark UI.
+// Theme-adaptive Charger UI harmonized with the CVPR Pastel light & dark design language.
 export const chargerStyle = `
 .charger-shell {
   --chg-shell-bg: var(--surface, #ffffff);
-  --chg-shell-border: var(--border, #e7eaf4);
-  --chg-shell-shadow: var(--shadow, 0 5px 20px #35347005, 0 1px 3px #25224b04);
+  --chg-shell-border: var(--border, #e6e9f4);
+  --chg-shell-shadow: var(--shadow, 0 6px 24px rgba(38, 44, 92, 0.045));
   --chg-card: #f8f9fd;
   --chg-card-hi: #ffffff;
-  --chg-panel: #f3f5fa;
+  --chg-panel: var(--surface-alt, #f2f4fb);
   --chg-input-bg: #ffffff;
-  --chg-border: #e5e8f3;
-  --chg-border-hi: #cdd3e8;
+  --chg-border: var(--border, #e6e9f4);
+  --chg-border-hi: #cfd5ea;
   --chg-sep: #eaedf6;
-  --chg-text: #20263f;
-  --chg-sub: #48526a;
-  --chg-muted: #66708a;
-  --chg-green: #10795f;
-  --chg-green-solid: #18a96b;
-  --chg-green-soft: #e2f8ef;
-  --chg-green-border: rgba(16, 121, 95, 0.22);
-  --chg-red: #c93b3b;
-  --chg-red-solid: #e5484d;
-  --chg-red-soft: #fff0ec;
-  --chg-red-border: rgba(201, 59, 59, 0.22);
-  --chg-yellow: #995907;
-  --chg-yellow-soft: #fff5d9;
-  --chg-yellow-border: rgba(153, 89, 7, 0.22);
-  --chg-blue: #5845c6;
-  --chg-blue-solid: #6856da;
-  --chg-blue-soft: #f0edff;
-  --chg-blue-border: rgba(104, 86, 218, 0.28);
-  --chg-sky-ink: #235caa;
-  --chg-sky-soft: #e8f4ff;
-  --chg-purple: #7b42c4;
-  --chg-purple-soft: #f3ecff;
-  --chg-ctrl-bg: rgba(255, 255, 255, 0.92);
-  --chg-ctrl-text: #20263f;
-  --chg-ctrl-border: rgba(32, 38, 63, 0.12);
-  --chg-meter-bg: #e5e8f3;
-  --chg-radius: 16px;
+  --chg-text: var(--text, #19213b);
+  --chg-sub: var(--sub, #596580);
+  --chg-muted: var(--muted, #6e7994);
+  --chg-green: var(--ok, #137d69);
+  --chg-green-solid: #18a586;
+  --chg-green-soft: var(--mint, #e0f8ef);
+  --chg-green-border: rgba(19, 125, 105, 0.22);
+  --chg-red: var(--danger, #c83453);
+  --chg-red-solid: #d94161;
+  --chg-red-soft: var(--danger-soft, #ffe9ef);
+  --chg-red-border: rgba(200, 52, 83, 0.22);
+  --chg-yellow: var(--warn, #ad6800);
+  --chg-yellow-soft: var(--sun, #fff4d6);
+  --chg-yellow-border: rgba(173, 104, 0, 0.22);
+  --chg-blue: var(--accent-text, #5042c3);
+  --chg-blue-solid: var(--accent, #6755df);
+  --chg-blue-soft: var(--accent-soft, #efecff);
+  --chg-blue-border: rgba(103, 85, 223, 0.28);
+  --chg-sky-ink: var(--sky-ink, #2966ba);
+  --chg-sky-soft: var(--sky, #e6f3ff);
+  --chg-purple: #6755df;
+  --chg-purple-soft: #efecff;
+  --chg-ctrl-bg: rgba(255, 255, 255, 0.94);
+  --chg-ctrl-text: var(--text, #19213b);
+  --chg-ctrl-border: rgba(25, 33, 59, 0.12);
+  --chg-meter-bg: #e6e9f4;
+  --chg-radius: var(--round-md, 16px);
   background: var(--chg-shell-bg);
   color: var(--chg-text);
   border: 1px solid var(--chg-shell-border);
-  border-radius: var(--round, 21px);
-  padding: 20px 22px 22px;
+  border-radius: var(--round, 22px);
+  padding: 22px 24px 24px;
   box-shadow: var(--chg-shell-shadow);
   font-variant-numeric: tabular-nums;
 }
 
-/* Dark mode: authentic UESTC_Charger_Monitor Apple / Dynamic-Island aesthetic */
+/* Dark mode: unified CVPR Pastel dark palette (#171A2B / #202336 / #2B3046 / #A99AFF) */
 [data-theme='dark'] .charger-shell {
-  --chg-shell-bg:
-    radial-gradient(680px 260px at 12% -10%, rgba(48, 209, 88, 0.11), transparent 65%),
-    radial-gradient(640px 260px at 88% -8%, rgba(10, 132, 255, 0.12), transparent 65%),
-    linear-gradient(180deg, #0b0d12 0%, #11151e 100%);
-  --chg-shell-border: rgba(255, 255, 255, 0.08);
-  --chg-shell-shadow: 0 18px 46px rgba(9, 12, 22, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --chg-card: rgba(26, 29, 38, 0.88);
-  --chg-card-hi: rgba(36, 40, 52, 0.94);
-  --chg-panel: rgba(255, 255, 255, 0.04);
-  --chg-input-bg: rgba(255, 255, 255, 0.055);
-  --chg-border: rgba(255, 255, 255, 0.09);
-  --chg-border-hi: rgba(255, 255, 255, 0.18);
-  --chg-sep: rgba(255, 255, 255, 0.07);
-  --chg-text: #f5f7fb;
-  --chg-sub: #c6cedd;
-  --chg-muted: #8490a6;
-  --chg-green: #30d158;
-  --chg-green-solid: #30d158;
-  --chg-green-soft: rgba(48, 209, 88, 0.14);
-  --chg-green-border: rgba(48, 209, 88, 0.28);
-  --chg-red: #ff5b52;
-  --chg-red-solid: #ff453a;
-  --chg-red-soft: rgba(255, 69, 58, 0.14);
-  --chg-red-border: rgba(255, 69, 58, 0.28);
-  --chg-yellow: #ffd60a;
-  --chg-yellow-soft: rgba(255, 214, 10, 0.14);
-  --chg-yellow-border: rgba(255, 214, 10, 0.28);
-  --chg-blue: #3d9eff;
-  --chg-blue-solid: #0a84ff;
-  --chg-blue-soft: rgba(10, 132, 255, 0.15);
-  --chg-blue-border: rgba(10, 132, 255, 0.35);
-  --chg-sky-ink: #5caeff;
-  --chg-sky-soft: rgba(10, 132, 255, 0.14);
-  --chg-purple: #d896ff;
-  --chg-purple-soft: rgba(191, 90, 242, 0.18);
-  --chg-ctrl-bg: rgba(16, 19, 26, 0.86);
-  --chg-ctrl-text: #f3f6fb;
-  --chg-ctrl-border: rgba(255, 255, 255, 0.16);
-  --chg-meter-bg: rgba(255, 255, 255, 0.08);
+  --chg-shell-bg: var(--surface, #202336);
+  --chg-shell-border: var(--border, #393f5a);
+  --chg-shell-shadow: var(--shadow);
+  --chg-card: #25293e;
+  --chg-card-hi: #2b3046;
+  --chg-panel: #2b3046;
+  --chg-input-bg: #1c2032;
+  --chg-border: #393f5a;
+  --chg-border-hi: #4f577a;
+  --chg-sep: #323750;
+  --chg-text: #f1f3ff;
+  --chg-sub: #b4bedb;
+  --chg-muted: #9aa5c4;
+  --chg-green: #6ce0be;
+  --chg-green-solid: #3cc89f;
+  --chg-green-soft: #183a38;
+  --chg-green-border: rgba(108, 224, 190, 0.28);
+  --chg-red: #ff94a8;
+  --chg-red-solid: #e35370;
+  --chg-red-soft: #442537;
+  --chg-red-border: rgba(255, 148, 168, 0.28);
+  --chg-yellow: #ffd37a;
+  --chg-yellow-soft: #3e321f;
+  --chg-yellow-border: rgba(255, 211, 122, 0.28);
+  --chg-blue: #bfb4ff;
+  --chg-blue-solid: #6755df;
+  --chg-blue-soft: #2e2b4e;
+  --chg-blue-border: rgba(169, 154, 255, 0.34);
+  --chg-sky-ink: #99c8ff;
+  --chg-sky-soft: #1e3454;
+  --chg-purple: #a99aff;
+  --chg-purple-soft: #2e2b4e;
+  --chg-ctrl-bg: rgba(32, 35, 54, 0.92);
+  --chg-ctrl-text: #f1f3ff;
+  --chg-ctrl-border: rgba(180, 190, 219, 0.22);
+  --chg-meter-bg: #323750;
 }
 
 .charger-shell * {
@@ -125,8 +120,8 @@ export const chargerStyle = `
   flex: none;
 }
 [data-theme='dark'] .chg-brand-badge {
-  background: linear-gradient(145deg, rgba(48, 209, 88, 0.24), rgba(10, 132, 255, 0.2));
-  box-shadow: 0 4px 14px rgba(48, 209, 88, 0.15);
+  background: var(--chg-green-soft);
+  box-shadow: none;
 }
 .chg-title-line {
   display: flex;
@@ -216,7 +211,7 @@ export const chargerStyle = `
   font-weight: 650;
 }
 [data-theme='dark'] .chg-seg-btn.on {
-  box-shadow: 0 2px 10px rgba(10, 132, 255, 0.35);
+  box-shadow: 0 2px 10px rgba(103, 85, 223, 0.32);
 }
 .chg-btn {
   display: inline-flex;
@@ -255,8 +250,8 @@ export const chargerStyle = `
   color: #fff;
 }
 [data-theme='dark'] .chg-btn.primary {
-  background: linear-gradient(180deg, #1b8fff, #0074e8);
-  box-shadow: 0 2px 10px rgba(10, 132, 255, 0.3);
+  background: var(--action, #6755df);
+  box-shadow: 0 2px 10px rgba(103, 85, 223, 0.32);
 }
 .chg-btn.on {
   background: var(--chg-green-soft);
@@ -317,16 +312,16 @@ export const chargerStyle = `
   opacity: 0.55;
 }
 [data-theme='dark'] .chg-stat.free::after {
-  background: radial-gradient(180px 80px at 100% 0%, rgba(48, 209, 88, 0.14), transparent 70%);
+  background: radial-gradient(180px 80px at 100% 0%, rgba(108, 224, 190, 0.12), transparent 70%);
 }
 [data-theme='dark'] .chg-stat.blue::after {
-  background: radial-gradient(180px 80px at 100% 0%, rgba(10, 132, 255, 0.14), transparent 70%);
+  background: radial-gradient(180px 80px at 100% 0%, rgba(169, 154, 255, 0.14), transparent 70%);
 }
 [data-theme='dark'] .chg-stat.busy::after {
-  background: radial-gradient(180px 80px at 100% 0%, rgba(255, 214, 10, 0.14), transparent 70%);
+  background: radial-gradient(180px 80px at 100% 0%, rgba(255, 211, 122, 0.12), transparent 70%);
 }
 [data-theme='dark'] .chg-stat.broken::after {
-  background: radial-gradient(180px 80px at 100% 0%, rgba(255, 69, 58, 0.14), transparent 70%);
+  background: radial-gradient(180px 80px at 100% 0%, rgba(255, 148, 168, 0.13), transparent 70%);
 }
 .chg-stat-body {
   position: relative;
@@ -424,8 +419,8 @@ export const chargerStyle = `
   border: 1px solid var(--chg-border);
 }
 [data-theme='dark'] .chg-filters {
-  background: rgba(0, 0, 0, 0.25);
-  border-color: var(--chg-sep);
+  background: var(--chg-input-bg);
+  border-color: var(--chg-border);
 }
 .chg-fbtn {
   display: inline-flex;
@@ -480,33 +475,46 @@ export const chargerStyle = `
   outline: none;
 }
 [data-theme='dark'] .chg-select {
-  background: #1b1f2a;
+  background: var(--chg-input-bg);
 }
 .chg-select:hover {
+  border-color: var(--chg-border-hi);
+  color: var(--chg-text);
+}
+.charger-shell .cselect-trigger {
+  min-height: 33px;
+  padding: 5px 9px 5px 11px;
+  font-size: 12.5px;
+  border-radius: 10px;
+  border-color: var(--chg-border);
+  background: var(--chg-input-bg);
+  color: var(--chg-sub);
+}
+.charger-shell .cselect-trigger:hover:not(.is-disabled) {
   border-color: var(--chg-border-hi);
   color: var(--chg-text);
 }
 
 /* My Outlet live tracker card */
 .chg-tracker {
-  background: linear-gradient(135deg, #f2fbf7, #f7faff);
+  background: linear-gradient(135deg, #e0f8ef, #f6f7fc);
   border: 1px solid var(--chg-green-border);
   border-radius: 16px;
   padding: 14px 16px;
   margin-bottom: 14px;
 }
 .chg-tracker.abnormal {
-  background: linear-gradient(135deg, #fff5f3, #fff9f8);
+  background: linear-gradient(135deg, #ffe9ef, #fff8fa);
   border-color: var(--chg-red-border);
 }
 [data-theme='dark'] .chg-tracker {
-  background: linear-gradient(135deg, rgba(16, 22, 19, 0.96), rgba(18, 22, 30, 0.96));
-  border-color: rgba(48, 209, 88, 0.38);
-  box-shadow: 0 0 0 1px rgba(48, 209, 88, 0.1), 0 10px 26px rgba(0, 0, 0, 0.32);
+  background: linear-gradient(135deg, #1b3438, #202336);
+  border-color: var(--chg-green-border);
+  box-shadow: var(--shadow);
 }
 [data-theme='dark'] .chg-tracker.abnormal {
-  background: linear-gradient(135deg, rgba(28, 16, 18, 0.96), rgba(18, 20, 28, 0.96));
-  border-color: rgba(255, 69, 58, 0.6);
+  background: linear-gradient(135deg, #3c2233, #202336);
+  border-color: var(--chg-red-border);
 }
 .chg-tracker-head {
   display: flex;
@@ -637,18 +645,18 @@ export const chargerStyle = `
 }
 [data-theme='dark'] .chg-marker:hover,
 [data-theme='dark'] .chg-marker.selected {
-  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.48), 0 6px 16px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 4px rgba(169, 154, 255, 0.45), 0 6px 16px rgba(8, 10, 24, 0.5);
 }
 .chg-marker.free {
-  background: linear-gradient(180deg, #34d363, #1ea84a);
+  background: linear-gradient(180deg, #27b892, #137d69);
   color: #fff;
 }
 [data-theme='dark'] .chg-marker.free {
-  background: linear-gradient(180deg, #3ae064, #24b84b);
-  color: #032610;
+  background: linear-gradient(180deg, #52d8b2, #239d7f);
+  color: #0b2420;
 }
 .chg-marker.full {
-  background: linear-gradient(180deg, #ff5b52, #e0342b);
+  background: linear-gradient(180deg, #e05270, #c83453);
   color: #fff;
 }
 .chg-map-ctrls {
@@ -888,8 +896,8 @@ export const chargerStyle = `
 .chg-meter-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #1ea84a, #30d158);
-  transition: width 0.25s ease;
+  background: linear-gradient(90deg, var(--chg-green), var(--chg-green-solid));
+  transition: width var(--t-data, 560ms) var(--ease-out, ease);
 }
 .chg-card-foot {
   display: flex;
@@ -1065,16 +1073,16 @@ export const chargerStyle = `
   background: var(--chg-muted);
 }
 [data-theme='dark'] .chg-outlet-row.free {
-  background: rgba(48, 209, 88, 0.08);
-  border-color: rgba(48, 209, 88, 0.14);
+  background: color-mix(in srgb, var(--chg-green-soft) 68%, var(--chg-card));
+  border-color: var(--chg-green-border);
 }
 [data-theme='dark'] .chg-outlet-row.busy {
-  background: rgba(255, 69, 58, 0.085);
-  border-color: rgba(255, 69, 58, 0.15);
+  background: color-mix(in srgb, var(--chg-red-soft) 62%, var(--chg-card));
+  border-color: var(--chg-red-border);
 }
 [data-theme='dark'] .chg-outlet-row.broken {
-  background: rgba(130, 130, 135, 0.09);
-  border-color: rgba(255, 255, 255, 0.07);
+  background: var(--chg-panel);
+  border-color: var(--chg-border);
 }
 .chg-outlet-serial {
   font-size: 13px;
@@ -1129,8 +1137,8 @@ export const chargerStyle = `
   transition: background 0.14s, color 0.14s;
 }
 [data-theme='dark'] .chg-my-btn {
-  background: rgba(10, 10, 12, 0.9);
-  border-color: rgba(48, 209, 88, 0.8);
+  background: var(--chg-card-hi);
+  border-color: var(--chg-green-border);
 }
 .chg-my-btn:hover {
   background: var(--chg-green-soft);

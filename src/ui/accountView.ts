@@ -4,16 +4,21 @@ export const accountView = `
     const bar = $('energyReadout');
     clear(bar);
     if (power) {
-      const metric = (k, v, u) => el('div', {}, [text('meta', k), figures(v, u)]);
+      const metric = (k, v, u, id) => {
+        const fig = figures(v, u);
+        if (id) animateFigure(fig, 'energy:' + id, v, u);
+        return el('div', {}, [text('meta', k), fig]);
+      };
       bar.append(
         metric(
           power.live === false ? '剩余电量 · 上次记录' : '剩余电量',
           power.remainingEnergyKwh?.toFixed(1) ?? '—',
-          '度'
+          '度',
+          'kwh'
         ),
-        metric('电费余额', money(power.remainingMoneyCny))
+        metric('电费余额', money(power.remainingMoneyCny), '', 'money')
       );
-      if (power.estimatedDaysRemaining != null) bar.append(metric('预计可用', power.estimatedDaysRemaining, '天'));
+      if (power.estimatedDaysRemaining != null) bar.append(metric('预计可用', power.estimatedDaysRemaining, '天', 'days'));
     }
 
     const chartBox = document.getElementById('powerChartBox');
@@ -84,7 +89,10 @@ export const accountView = `
         const poly = document.createElementNS(svgNS, 'polyline');
         poly.setAttribute('fill', 'none');
         poly.setAttribute('stroke', 'var(--accent)');
-        poly.setAttribute('stroke-width', '2');
+        poly.setAttribute('stroke-width', '2.25');
+        poly.setAttribute('stroke-linecap', 'round');
+        poly.setAttribute('stroke-linejoin', 'round');
+        poly.setAttribute('class', 'power-curve');
         poly.setAttribute('points', coords.map((c) => c.x.toFixed(1) + ',' + c.y.toFixed(1)).join(' '));
         svg.appendChild(poly);
       }

@@ -184,7 +184,11 @@ const desk = (() => {
     main.replaceChildren(node('h2', titles[key]));
     for (const b of modal.querySelectorAll('[data-desk]'))
       b.classList.toggle('desk-selected', b.dataset.desk === key);
-    if (!modal.open) modal.showModal();
+    if (!modal.open) {
+      modal.showModal();
+      modal.querySelector('.desk-head .desk-selected')?.focus({ preventScroll: true });
+    }
+    requestAnimationFrame(syncAllLeafGroups);
     main.scrollTop = 0;
     panels[key](query);
   }
