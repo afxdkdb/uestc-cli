@@ -1,3 +1,4 @@
+export { examDay, isActiveExam } from '../../modules/examData.js';
 export type SessionHealth = 'active' | 'expired' | 'signed-out' | 'checking' | 'unknown';
 
 export type HydrationModuleKey = 'card' | 'inbox' | 'power' | 'profile' | 'loans' | 'news';

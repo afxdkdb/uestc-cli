@@ -150,7 +150,7 @@ export const examWatch = String.raw`
       result.applied = false;
       result.checked = Date.now();
       result.empty = !fresh.exams.length && state.exams.length > 0;
-      result.changes = result.empty ? [] : examDiff(state.exams.map(toExam), fresh.exams.map(toExam));
+      result.changes = result.empty ? [] : examDiff(state.exams.map(toExam), fresh.exams.filter(__uestcClient.isActiveExam).map(toExam));
       result.message =
         fmt(result.checked) +
         ' · ' +

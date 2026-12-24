@@ -258,23 +258,26 @@ export const syncTools = String.raw`
   function applyAcademicData(b, data, key, saveImport) {
       const before = previousAcademics();
       const previous = state.exams;
-      state.exams = data.exams;
+      const follow = !state.currentWeek || state.selectedWeek === state.currentWeek;
+      const examsUpdated = stamps.exams !== data.brief.cacheStatus?.examsSyncedAt;
+      state.exams = (data.exams || []).filter(__uestcClient.isActiveExam);
       for (const prop of [
+        'dayOfWeek',
         'todayClasses',
         'tomorrowClasses',
         'tomorrowWeek',
-        'upcomingExams',
         'cacheStatus',
         'term',
       ])
         b[prop] = data.brief[prop];
+      b.upcomingExams = (data.brief.upcomingExams || []).filter(__uestcClient.isActiveExam);
       b.alerts = [
-        ...b.alerts.filter((a) => a.category !== 'cache' && a.category !== 'exam'),
-        ...data.brief.alerts.filter((a) => a.category === 'cache' || a.category === 'exam'),
+        ...(b.alerts || []).filter((a) => a.category !== 'cache' && a.category !== 'exam'),
+        ...(data.brief.alerts || []).filter((a) => a.category === 'cache' || a.category === 'exam'),
       ];
       state.currentWeek = b.term?.currentWeek;
       resetExamCheck(data.examScope);
-      if (key === 'both' && previous.length && prefs.watchExams) {
+      if (key === 'both' && examsUpdated && previous?.length && prefs.watchExams) {
         examCheck.changes = examDiff(previous.map(toExam), state.exams.map(toExam));
         examCheck.checked = Date.now();
         examCheck.applied = true;
@@ -284,7 +287,8 @@ export const syncTools = String.raw`
         if (examCheck.changes.length) notifyUI('考表已自动更新，有 ' + examCheck.changes.length + ' 处变化');
       }
       if (key !== 'exams') changeNotice(comparePlans(original, data.courses), true);
-      applyLessons(data.courses);
+      applyLessons(data.courses || []);
+      state.selectedWeek = follow ? state.currentWeek || 1 : Math.min(state.maxWeek, state.selectedWeek);
       compareAcademics(before);
       makeIndex();
       updateTrips();
@@ -311,10 +315,11 @@ export const syncTools = String.raw`
       if (busy || state.brief !== b || archive || document.querySelector('dialog[open]')) return;
       state.academic = info;
       showUpdates();
-      if (!info.autoSync || !info.completedAt ||
-          (info.completedAt <= stamps.schedule && info.completedAt <= stamps.exams)) return;
+      const scheduleAt = info.scheduleAt ?? info.completedAt ?? 0;
+      const examsAt = info.examsAt ?? info.completedAt ?? 0;
+      if (!info.autoSync || (scheduleAt <= (stamps.schedule || 0) && examsAt <= (stamps.exams || 0))) return;
       const data = await get('local');
-      if (busy || b !== state.brief || archive || data.brief.principal !== b.principal ||
+      if (busy || b !== state.brief || archive || pendingMessageReads.size || data.brief.principal !== b.principal ||
           document.querySelector('dialog[open]')) return;
       applyAcademicData(b, data, 'both');
       scheduleTray();

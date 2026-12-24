@@ -218,7 +218,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (browser == null) { super.onBackPressed(); return; }
-        browser.evaluateJavascript("(function(){const d=document.querySelector('dialog[open]');" +
+        browser.evaluateJavascript("(function(){" +
+            "const menu=document.querySelector('.cselect.is-open .cselect-trigger');" +
+            "if(menu){menu.click();return true;}" +
+            "const d=document.querySelector('#confirmDialog[open]')||document.activeElement?.closest('dialog[open]')||" +
+            "document.querySelector('dialog[open]');" +
             "if(!d)return false;if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true;})()", closed -> {
             if (isDestroyed() || "true".equals(closed)) return;
             if (browser.canGoBack()) browser.goBack();

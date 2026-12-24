@@ -3,6 +3,7 @@ import type { AcademicCacheStore } from '../core/config.js';
 import { AppError } from '../core/errors.js';
 import { parseIsoDate } from '../core/ics.js';
 import { parseEamsExams, parseEamsSchedule, updateAcademic } from '../modules/eams.js';
+import { examDay } from '../modules/examData.js';
 import { labelOf } from '../modules/terms.js';
 import type { UiServerDeps } from './server.js';
 
@@ -18,12 +19,12 @@ export function examRows(html: string, type: number, startDate: string, weeks: n
   if (!rows.length || rows.length > 150) throw new AppError('input', '未识别到有效考试，已保留原考表。');
   const start = parseIsoDate(startDate).getTime();
   for (const row of rows) {
-    const date = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})/.exec(row.date);
+    const date = examDay(row.date);
     if (!date) {
       if (/待定|未安排/.test(row.date)) continue;
       throw new AppError('input', '无法确认考试日期，请检查表头和内容。');
     }
-    const day = parseIsoDate([date[1], date[2]!.padStart(2, '0'), date[3]!.padStart(2, '0')].join('-'));
+    const day = parseIsoDate(date);
     const offset = (day.getTime() - start) / 86400000;
     if (offset < -14 || offset > weeks * 7 + 35)
       throw new AppError('input', '考试日期不在本学期范围内，请检查教务页面选择的学期。');

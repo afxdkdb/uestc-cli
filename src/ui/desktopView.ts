@@ -84,27 +84,17 @@ export const desktopView = String.raw`
       }
       if (
         info.backgroundRevision > seenRevision &&
+        !archive &&
         !busy &&
         !modal.open &&
         !$('loginDialog').open &&
         !pendingMessageReads.size
       ) {
+        const snapshot = state.brief;
         const data = await apiGet('/api/campus/local');
-        if (!busy && data.brief?.principal && data.brief.principal === state.brief?.principal) {
-          const prev = previousAcademics();
-          state.exams = data.exams || [];
-          state.brief.cacheStatus = data.brief.cacheStatus;
-          state.brief.upcomingExams = data.brief.upcomingExams;
-          state.brief.term = data.brief.term;
-          stamps.exams = data.brief.cacheStatus?.examsSyncedAt;
-          stamps.schedule = data.brief.cacheStatus?.scheduleSyncedAt;
-          state.academic = data.academic;
-          resetExamCheck(data.examScope);
-          applyLessons(data.courses || []);
-          makeIndex();
-          compareAcademics(prev);
-          renderAll();
-          showUpdates();
+        if (!busy && !archive && !document.querySelector('dialog[open]') && !pendingMessageReads.size &&
+            state.brief === snapshot && data.brief?.principal && data.brief.principal === snapshot?.principal) {
+          applyAcademicData(snapshot, data, 'both');
           scheduleTray();
           seenRevision = info.backgroundRevision;
         }

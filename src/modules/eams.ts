@@ -1,3 +1,4 @@
+import { examDay, isActiveExam } from './examData.js';
 import { electionResults, type EamsElectLogItem } from './elect-results.js';
 export type { EamsElectLogItem } from './elect-results.js';
 import type { UestcAuth } from '../auth/idas.js';
@@ -625,48 +626,56 @@ export function parseEamsGpa(html: string): GpaSummaryItem[] {
   return out;
 }
 
-export function parseEamsExams(html: string, examType: number): ExamItem[] {
-  const tables = extractHtmlTables(html);
-  const target = tables.find(
-    (t) =>
-      t.headers.some((h) => h.includes('考试日期') || h.includes('考试地点') || h.includes('座位')) ||
-      t.rows.some((r) => r.length >= 7)
-  );
-  if (!target) return [];
+const noExamRows = /^(?:未安排考试|(?:暂无|没有|无)(?:考试安排|考试记录|考试|符合条件的记录|数据|记录))[。！!]?$/;
 
-  const headers = target.headers;
-  const findCol = (preds: string[], fallback: number): number => {
-    const idx = headers.findIndex((h) => preds.some((p) => h.includes(p)));
-    return idx >= 0 ? idx : fallback;
+// An unknown page must never look like a valid empty exam category during sync.
+export function parseEamsExams(html: string, examType: number, strict = false): ExamItem[] {
+  const invalid = (): ExamItem[] => {
+    if (strict) throw new AppError('service', '未识别完整的考试安排，已保留本地考表');
+    return [];
   };
-  const hasHeaders = headers.length >= 6;
-  const colCode = hasHeaders ? findCol(['课程序号', '课程代码', '编号'], 0) : 0;
-  // A substring match on 课程 also matches the earlier 课程代码 / 课程序号 columns.
-  const nameHeader = headers.findIndex(h => h.includes('课程名称') || h.trim() === '课程');
-  const colName = hasHeaders && nameHeader >= 0 ? nameHeader : 1;
-  const colDate = hasHeaders ? findCol(['考试日期', '日期'], 2) : 2;
-  const colTime = hasHeaders ? findCol(['考试时间', '时间'], 3) : 3;
-  const colAddr = hasHeaders ? findCol(['考试地点', '考场', '教室'], 4) : 4;
-  const seatHeaderIdx = hasHeaders ? headers.findIndex((h) => h.includes('座位')) : -1;
-  const statusHeaderIdx = hasHeaders ? headers.findIndex((h) => h.includes('情况') || h.includes('状态')) : -1;
-
+  if (noExamRows.test(stripHtmlTags(html))) return [];
+  const tables = extractHtmlTables(html);
+  const name = (h: string) => /课程名称|^课程$/.test(h);
+  const legacyDate = (s = '') => !!examDay(s) || /^(待定|未安排)$/.test(s);
+  const target = tables.find(t => {
+    const header = t.headers.length ? t.headers : t.rows[0];
+    return header?.some(name) && header.some(h => /考试日期|^日期$/.test(h)) &&
+      header.some(h => /考试时间|^时间$/.test(h));
+  }) ?? tables.find(t => !t.headers.length && t.rows.some(r => r.length >= 7 && legacyDate(r[2])));
+  if (!target) return invalid();
+  const { headers, rows } = target;
+  if (!headers.length && rows[0]?.some(name)) headers.push(...rows.shift()!);
+  const named = headers.length > 0;
+  const col = (re: RegExp, fallback: number) => named ? headers.findIndex(h => re.test(h)) : fallback;
+  const code = col(/课程序号|课程代码|编号/, 0);
+  const title = named ? headers.findIndex(name) : 1;
+  const date = col(/考试日期|^日期$/, 2);
+  const time = col(/考试时间|^时间$/, 3);
+  const room = col(/考试地点|考场|教室/, 4);
+  if (title < 0 || date < 0 || time < 0) return invalid();
   const out: ExamItem[] = [];
-  for (const row of target.rows) {
-    if (row.length < 7) continue;
-    const courseName = row[colName] ?? '';
-    if (!courseName || courseName === '课程名称' || courseName.includes('没有考试')) continue;
-    const seatIdx = seatHeaderIdx >= 0 ? seatHeaderIdx : row.length >= 8 ? 5 : -1;
-    const statusIdx = statusHeaderIdx >= 0 ? statusHeaderIdx : row.length >= 8 ? 6 : 5;
+  for (const row of rows) {
+    const text = row.join('').trim();
+    if (!text || noExamRows.test(text)) continue;
+    const courseName = row[title];
+    const day = examDay(row[date]);
+    if (!courseName || (named ? row.length !== headers.length : row.length < 7 || !legacyDate(row[date]))) {
+      return invalid();
+    }
+    if (strict && !day && !/^(待定|待安排|未安排|待通知|--?)$/.test(row[date] ?? '')) return invalid();
+    const seat = col(/座位/, row.length >= 8 ? 5 : -1);
+    const status = col(/情况|状态/, row.length >= 8 ? 6 : 5);
     out.push({
-      ...(row[colCode] ? { courseCode: row[colCode] } : {}),
+      ...(row[code] ? { courseCode: row[code] } : {}),
       courseName,
       examType,
-      examTypeName: EXAM_TYPE_NAMES[examType] ?? `类型${examType}`,
-      date: row[colDate] ?? '',
-      timeRange: (row[colTime] ?? '').replace(/\(.*?\)/g, '').trim(),
-      address: row[colAddr] ?? '待安排',
-      seat: seatIdx >= 0 ? (row[seatIdx] ?? '') : '',
-      status: statusIdx >= 0 ? (row[statusIdx] ?? '') : '',
+      examTypeName: EXAM_TYPE_NAMES[examType] ?? '类型' + examType,
+      date: day || row[date] || '',
+      timeRange: (row[time] ?? '').replace(/\(.*?\)/g, '').trim(),
+      address: row[room] || '待安排',
+      seat: row[seat] ?? '',
+      status: row[status] ?? '',
     });
   }
   return out;
@@ -729,13 +738,13 @@ export function buildExamIcsEvents(exams: readonly ExamItem[]): {
   const events: IcsEvent[] = [];
   let skipped = 0;
   for (const ex of exams) {
-    const dm = /(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(ex.date);
+    if (!isActiveExam(ex)) continue;
+    const iso = examDay(ex.date);
     const tm = /(\d{1,2}):(\d{2})\s*[-~至–—～]\s*(\d{1,2}):(\d{2})/.exec(ex.timeRange.replace(/：/g, ':'));
-    if (!dm || !tm) {
+    if (!iso || !tm) {
       skipped++;
       continue;
     }
-    const iso = `${dm[1]}-${dm[2]!.padStart(2, '0')}-${dm[3]!.padStart(2, '0')}`;
     const sh = Number.parseInt(tm[1]!, 10);
     const sm = Number.parseInt(tm[2]!, 10);
     const eh = Number.parseInt(tm[3]!, 10);
@@ -750,7 +759,7 @@ export function buildExamIcsEvents(exams: readonly ExamItem[]): {
       skipped++;
       continue;
     }
-    const ymd = `${dm[1]}${dm[2]!.padStart(2, '0')}${dm[3]!.padStart(2, '0')}`;
+    const ymd = iso.replace(/-/g, '');
     const startTime = `${tm[1]!.padStart(2, '0')}${tm[2]}`;
     const endTime = `${tm[3]!.padStart(2, '0')}${tm[4]}`;
     events.push({
@@ -968,13 +977,23 @@ export class EamsService {
             { channel: 'campus', ...(options.signal ? { signal: options.signal } : {}) }
           );
           checkEamsResponse(resp);
-          return parseEamsSchedule(resp.body);
+          const parsed = parseEamsSchedule(resp.body);
+          const markers = resp.body.match(/activity\s*=\s*new\s+TaskActivity\s*\(/g)?.length ?? 0;
+          if ((markers > 0 && markers !== parsed.length) ||
+              parsed.some(c => !c.weeks.length || c.slots.some(s => s.dayOfWeek > 7)) ||
+              (!parsed.length && !/^(?:暂无|没有|无)(?:课程安排|课程|数据|记录)[。！!]?$/.test(stripHtmlTags(resp.body)))) {
+            throw new AppError('service', '未识别完整的课程安排，已保留本地课表');
+          }
+          return parsed;
         });
-        if (options.requireResults && !courses.length) throw new AppError('service', '未返回课程，已保留本地课表');
         syncedAt = Date.now();
         const semMeta = this.auth.getCachedSemesters()?.items.find((s) => s.id === semesterId);
         const principal = this.auth.getPrincipal();
         const latestCache = this.loadOwnAcademicCache();
+        if (!courses.length && (options.requireResults ||
+            [latestCache.schedule, ...(latestCache.schedules ?? [])].some(s => s && s.semesterId === semesterId && s.courses.length))) {
+          throw new AppError('service', '未返回课程，已保留本地课表');
+        }
         if (!options.preview) this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
           v: 1,
           ...(principal ? { principal } : {}),
@@ -1168,7 +1187,7 @@ export class EamsService {
               { channel: 'campus' }
             );
             checkEamsResponse(resp);
-            all.push(...parseEamsExams(resp.body, t));
+            all.push(...parseEamsExams(resp.body, t, true));
           }
           return all;
         });
@@ -1176,6 +1195,16 @@ export class EamsService {
         syncedAt = Date.now();
         const principal = this.auth.getPrincipal();
         const latestCache = this.loadOwnAcademicCache();
+        for (const t of types) {
+          if (exams.some(e => e.examType === t)) continue;
+          const prior = [latestCache.exams, ...(latestCache.papers ?? [])]
+            .filter((p): p is Exams => !!p && p.semesterId === semesterId &&
+              (p.examType === 'all' || p.examType === String(t)))
+            .sort((a, b) => b.syncedAt - a.syncedAt)[0];
+          if ((!options.preview || options.requireResults) && prior?.exams.some(e => e.examType === t)) {
+            throw new AppError('service', (EXAM_TYPE_NAMES[t] || '考试') + '返回空表，已保留本地考表');
+          }
+        }
         if (!options.preview) this.auth.store.saveAcademicCache(updateAcademic(latestCache, {
           v: 1,
           ...(principal ? { principal } : {}),
@@ -1246,7 +1275,7 @@ export class EamsService {
     let coursesSynced = 0;
     let examsSynced = 0;
     try {
-      const s = await this.getSchedule({ semesterId: targetSem, refresh: true, activate: !semesterId });
+      const s = await this.getSchedule({ semesterId: targetSem, refresh: true, requireResults: true, activate: !semesterId });
       coursesSynced = s.count;
     } catch (err) {
       if (stopsAcademicBatch(err)) throw err;
@@ -1254,7 +1283,7 @@ export class EamsService {
     }
     await new Promise((r) => setTimeout(r, 800));
     try {
-      const e = await this.getExams({ semesterId: targetSem, examType, refresh: true, activate: !semesterId });
+      const e = await this.getExams({ semesterId: targetSem, examType, refresh: true, requireResults: true, activate: !semesterId });
       examsSynced = e.count;
     } catch (err) {
       if (!coursesSynced && stopsAcademicBatch(err)) throw err;
@@ -1355,8 +1384,8 @@ export class EamsService {
           if (seen.has(key)) continue;
           seen.add(key);
           for (const exam of paper.exams) {
-            if (String(exam.examType) !== type || /取消|作废/.test(exam.status)) continue;
-            exams.push({ ...exam, date: exam.date.replace(/[年月]/g, '-') });
+            if (String(exam.examType) !== type || !isActiveExam(exam)) continue;
+            exams.push(exam);
           }
         }
       }

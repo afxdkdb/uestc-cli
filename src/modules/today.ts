@@ -1,3 +1,4 @@
+import { examDay, isActiveExam } from './examData.js';
 import { currentAcademic } from './terms.js';
 import type { UestcAuth } from '../auth/idas.js';
 import type { AcademicCacheStore } from '../core/config.js';
@@ -161,13 +162,12 @@ export function computeUpcomingExams(
   nowMinutes?: number
 ): UpcomingExamEntry[] {
   const todayUtc = parseIsoDate(todayIso).getTime();
-  const list: Array<UpcomingExamEntry & { finishedToday?: boolean }> = exams.map((ex) => {
+  const list: Array<UpcomingExamEntry & { finishedToday?: boolean }> = exams.filter(isActiveExam).map((ex) => {
     let daysLeft: number | null = null;
     let finishedToday = false;
-    const dm = /(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(ex.date);
-    if (dm) {
+    const iso = examDay(ex.date);
+    if (iso) {
       try {
-        const iso = `${dm[1]}-${dm[2]!.padStart(2, '0')}-${dm[3]!.padStart(2, '0')}`;
         const exUtc = parseIsoDate(iso).getTime();
         daysLeft = Math.round((exUtc - todayUtc) / (24 * 3600 * 1000));
         if (daysLeft === 0 && nowMinutes !== undefined) {
@@ -254,7 +254,7 @@ export class TodayService {
     const cache = currentAcademic(own, term, known);
     const tomorrowCache = currentAcademic(own, tomorrowCal.currentTerm, known);
     const courses = cache.schedule?.courses ?? [];
-    const exams = cache.exams?.exams ?? [];
+    const exams = (cache.exams?.exams ?? []).filter(isActiveExam);
     const todayClasses = filterClassesForDay(courses, term?.currentWeek ?? null, dayOfWeek, nowMinutes);
     const tomorrowClasses = filterClassesForDay(tomorrowCache.schedule?.courses || [], tomorrowCal.currentWeek, tomorrowDow);
     const upcomingExams = computeUpcomingExams(exams, beijingDate, nowMinutes);
