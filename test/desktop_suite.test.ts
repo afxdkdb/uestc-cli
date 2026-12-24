@@ -1,0 +1,119 @@
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { ConfigStore } from '../src/core/config.js';
+import { createAssistant } from '../src/ui/assistant.js';
+import { desktopChannel } from '../src/ui/desktopService.js';
+import { academicQueue } from '../src/ui/tray.js';
+
+const principal = 'fixture',
+  owner = 'uestc-campus-v1-' + createHash('sha256').update(principal).digest('base64');
+const encode = (arg: object) => Buffer.from(JSON.stringify({ owner, ...arg }));
+
+it('assistant requires separate opt-in, sends only current prompt, stops on insufficient credit and isolates clients', async () => {
+  let calls = 0,
+    status = 200;
+  const key = 'sk-' + randomBytes(20).toString('hex');
+  const bot = createAssistant(async (url, init) => {
+    calls++;
+    assert.equal(url, 'https://api.deepseek.com/chat/completions');
+    assert.equal(init?.redirect, 'error');
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.messages.length, 2);
+    assert.deepEqual(body.messages[1], { role: 'user', content: '课程学分怎么算' });
+    assert.ok(!String(init?.body).includes(owner));
+    if (status === 0) throw Error('offline');
+    if (status !== 200) return new Response(null, { status });
+    return Response.json({ choices: [{ message: { content: 'example' } }] });
+  });
+  const set = { op: 'set', model: 'deepseek-flash', key, enabled: false };
+  const ask = encode({ op: 'ask', question: '课程学分怎么算' });
+  const config = await bot.request('one', owner, encode(set));
+  assert.ok(!JSON.stringify(config).includes(key));
+  await bot.request('one', owner, ask);
+  await bot.request('one', owner, encode({ ...set, key: '', enabled: true }));
+  await bot.request('two', owner, ask);
+  await bot.request('one', owner, encode({ op: 'ask', question: '密码是example' }));
+  assert.equal(calls, 0);
+  assert.match(JSON.stringify(await bot.request('one', owner, ask)), /example/);
+  for (status of [429, 503, 0, 402]) {
+    const result = await bot.request('one', owner, ask);
+    assert.ok('reason' in result && 'insufficientBalance' in result);
+    assert.equal(result.insufficientBalance, status === 402);
+    if (status === 402) {
+      assert.match(String(result.reason), /余额不足/);
+      assert.ok(!result.enabled);
+    }
+  }
+  await bot.request('one', owner, ask);
+  assert.equal(calls, 5);
+  for (status of [401, 403]) {
+    await bot.request('one', owner, encode({ ...set, enabled: true }));
+    const result = await bot.request('one', owner, ask);
+    assert.equal(result.enabled, false);
+    assert.match(JSON.stringify(result), /密钥或权限无效/);
+  }
+  await assert.rejects(bot.request('one', 'other', ask));
+  bot.clear();
+  assert.equal((await bot.request('one', owner, encode({ op: 'status' }))).configured, false);
+});
+
+it('desktop vault is encrypted, versioned, bound to the device and principal', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'campus-vault-'));
+  try {
+    const store = new ConfigStore(dir);
+    const channel = desktopChannel();
+    const device = randomBytes(32).toString('hex');
+    channel.receive('device ' + device);
+    const prefs = { tasks: [{ name: 'private coursework' }] };
+    const write = (rev: string) => channel.vault(store, principal, encode({ op: 'copy', rev, prefs }));
+    let rev = write('').rev;
+    assert.throws(() => write(''));
+    for (let i = 0; i < 8; i++) rev = write(rev).rev;
+    const load = encode({ op: 'load' });
+    const data = channel.vault(store, principal, load);
+    assert.equal(data.history.length, 7);
+    assert.ok('saved' in data);
+    assert.deepEqual(data.saved.prefs, prefs);
+    assert.throws(() => channel.vault(store, 'other', load));
+    const other = desktopChannel();
+    other.receive('device ' + randomBytes(32).toString('hex'));
+    assert.throws(() => other.vault(store, principal, load));
+    assert.ok(
+      readdirSync(dir).every((file) => !readFileSync(join(dir, file), 'utf8').includes('private coursework'))
+    );
+    assert.ok(!JSON.stringify(channel.about()).includes(device));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('academic reminders rebuild using Beijing time and identify room changes without sending the account name', () => {
+  const schedule = (room: string) => ({
+    semesterId: '1',
+    syncedAt: 1,
+    courses: [
+      {
+        courseName: '示例课',
+        courseId: '1',
+        room,
+        teacher: '',
+        weeks: [1],
+        weeksText: '1',
+        slots: [{ dayOfWeek: 1, startSection: 1, endSection: 2 }],
+      },
+    ],
+  });
+  const result = academicQueue(
+    { v: 1, principal, schedule: schedule('A') },
+    { v: 1, principal, schedule: schedule('B') },
+    '2032-01-05',
+    ['上课']
+  );
+  assert.match(result.changes[0]!, /A → .*B/);
+  assert.equal(result.entries[0]?.[1], Date.parse('2032-01-05T08:30:00+08:00'));
+  assert.ok(!JSON.stringify(result).includes(principal));
+});

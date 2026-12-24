@@ -2,6 +2,7 @@ export const planner = String.raw`
   const when = (day, time) => Date.parse(day + 'T' + time + ':00+08:00');
   const periodStart = (i) => PERIODS[i - 1]?.[1];
   function makeIndex() {
+    if (typeof renderExamTrack === 'function') renderExamTrack();
     const start = state.brief.term?.startDate;
     index = [];
     if (start)

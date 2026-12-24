@@ -178,4 +178,90 @@ html.week-only { overflow:hidden }
 #campusDesk > .query-tray { position:absolute; bottom:12px }
 .query-tray .desk-btn { color:var(--danger); background:var(--danger-soft); min-height:36px }
 @media(max-width:860px) { body > .query-tray:not(:empty) { bottom:calc(84px + env(safe-area-inset-bottom)) } }
+
+#assistantCredit { width:min(388px,calc(100vw - 32px)); padding:24px; border:1px solid var(--border);
+  border-radius:22px; background:var(--surface); color:var(--text); box-shadow:0 16px 60px #21245d35 }
+#assistantCredit::backdrop { background:rgba(22,27,56,.38) }
+#assistantCredit h2 { font-size:19px; margin:0; line-height:1.4 }
+#assistantCredit p { font-size:14px; line-height:1.75; margin:12px 0 20px; color:var(--muted) }
+#assistantCredit .desk-flex { justify-content:flex-end; gap:8px }
+#assistantCredit .desk-btn { font-size:14px; padding:9px 13px }
+.campus-helper { position:fixed; z-index:24; right:20px; bottom:22px; width:max-content; height:max-content;
+  color:var(--text); font-size:14px; max-width:calc(100vw - 18px) }
+.campus-helper [hidden],.helper-bubble[hidden] { display:none!important }
+.campus-helper .helper-bubble { display:flex; align-items:center; gap:8px; padding:12px 17px;
+  border-radius:24px; background:var(--action); color:white; box-shadow:0 5px 18px #4234a138; cursor:grab }
+.campus-helper .helper-bubble:active,.helper-title:active { cursor:grabbing }
+.helper-bubble,.helper-title { touch-action:none; user-select:none }
+.helper-body { display:flex; flex-direction:column; width:min(370px,calc(100vw - 22px)); gap:10px;
+  height:min(540px,calc(100dvh - 48px)); padding:15px; background:var(--surface);
+  border:1px solid var(--border); border-radius:22px; overflow:auto; box-shadow:0 12px 46px #21245d2e }
+.helper-line,.helper-title { display:flex; align-items:center; gap:6px; min-width:0 }
+.helper-title { cursor:grab; flex:1; align-self:stretch; flex-wrap:wrap }
+.helper-title strong { font-size:16px }
+.helper-mode { color:var(--ok); background:var(--mint); font-size:12px; padding:3px 7px; border-radius:10px }
+.helper-config { background:var(--sky); padding:12px; border-radius:14px; display:grid; gap:9px }
+.helper-config a { color:var(--accent-text) }
+.helper-body :is(input[type=password],textarea,select) { border:1px solid var(--border); border-radius:12px;
+  color:var(--text); font:inherit; background:var(--surface); padding:9px; min-width:0 }
+.helper-body input[type=password],.helper-body textarea { width:100% }
+.helper-body textarea { resize:none; flex:1; background:var(--surface-alt) }
+.helper-body .desk-btn { font-size:13px; min-height:32px; padding:6px 9px }
+.helper-body .desk-flex { gap:5px }
+.helper-messages { flex:1; min-height:102px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin }
+.helper-messages > div { border-radius:14px; max-width:92%; padding:10px 13px; margin:0 0 10px; line-height:1.65;
+  white-space:pre-wrap; overflow-wrap:anywhere; background:var(--surface-alt) }
+.helper-messages .helper-me { margin-left:auto; background:var(--accent-soft) }
+.helper-messages small { color:var(--accent-text); font-weight:650 }
+@media(max-width:860px){
+  .helper-body {height:min(520px,calc(100dvh - 114px))}
+  .campus-helper .helper-bubble { font-size:13px; padding:10px 12px }
+}
+@media(min-width:1240px){
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) body { padding-left:var(--rail,74px) }
+  html[data-side=full] { --rail:180px }
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav {
+    position:fixed; left:0; top:0; bottom:0; width:var(--rail,74px); display:flex; flex-direction:column;
+    height:100dvh; padding:20px 10px; background:var(--surface); border-right:1px solid var(--border);
+    justify-content:flex-start; align-items:stretch; overflow:auto; gap:6px; transition:width .18s ease }
+  html[data-side=auto] #mainNav:is(:hover,:focus-within){width:180px;box-shadow:var(--shadow)}
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav button {
+    display:flex; flex:0 0 46px; align-items:center; justify-content:start; border-radius:14px;
+    padding-inline:16px; gap:12px; overflow:hidden; white-space:nowrap; color:var(--sub) }
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav button.active { background:var(--accent-soft); color:var(--accent-text) }
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav .ic { min-width:20px;display:block }
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav button span {display:inline}
+  html:is([data-side=auto],[data-side=full],[data-side=icons]) #mainNav :is(b,.nav-ink),html[data-side=icons] #mainNav button span,
+  html[data-side=auto] #mainNav:not(:hover,:focus-within) button span { display:none }
+  .grid-2.custom-deck.desk-three { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .desk-three article:last-of-type.span-two { grid-column:1/-1 }
+}
+#ttContainer.free-time .tt-cell:empty { background:var(--mint);box-shadow:inset 0 0 0 2px var(--surface) }
+.campus-menu { position:fixed; z-index:31; width:186px; display:grid; gap:5px; border:1px solid var(--border);
+  background:var(--surface); box-shadow:0 12px 36px #27265226; padding:8px; border-radius:14px }
+.exam-track { border-left:2px solid var(--border); margin:16px 0 12px 12px; padding-left:20px }
+.exam-track .desk-line {position:relative}
+.exam-track .desk-line::before {content:''; position:absolute; width:10px;height:10px;border-radius:50%;
+  background:var(--accent); border:3px solid var(--surface); left:-29px}
+.review-ring { --done:0%; display:grid; place-items:center; border-radius:50%; min-width:54px; height:54px;
+  font-size:12px; font-weight:700; color:var(--ok);
+  background:radial-gradient(circle,var(--surface) 55%,transparent 57%),conic-gradient(var(--ok) var(--done),var(--mint) 0) }
+.feed-list .feed-row {display:grid;gap:0;padding:4px 10px 9px}
+.feed-list .feed-organize {padding:4px 8px;gap:5px}
+.feed-list .feed-row .feed-open {padding:6px 8px}
+.feed-list > .feed-organize {padding-block:10px}
+#campusFeed .feed-organize input[type=checkbox] {width:16px;height:16px;padding:0}
+.desk-sensitive :is(select,input[type=number]) {max-width:100%; min-width:0}
+.desk-sensitive .desk-flex label {min-width:0}
+.feed-organize {display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.feed-organize .desk-btn {padding:4px 8px;font-size:12px;min-height:30px}
+@media(prefers-reduced-motion:no-preference){
+  .helper-body,.helper-messages>div,.view.active,.exam-track,.desk-box[open]>:not(summary) {animation:campus-enter .18s ease-out}
+  @keyframes campus-enter {from{opacity:.35;translate:0 4px}to{opacity:1;translate:0 0}}
+  .desk-btn,.tile {transition:background .16s,color .16s,transform .16s}
+  @media(hover:hover){.desk-btn:hover,.tile:hover {transform:translateY(-2px)}}
+  .desk-btn:active {transform:scale(.98)}
+}
+@media print {.campus-helper,.campus-menu {display:none!important}}
+html.private .helper-messages {visibility:hidden}
 `;

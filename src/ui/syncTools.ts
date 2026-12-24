@@ -414,11 +414,16 @@ export const syncTools = String.raw`
     if (key !== owner) {
       moduleErrors.clear();
       document.dispatchEvent(new Event('selection-reset'));
+      helper.reset();
       owner = key;
+      deskInfo=null;
+      desktopSeq=0;
       resetFeed();
       lastValues.clear();
       trayOnline = false;
       prefs = key ? read(owner, {}) : {};
+      await loadProtected(key);
+      if(key!==owner)return;
       stamps = {};
       bodies.clear();
       indexed.clear();
@@ -430,6 +435,7 @@ export const syncTools = String.raw`
       if (modal.open) modal.close();
     }
     state.academic = data.academic;
+    if(state.hasTray && !desktopTimer) desktopTimer=setTimeout(desktopPoll,50);
     $('importSchedule').hidden = $('importExams').hidden = !!state.mode || !owner;
     nowDay = b.beijingDate || bj().slice(0, 10);
     nowTime = b.beijingTime || bj().slice(11, 16);
@@ -488,7 +494,7 @@ export const syncTools = String.raw`
       if (account !== owner) throw Error('登录账号已变更，请刷新页面。');
       state.academic = updated;
     },
-    examTag,
+    examTag, renderExamTrack,
     tick,
     tiles,
     watchGrades,

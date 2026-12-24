@@ -5,7 +5,7 @@ import { academicService } from './academicAccess.js';
 import { stopsAcademicBatch } from '../modules/eams.js';
 import { sessionHealth } from './login.js';
 
-// A check holds only hashed baselines in memory. Switching accounts starts a fresh baseline.
+// Persist only digests in the encrypted per-account store when desktop checks are enabled.
 export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: () => boolean, scheduled = () => false) {
   let previous = '',
     warm = true;
@@ -15,6 +15,10 @@ export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: 
     if (!owner || !active()) return;
     if (previous !== owner) {
       known.clear();
+      try {
+        const saved = deps.auth.store?.desktopRecord?.(owner, 'watch');
+        for (const k of ['成绩', '通知']) if (Array.isArray(saved?.[k])) known.set(k, new Set(saved[k]));
+      } catch { /* Non-persistent clients start with an empty baseline. */ }
       previous = owner;
       warm = true;
     }
@@ -24,7 +28,11 @@ export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: 
       const next = new Set(rows.map((x) => createHash('sha256').update(x).digest('hex')));
       const count = [...next].filter((x) => !prior?.has(x)).length;
       if (prior && count) send({ change: kind, count });
+      if (prior?.size === next.size && !count) return;
       known.set(kind, next);
+      try {
+        deps.auth.store?.desktopRecord?.(owner, 'watch', Object.fromEntries([...known].map(([k,v]) => [k, [...v]])));
+      } catch { /* Continue with in-memory deduplication when storage is unavailable. */ }
     };
     const health = await sessionHealth(deps);
     if (!active() || health !== 'active') return;

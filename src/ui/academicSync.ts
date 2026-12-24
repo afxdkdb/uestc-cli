@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { AcademicCacheStore } from '../core/config.js';
 import { AppError, http202Outcome, type Http202Outcome } from '../core/errors.js';
-import { updateAcademic } from '../modules/eams.js';
+import { updateAcademic, stopsAcademicBatch } from '../modules/eams.js';
 import { labelOf } from '../modules/terms.js';
 import type { UiServerDeps } from './server.js';
 import { sessionHealth } from './login.js';
@@ -10,8 +10,12 @@ const SIX_HOURS = 6 * 3600000;
 type Settings = NonNullable<AcademicCacheStore['academicSync']>;
 
 // One timer per online server, independent of the number of dashboard tabs.
-// Only a complete pair of fresh reads from one account can replace the cache.
-export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setBusy: (busy: boolean) => void) {
+// A failed read never replaces that table. Authentication, verification, unknown
+// terms and concurrent edits invalidate the entire batch, including partial reads.
+const transient = (e: unknown) => e instanceof TypeError || (e instanceof AppError &&
+  e.kind === 'service' && !http202Outcome(e) && (!e.details?.status || Number(e.details.status) >= 500));
+export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setBusy: (busy: boolean) => void,
+  onSaved?: (before: AcademicCacheStore, after: AcademicCacheStore, monday: string, tables: string[]) => void) {
   const access = deps.academicAccess!;
   let owner: string | undefined;
   let settings: Settings = { route: 'auto', enabled: false };
@@ -22,10 +26,18 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     next = 0,
     message = '';
 
+  let failures = 0, attemptedAt = 0, step = '', scheduleAt = 0, examsAt = 0;
+  function retry(now: number) {
+    next = now + [2, 5, 15, 30, 60][Math.min(failures++, 4)]! * 60000;
+  }
   function restore() {
     owner = deps.auth.getPrincipal();
     const cache = owner ? deps.auth.store.loadAcademicCache() : undefined;
     settings = (owner && cache?.principal === owner && cache.academicSync) || { route: 'auto', enabled: false };
+    failures = attemptedAt = 0;
+    step = '';
+    scheduleAt = cache?.principal === owner ? cache?.schedule?.syncedAt || 0 : 0;
+    examsAt = cache?.principal === owner ? cache?.exams?.syncedAt || 0 : 0;
     if (access.info().fixed) access.reset();
     else access.set(settings.route);
     next = settings.completedAt ? settings.completedAt + SIX_HOURS : 0;
@@ -54,7 +66,8 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     ...access.info(),
     autoSync: active(),
     ...(active() && settings.schoolWeb ? { schoolWeb: true } : {}),
-    running,
+    running, step, attemptedAt, scheduleAt, examsAt,
+    nextAt: active() && !settings.schoolWeb ? next : 0,
     completedAt: settings.completedAt || 0,
     message,
     ...(http202 ? { http202 } : {}),
@@ -68,6 +81,8 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     const session = deps.auth.getState();
     if (session.pendingWechat && now - session.updatedAt < 6 * 60000) return;
     running = true;
+    attemptedAt = now;
+    step = '检查本机缓存';
     http202 = undefined;
     message = '';
     setBusy(true);
@@ -86,31 +101,41 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
         message = '当前不在教学周，已保留原课表和考表';
         return;
       }
+      step = '校园登录';
       const health = await sessionHealth(deps);
       if (health !== 'active' || !active()) {
+        if (health === 'unknown' && active()) retry(now);
         message = health === 'expired' || health === 'signed-out'
           ? '校园登录已失效，请在本机控制台重新登录。已保留原课表和考表'
           : '无法确认登录状态，已保留原课表和考表';
         return;
       }
+      step = '教务连接';
       const service = await access.service();
       if (!active()) return;
       const semesterLabel = labelOf(term);
       const options = { refresh: true, preview: true, requireResults: true };
-      const schedule = await service.getSchedule({ ...options, semesterId: semesterLabel });
+      const lookup = () => deps.auth.getCachedSemesters()?.items.find(item => item.label === semesterLabel)?.id;
+      let delayed = false;
+      async function read<T>(query: () => Promise<T>) {
+        try { return await query(); }
+        catch (e) {
+          if (stopsAcademicBatch(e) || !transient(e)) throw e;
+          if (!(e instanceof AppError && /^未返回(考试|课程)/.test(e.message))) delayed = true;
+          return undefined;
+        }
+      }
+      step = '读取课表';
+      const schedule = await read(() => service.getSchedule({ ...options, semesterId: semesterLabel }));
       if (!active()) return;
-      const semesterId = schedule.semesterId;
-      const exams = await service.getExams({ ...options, semesterId, examType: 'all' });
+      const semesterId = lookup();
+      if (!semesterId || (schedule && (schedule.fromCache || schedule.semesterId !== semesterId)))
+        throw new AppError('service', '学期不匹配');
+      step = '读取考表';
+      const exams = await read(() => service.getExams({ ...options, semesterId, examType: 'all' }));
       if (!active()) return;
-      if (
-        schedule.fromCache ||
-        exams.fromCache ||
-        !schedule.courses.length ||
-        !exams.exams.length ||
-        exams.semesterId !== semesterId ||
-        !deps.auth.getCachedSemesters()?.items.some((t) => t.id === semesterId && t.label === semesterLabel)
-      )
-        throw new AppError('service', '教务数据不完整');
+      if (lookup() !== semesterId || (exams && (exams.fromCache || exams.semesterId !== semesterId)))
+        throw new AppError('service', '学期不匹配');
       const current = deps.auth.store.loadAcademicCache();
       if (JSON.stringify(current) !== JSON.stringify(before)) {
         restore();
@@ -119,18 +144,40 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
         return;
       }
       const syncedAt = Date.now();
-      const academicSync = { ...settings, completedAt: syncedAt };
-      deps.auth.store.saveAcademicCache(
-        updateAcademic(current, {
-          v: 1,
-          academicSync,
-          schedule: { semesterLabel, semesterId, syncedAt, courses: schedule.courses },
-          exams: { semesterId, syncedAt, examType: 'all', exams: exams.exams },
-        })
-      );
-      settings = academicSync;
-      next = syncedAt + SIX_HOURS;
-      message = '';
+      const gotSchedule = !!schedule?.courses.length, gotExams = !!exams?.exams.length;
+      const full = gotSchedule && gotExams;
+      const patch: AcademicCacheStore = { v: 1 };
+      if (gotSchedule && (full || before.schedule?.semesterId !== semesterId ||
+          JSON.stringify(before.schedule.courses) !== JSON.stringify(schedule.courses)))
+        patch.schedule = { semesterLabel, semesterId, syncedAt, courses: schedule.courses };
+      if (gotExams && (full || before.exams?.semesterId !== semesterId || before.exams.examType !== 'all' ||
+          JSON.stringify(before.exams.exams) !== JSON.stringify(exams.exams)))
+        patch.exams = { semesterId, syncedAt, examType: 'all', exams: exams.exams };
+      if (full) patch.academicSync = { ...settings, completedAt: syncedAt };
+      if (patch.schedule || patch.exams) {
+        step = '保存到本机';
+        const saved = updateAcademic(current, patch);
+        // Keep the previous term in history, never pair it with the new term.
+        if (saved.schedule && saved.schedule.semesterId !== semesterId) {
+          saved.schedules = [saved.schedule, ...(saved.schedules || [])];
+          delete saved.schedule;
+        }
+        if (saved.exams && saved.exams.semesterId !== semesterId) {
+          saved.papers = [saved.exams, ...(saved.papers || [])];
+          delete saved.exams;
+        }
+        deps.auth.store.saveAcademicCache(saved);
+        settings = saved.academicSync!;
+        scheduleAt = saved.schedule?.syncedAt || 0;
+        examsAt = saved.exams?.syncedAt || 0;
+        try { onSaved?.(current, saved, term.startDate, [patch.schedule ? '上课' : '', patch.exams ? '考试' : ''].filter(Boolean)); }
+        catch { message = '教务已保存，桌面提醒待刷新'; }
+      }
+      if (delayed) retry(now);
+      else { failures = 0; next = now + SIX_HOURS; }
+      step = full ? '同步完成' : '分项核对';
+      if (!full) message = (gotSchedule ? '课表已核对' : '课表未取得有效记录') + '，' +
+        (gotExams ? '考表已核对' : '考表未取得有效记录') + '。未更新的记录已保留';
     } catch (error) {
       http202 = http202Outcome(error);
       if (error instanceof AppError && error.kind === 'captcha') {
@@ -138,6 +185,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
       } else if (http202 === 'incomplete') {
         message = '教务系统暂未返回完整数据（HTTP 202），已保留原课表和考表，将在下一周期再试。';
       } else {
+        if (transient(error) && step === '教务连接') retry(now);
         message = '自动同步未完成，已保留原课表和考表';
       }
     } finally {

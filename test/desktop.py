@@ -122,3 +122,28 @@ with tempfile.TemporaryDirectory() as temp:
         app['install_bundle']()
         assert not target.exists() and not link.exists() and source.exists()
 print('Isolated standalone setup and uninstall passed.')
+
+with tempfile.TemporaryDirectory() as temp:
+    folder = pathlib.Path(temp)
+    key = app['device_key'](folder)
+    assert len(key)==64 and app['device_key'](folder)==key
+    assert bytes.fromhex(key) not in (folder/'desktop-key.bin').read_bytes()
+    a = app['Agenda']()
+    a.receive(dict(config, persist=False, enabled=True, details=False))
+    new = dict(owner='fixture',tables=['上课'],entries=[['上课',clock+5000,'example',0,'d'*16,clock+3600000]])
+    assert not a.rebuild(dict(new, owner='other'))
+    assert a.rebuild(new) and any(r[0]=='上课' and not r[2] for r in a.events)
+    assert any(r[0]=='日程' for r in a.events)
+    assert a.due(clock)
+    changed_id = ['上课',clock+5000,'',15,'e'*16,clock+3600000]
+    a.receive(dict(config, persist=False, events=events + [changed_id]))
+    assert not a.due(clock)
+    a.rebuild(new)
+    assert not a.due(clock)
+    import socket
+    with socket.socket() as s:
+        s.bind(('127.0.0.1',0))
+        s.listen()
+        port=s.getsockname()[1]
+        assert app['free_port'](port) != port
+print('Device encryption, offline queue and port fallback passed.')

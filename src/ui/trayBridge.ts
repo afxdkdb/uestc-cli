@@ -29,7 +29,7 @@ export const trayBridge = String.raw`
       } else if (e.kind === '课程') add('上课', ts, text, prefs.classLead ?? 15, id, end);
       else if (enabled) add('日程', ts, text, prefs.taskLead ?? 60, id);
     }
-    if (enabled)
+    if (enabled || detail)
       for (const d of state.brief.nextBus?.departures || []) {
         if (![d.direction, 'both'].includes(prefs.route)) continue;
         for (const shift of [0, 1]) {
@@ -39,6 +39,18 @@ export const trayBridge = String.raw`
             add('班车', when(day, hour), d.routeName, prefs.busLead ?? 10, d.direction);
         }
       }
+    if (enabled) {
+      for (const item of prefs.snoozed || []) if (!item.sent && item.until > Date.now())
+        add('消息', item.until, '稍后提醒', 0, item.key, item.until+3600000);
+      const sessions = index.filter(e => ['课程','考试'].includes(e.kind) && !e.done && e.from);
+      for (const [i,item] of sessions.entries()) {
+        if (item.date < nowDay || item.date > dayShift(nowDay,6)) continue;
+        const last = sessions[i-1];
+        const advice = nextTrip(item, last?.date === item.date ? last : null);
+        const bus = /建议乘 (\d\d:\d\d)/.exec(advice);
+        if (bus) add('出发',when(item.date,bus[1]),advice,prefs.busLead ?? 10,'trip-'+item.date+bus[1]);
+      }
+    }
     events.sort((a, b) => a[1] - b[1]);
     const summary = ['考试', '上课'].map((kind) => events.find((e) => e[0] === kind)).filter(Boolean);
     const balance = state.brief.ecard?.balanceCny;
@@ -53,6 +65,10 @@ export const trayBridge = String.raw`
       if (account !== owner || detail !== (prefs.trayDetails && !layout.private) || enabled !== !!prefs.background)
         return;
       const response = await apiPost('/api/tray', {
+        widget: true, private: !!layout.private, enabled, adjusted: !!additions().length,
+        leads: [prefs.classLead ?? 15, prefs.examSoon ?? 120, prefs.examDay ?? 1440],
+        tasks: detail ? index.filter(e => e.date === nowDay && !e.done && !['课程','考试'].includes(e.kind)).length : 0,
+        power: detail && Number.isFinite(state.brief.power?.remainingEnergyKwh) ? state.brief.power.remainingEnergyKwh.toFixed(1) : '',
         persist: enabled && !!prefs.persistTray && state.health === 'active',
         details: !!detail,
         owner,

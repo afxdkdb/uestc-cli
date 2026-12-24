@@ -23,6 +23,9 @@ export const dataTools = String.raw`
     'holiday',
     'transit',
     'powerDays',
+    'feedStars',
+    'feedArchived',
+    'words',
   ];
   const binary64 = (bytes) => {
     let result = '';
@@ -80,6 +83,9 @@ export const dataTools = String.raw`
       'tags',
     ])
       if (key in p && !record(p[key])) throw Error('record');
+    for (const key of ['feedStars','feedArchived'])
+      if (key in p && (!Array.isArray(p[key])||p[key].length>500||p[key].some(v=>typeof v!=='string'||v.length>240))) throw Error('filters');
+    if ('words' in p && (typeof p.words!=='string'||p.words.length>1000)) throw Error('keywords');
     if ('rooms' in p && (!Array.isArray(p.rooms) || p.rooms.some((r) => typeof r !== 'string')))
       throw Error('rooms');
     if (
@@ -145,7 +151,8 @@ export const dataTools = String.raw`
           if (seq !== fetchId || account !== owner) return;
           if (
             !confirm(
-              '恢复 ' + (data.tasks?.length || 0) + ' 项日程和本地记录？将替换当前账号对应的记录，建议先备份。'
+              '备份包含 ' + (data.tasks?.length || 0) + ' 项日程、' + (data.rooms?.length||0) + ' 间常用自习室、' +
+              (data.payments?.length||0)+' 条缴费记录。将替换当前账号对应的记录，确认恢复？'
             )
           )
             return;

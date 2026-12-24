@@ -11,6 +11,7 @@ import { study } from '../src/ui/study.js';
 import { startUiServer, type UiServerDeps } from '../src/ui/server.js';
 
 it('keeps desktop checks account-local and reports counts without names, even across transient errors', async () => {
+  const saved = new Map<string,unknown>();
   let user = 'first',
     score = '80',
     notice = '1',
@@ -19,6 +20,10 @@ it('keeps desktop checks account-local and reports counts without names, even ac
   const events: object[] = [];
   const deps = {
     auth: {
+      store: { desktopRecord:(id:string,_kind:string,value?:unknown) => {
+        if(value!==undefined)saved.set(id,value);
+        return saved.get(id);
+      } },
       getPrincipal: () => user,
       authBase: 'https://example.org/authserver',
       personCenterUrl: 'https://example.org/home',
@@ -53,6 +58,12 @@ it('keeps desktop checks account-local and reports counts without names, even ac
   error = false;
   score = '88';
   await check(user);
+  const restarted = createDesktopCheck(deps, e=>events.push(e), ()=>stopped, ()=>true);
+  score='89';
+  notice='3';
+  await restarted(user);
+  await restarted(user);
+  assert.ok(!JSON.stringify([...saved.values()]).includes('fixture'));
   user = 'second';
   score = '90';
   await check(user);
@@ -63,6 +74,8 @@ it('keeps desktop checks account-local and reports counts without names, even ac
     { synced: true },
     { change: '通知', count: 1 },
     { change: '成绩', count: 1 },
+    { change: '成绩', count: 1 },
+    { change: '通知', count: 1 },
     { synced: true },
   ]);
 });

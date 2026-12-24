@@ -2067,6 +2067,89 @@ it('limits spending estimates to usable data and keeps the previous range on fai
   `);
 });
 
+it('keeps the local assistant within the viewport and responds without a cloud call', {skip:!browser}, () => {
+  for (const width of [390,768,1024,1440]) exerciseWorkspace(`
+    const bubble=q('.helper-bubble');
+    const initial=bubble.getBoundingClientRect();
+    const event=(type,x,y)=>new PointerEvent(type,{clientX:x,clientY:y,pointerId:4});
+    bubble.setPointerCapture=()=>{};
+    bubble.hasPointerCapture=()=>true;
+    bubble.onpointerdown(event('pointerdown',200,400));
+    bubble.onpointermove(event('pointermove',100,250));
+    bubble.onpointerup(event('pointerup',100,250));
+    expect(bubble.getBoundingClientRect().left<initial.left,'bubble drag failed');
+    bubble.click();
+    const panel=field('campusAssistant');
+    expect(!panel.hidden,'assistant did not open');
+    button('近期考试',panel).click();
+    expect(q('.helper-answer:last-child',panel)?.textContent.includes('本地问答'),'missing local answer');
+    expect(!requests.includes('/api/assistant'),'demo must never call assistant');
+    const r=panel.getBoundingClientRect();
+    expect(r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight,'assistant overflow');
+    button('收起',panel).click();
+    expect(panel.hidden && !bubble.hidden,'could not collapse');
+    q('[data-view=grade]').click();
+    await ready(()=>q('.grade-term'),'grades did not load');
+    const scenario=[...document.querySelectorAll('summary')].find(x=>x.textContent.includes('目标反推'));
+    scenario.click();
+    await ready(()=>q('select[aria-label=第一门课]'),'scenario did not open');
+    const values=[3,100,3.1,4,20,3.6];
+    const fields=scenario.parentElement.querySelectorAll('input');
+    values.forEach((v,i)=>fields[i].value=v);
+    fields[0].oninput();
+    expect(scenario.parentElement.textContent.includes('预测累计绩点 3.100'),'GPA forecast');
+  `,width);
+});
+
+it('falls back to local help on low balance and keeps API settings out of storage', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('.helper-bubble').click();
+    const panel=field('campusAssistant');
+    button('设置',panel).click();
+    await ready(()=>window.assistOps.includes('status'),'settings missing');
+    await delay(20);
+    const input=q('input[type=password]',panel);
+    const example='sk-'+crypto.randomUUID();
+    input.value=example;
+    q('input[type=checkbox]',panel).checked=true;
+    button('保存设置',panel).click();
+    await ready(()=>q('.helper-mode').textContent==='DeepSeek','opt in');
+    expect(input.value===''&&!JSON.stringify(localStorage).includes(example),'credential storage');
+    q('textarea',panel).value='如何导出课表';
+    button('发送',panel).click();
+    await ready(()=>panel.textContent.includes('余额不足'),'no fallback');
+    expect(panel.textContent.includes('Excel') && q('.helper-mode').textContent==='本地问答','local help');
+    const dialog=field('assistantCredit');
+    expect(dialog.open && dialog.textContent.includes('DeepSeek 余额不足'),'missing balance dialog');
+    expect(document.activeElement===button('继续本地问答',dialog),'focus missing');
+    button('继续本地问答',dialog).click();
+    expect(!dialog.open && panel.textContent.includes('Excel') && document.activeElement===q('textarea',panel),'lost answer');
+    button('班车',panel).click();
+    q('textarea',panel).value='如何导出课表';
+    button('发送',panel).click();
+    expect(!dialog.open && assistOps.join(',')==='status,set,ask','unwanted API call or duplicate alert');
+    button('设置',panel).click();
+    q('input[type=checkbox]',panel).checked=true;
+    button('保存设置',panel).click();
+    await ready(()=>q('.helper-mode').textContent==='DeepSeek','opt in again');
+    q('textarea',panel).value='如何导出课表';
+    button('发送',panel).click();
+    await ready(()=>dialog.open,'no notice on second low balance');
+    button('打开设置',dialog).click();
+    expect(!dialog.open && document.activeElement===input && !q('input[type=checkbox]',panel).checked,'settings missing');
+  `,1024,`
+    delete dashboard.mode;
+    const mock=window.fetch;
+    window.assistOps=[];
+    window.fetch=async(url,opt)=>{
+      if(url!=='/api/assistant')return mock(url,opt);
+      const body=JSON.parse(opt.body);
+      assistOps.push(body.op);
+      return ok({enabled:body.op==='set',configured:true,insufficientBalance:body.op==='ask',reason:body.op==='ask'?'余额不足':''});
+    };
+  `);
+});
+
 function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
   try {

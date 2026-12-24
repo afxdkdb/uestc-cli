@@ -216,7 +216,51 @@ export const workbench = String.raw`
     renderTimetable();
     centerToday();
   };
-  document.querySelector('.plan-actions').prepend(tableChoice, singleDay);
+  const freeTime=btn('高亮空档',()=>{
+    const on=$('ttContainer').classList.toggle('free-time');
+    freeTime.setAttribute('aria-pressed',String(on));
+    freeTime.textContent=on?'取消高亮':'高亮空档';
+    if(on&&tableMode!=='week'){tableChoice.value='week';tableChoice.onchange();}
+  });
+  document.querySelector('.plan-actions').prepend(tableChoice,singleDay,freeTime);
+  const contextMenu=box('campus-menu');
+  $('ttContainer').addEventListener('contextmenu',e=>{
+    const block=e.target.closest('button');
+    if(!block?.lesson || layout.private)return;
+    e.preventDefault();
+    const c=block.lesson;
+    contextMenu.replaceChildren(btn('课程详情',()=>block.click()),
+      btn('查看本课成绩',()=>open('grade',c.courseName)),btn('管理调课',()=>open('lessons')),
+      btn('复制课程信息',async()=>{
+        try {await navigator.clipboard.writeText([c.courseName,c.teacher,c.room].filter(Boolean).join(' · '));notifyUI('已复制');}
+        catch {notifyUI('请允许剪贴板访问');}
+      }));
+    document.body.append(contextMenu);
+    contextMenu.style.left=Math.max(4,Math.min(innerWidth-195,e.clientX))+'px';
+    contextMenu.style.top=Math.max(4,Math.min(innerHeight-contextMenu.offsetHeight-5,e.clientY))+'px';
+    contextMenu.querySelector('button').focus();
+  });
+  document.addEventListener('click',()=>contextMenu.remove());
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')contextMenu.remove();});
+  window.addEventListener('resize',()=>contextMenu.remove());
+  const examHistory=el('details',{className:'desk-box desk-sensitive'},[node('summary','学期考试时间轴与复习进度')]);
+  const track=box('exam-track');
+  examHistory.append(track);
+  $('allExamsList').before(examHistory);
+  function renderExamTrack(){
+    if(!examHistory.open)return;
+    track.replaceChildren();
+    for(const ex of [...termRows].sort((a,b)=>(a.day+a.start).localeCompare(b.day+b.start))){
+      const tasks=(prefs.tasks||[]).filter(t=>t.exam===examKey(ex));
+      const percent=tasks.length?Math.round(tasks.filter(t=>t.done).length*100/tasks.length):0;
+      const ring=node('span',tasks.length?percent+'%':'待排','review-ring');
+      ring.style.setProperty('--done',percent+'%');
+      track.append(line(ex.courseName,[ex.day,ex.timeRange,ex.address,examTag(ex)].filter(Boolean).join(' · '),ring,
+        btn('复习计划',()=>open('revision',examKey(ex)))));
+    }
+    if(!track.childElementCount)track.append(help('当前没有考试记录。'));
+  }
+  examHistory.ontoggle=renderExamTrack;
   function calendarTasks(date, cell) {
     reviewCount(date, cell);
     for (const task of (prefs.tasks || []).filter((t) => t.date === date && !t.done)) {
