@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { getCalendarOutput } from '../src/cli/args.js';
 import { AppError } from '../src/core/errors.js';
+import { ConfigStore } from '../src/core/config.js';
 import { encodeQrMatrix, renderQrToTerminal } from '../src/core/qr.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -134,6 +135,27 @@ describe('core/qr + CLI E2E + postinstall', () => {
       () => encodeQrMatrix('x'.repeat(500)),
       (e: unknown) => e instanceof AppError && e.kind === 'input'
     );
+  });
+
+  it('forgets only the selected local login, keeping other profiles and history intact', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-profiles-'));
+    try {
+      const main = new ConfigStore(root);
+      const other = new ConfigStore(path.join(root, 'account-campus4'));
+      for (const store of [main, other]) store.saveSession(store.loadSession());
+      const before = fs.readFileSync(main.sessionFilePath);
+      const history = path.join(other.dir, 'history-test');
+      fs.writeFileSync(history, 'keep');
+      const result = spawnSync(process.execPath, [getBinPath(), '--config-dir', root, 'auth', 'forget-local', '--profile', 'campus4'], {
+        encoding: 'utf8', timeout: 10000,
+      });
+      assert.equal(result.status, 0);
+      assert.equal(fs.existsSync(other.sessionFilePath), false);
+      assert.deepEqual(fs.readFileSync(main.sessionFilePath), before);
+      assert.equal(fs.readFileSync(history, 'utf8'), 'keep');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('compiled CLI executes read-only commands, enforces non-TTY fail-fast, and honors --compact', () => {

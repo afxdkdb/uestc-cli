@@ -283,14 +283,18 @@ describe('modules/today + new life APIs + local UI server security', () => {
         hostOnly: true, path: '/', secure: true, httpOnly: true,
       });
       auth.markSubsystemReady('online');
-      assert.equal(await life.getPortalDisplayName(), '林同学');
+      const identities: string[][] = [];
+      const record = (id: string, name: string) => { identities.push([id, name]); };
+      assert.equal(await life.getPortalDisplayName(record), '林同学');
+      assert.deepEqual(identities, [['demo-a', '林同学']]);
       for (const value of ['', '  ', 'demo-a', '123456']) {
         d.user_name = value;
         assert.equal(await life.getPortalDisplayName(), undefined);
       }
       d.user_name = '其他同学';
       d.user_number = 'demo-b';
-      assert.equal(await life.getPortalDisplayName(), undefined);
+      assert.equal(await life.getPortalDisplayName(record), undefined);
+      assert.equal(identities.length, 1);
       assert.equal(auth.getPrincipal(), 'demo-a');
       assert.deepEqual(await life.getPortalUserInfo(), d);
       assert.equal(auth.getPrincipal(), 'demo-b');

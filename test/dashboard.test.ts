@@ -1065,6 +1065,13 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
         if(!root.querySelector('.desk-stats').textContent.includes('15.20'))throw Error('expense mismatch');
         tab('settings');click('开启隐私模式');
         if(!document.documentElement.classList.contains('private'))throw Error('privacy mode');
+        const tiles = [...document.querySelectorAll('#kpiStrip .tile')].slice(0,2);
+        if (tiles.length !== 2 || tiles.some(t => !t.querySelector('.privacy-note') ||
+          t.querySelectorAll('.privacy-dots i').length !== 5 || !t.title.includes('已隐藏') ||
+          t.querySelector('.kpi-val,.kpi-sub,.mini-trend'))) throw Error('masked tiles');
+        if (getComputedStyle(find('#examFocus')).display !== 'none') throw Error('hidden exam spacing');
+        find('#deskPrivate').click();
+        if (!find('#kpiStrip .kpi-val') || find('.privacy-dots')) throw Error('restore tiles');
         document.body.textContent='tools passed';
       }catch(e){document.body.textContent=e.message}
     });

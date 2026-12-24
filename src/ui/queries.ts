@@ -40,7 +40,8 @@ function getReserveLibService(deps: UiServerDeps): ReserveLibService {
   return entry.reserveLib;
 }
 
-export async function campusQuery(deps: UiServerDeps, url: URL, signal?: AbortSignal) {
+export async function campusQuery(deps: UiServerDeps, url: URL, signal?: AbortSignal,
+  onIdentity?: (number: string, name: string) => void) {
   const query = url.searchParams;
   const page = Number(query.get('page') ?? 1);
   if (!Number.isSafeInteger(page) || page < 1 || page > 999) throw new AppError('input', '页码无效');
@@ -68,7 +69,7 @@ export async function campusQuery(deps: UiServerDeps, url: URL, signal?: AbortSi
       };
     }
     case '/api/campus/profile':
-      return { displayName: await deps.life.getPortalDisplayName() };
+      return { displayName: await deps.life.getPortalDisplayName(onIdentity) };
     case '/api/campus/loans':
       return { currentLoanCount: (await deps.life.getLibraryLoans()).currentLoanCount };
     case '/api/campus/exam-check': {

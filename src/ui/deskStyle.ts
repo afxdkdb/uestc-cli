@@ -701,10 +701,43 @@ body:has(#campusDesk[open]) {
   padding-block: 8px;
   background: var(--accent-soft);
 }
-#deskPrivate[aria-pressed='true'] {
-  background: var(--sun);
-  color: var(--warn);
+#deskPrivate, .privacy-note, .privacy-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
+#deskPrivate svg, .privacy-note svg { width: 1.12em; height: 1.12em; }
+#deskPrivate[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.privacy-dots {
+  margin: 8px 0 9px;
+  height: 1.2em;
+  font-size: clamp(21px, 2.25vw, 35px);
+  gap: .22em;
+  color: var(--ink);
+}
+.privacy-dots i {
+  width: .33em;
+  height: .33em;
+  background: currentColor;
+  border-radius: 50%;
+}
+.privacy-note {
+  color: var(--ink);
+  font-size: clamp(11px, .92vw, 13px);
+  font-weight: 550;
+  margin-top: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tile:is(:hover, :focus-visible) .privacy-dots i { animation: privacy-wave .36s ease-in-out var(--wave-delay, 0ms); }
+  .privacy-dots i:nth-child(2) { --wave-delay: 45ms; }
+  .privacy-dots i:nth-child(3) { --wave-delay: 90ms; }
+  .privacy-dots i:nth-child(4) { --wave-delay: 135ms; }
+  .privacy-dots i:nth-child(5) { --wave-delay: 180ms; }
+}
+@keyframes privacy-wave { 50% { transform: translateY(-.15em); } }
 #deskTools {
   margin: 8px 0 0;
 }
@@ -865,6 +898,9 @@ html.private
     #kpiStrip .tile:nth-child(-n + 2) .kpi-sub
   ) {
   visibility: hidden;
+}
+html.private :is(#examFocus, #hot, #kpiStrip .tile:nth-child(-n + 2) .mini-trend) {
+  display: none;
 }
 html.private :is(#wallet, #energyReadout, .desk-sensitive, #kpiStrip .tile:nth-child(-n + 2)) {
   user-select: none;

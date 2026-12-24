@@ -4,6 +4,15 @@ import { buildExamIcsEvents, buildScheduleIcsEvents } from '../modules/eams.js';
 import { AppError } from '../core/errors.js';
 
 export type TraySink = (payload: object) => void;
+// Never send the name or the student number to the tray or back to the browser for matching.
+export function profileFingerprint(number: string, name: string) {
+  const normalize = (s: string) => s.normalize('NFKC').replace(/\s+/gu, '').toUpperCase();
+  const id = normalize(number), fullName = normalize(name);
+  if (!/^[A-Z0-9]{5,32}$/.test(id) || !/\d/.test(id) || !fullName ||
+      /[*＊•…]/u.test(fullName) || id === fullName || /^\d+$/.test(fullName)) return;
+  return createHash('sha256').update(JSON.stringify(['campus-profile-v1', id, fullName])).digest('hex');
+}
+
 const validClock = (s: unknown) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
 // Only accept display data. Never pass through an arbitrary line or URL to the launcher.

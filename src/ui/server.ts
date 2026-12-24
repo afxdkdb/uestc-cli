@@ -5,7 +5,7 @@ import { desktopChannel } from './desktopService.js';
 import { createAssistant } from './assistant.js';
 import { beginDesktopChecks } from './desktopSync.js';
 import { demoQuery } from './demo.js';
-import { academicQueue, trayPayload, type TraySink } from './tray.js';
+import { academicQueue, profileFingerprint, trayPayload, type TraySink } from './tray.js';
 import { currentAcademic, calendarEntry, labelOf } from '../modules/terms.js';
 import { studentMailSession } from './mail-session.js';
 import { academicService, createAcademicAccess } from './academicAccess.js';
@@ -348,6 +348,14 @@ export async function startUiServer(
   const login = dashboardLogin(deps);
   const assistant = createAssistant();
   let selectionEpoch = crypto.randomUUID();
+  const reportIdentity = options.tray && !options.mode ? (number: string, name: string) => {
+    const principal = deps.auth.getPrincipal();
+    if (!principal) return;
+    options.tray?.({
+      identity: profileFingerprint(number, name) || '',
+      owner: 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64'),
+    });
+  } : undefined;
   const selectionKey = (principal: string) =>
     crypto.createHmac('sha256', selectionEpoch).update(principal).digest('hex');
 
@@ -695,7 +703,7 @@ export async function startUiServer(
       const account = deps.auth.getPrincipal();
       const [brief, displayName] = await Promise.all([
         deps.today.buildBrief({ offline: false, includeInboxDetails: true, includeJwcNotices: true }),
-        deps.life.getPortalDisplayName().catch(() => undefined),
+        deps.life.getPortalDisplayName(reportIdentity).catch(() => undefined),
       ]);
       if (account !== deps.auth.getPrincipal()) {
         throw new AppError('unauthenticated', '校园账号已切换，请刷新控制台');
@@ -737,7 +745,7 @@ export async function startUiServer(
       if (search) res.once('close', () => {
         if (!res.writableEnded) search.abort();
       });
-      const result = await campusQuery(deps, url, search?.signal);
+      const result = await campusQuery(deps, url, search?.signal, reportIdentity);
       if (res.destroyed) return;
       const data = url.pathname === '/api/campus/local'
         ? { ...result, tray: !!options.tray, academic: academicSync.info() } : result;

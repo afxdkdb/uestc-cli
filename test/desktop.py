@@ -194,3 +194,116 @@ assert [metrics(n,3840,2160)[1] for n in [96,120,144,192]] == [316,395,474,632]
 assert metrics(192,800,600)[1] <= 365
 assert metrics(144,1920,1080)[0] == 21
 print('Monitor scaling passed.')
+
+
+def check_profiles():
+    with tempfile.TemporaryDirectory() as folder:
+        home = pathlib.Path(folder)
+        profiles = app['Profiles'](home)
+        assert profiles.ids == [0, 1, 2] and profiles.add() == 3
+        assert app['profile_args'](3) == ['--profile', 'campus4']
+        assert app['profile_command'](3) not in range(1, 19)
+        record = dict(identity='b'*64, owner='test-owner')
+        profiles.observe(0, record)
+        profiles.observe(1, dict(record, owner='different-login'))
+        profiles.observe(2, dict(record, identity='a'*64))
+        assert b'test-owner' not in profiles.identity_file(0).read_bytes()
+        restored = app['Profiles'](home)
+        assert restored.matches() == {0:1, 1:0} and '1 个待核验' in restored.summary()
+        restored.observe(0, dict(owner='changed'))
+        assert not restored.matches()
+        restored.observe(1, dict(reset=True))
+        assert 1 not in app['Profiles'](home).known
+        removed = []
+        with patch.dict(restored.remove.__globals__, forget_login=removed.append):
+            try:
+                restored.remove(0, 0)
+                assert False
+            except ValueError:
+                pass
+            (home/'agenda-2.bin').touch()
+            (home/'background-2.enabled').touch()
+            restored.remove(2, 0)
+            assert removed == [2] and not (home/'agenda-2.bin').exists()
+            assert not (home/'background-2.enabled').exists() and not restored.identity_file(2).exists()
+        assert app['Profiles'](home).ids == [0, 1, 3]
+        assert restored.add() == 4
+
+
+def check_tray_panel():
+    import queue
+    for area in [(0, 0, 3200, 1904), (-1920, -160, 0, 864), (0, 0, 640, 480)]:
+        l, t, r, b = area
+        for dpi in (96, 120, 144, 192, 288):
+            for cursor in [(l, t), (r-1, b-1), (l+50, b-1)]:
+                x, y, width, height, _ = app['tray_geometry'](cursor, area, dpi, 462)
+                assert l <= x < x+width <= r and t <= y < y+height <= b
+    campus = SimpleNamespace(locked=False, masked=False, mode='', profile=0, options={}, hotkeys={31:''},
+                             profiles=app['Profiles'](script/'mock'), busy_keys=lambda keys: {'T','E'},
+                             agenda=app['Agenda'](), sync_label='sync', key_error='快捷键被占用 · Ctrl+Alt+T / E',
+                             widget=None, checking=False, installing=False, release=None, release_label='检查更新',
+                             messages=queue.Queue(), sync_option=lambda: script)
+    campus.agenda.health = '校园账号已登录'
+    campus.agenda.warning = 'private notice'
+    status = app['tray_status']
+    assert status(campus)[2] == ['sync', 'private notice']
+    for field in ('locked', 'masked', 'mode'):
+        setattr(campus, field, '--demo' if field == 'mode' else True)
+        assert not status(campus)[2]
+        setattr(campus, field, '' if field == 'mode' else False)
+    with patch.dict(app['Campus'].show_panel.__globals__, tray_preferences=lambda: (True, False, False)):
+        assert not app['Campus'].show_panel(SimpleNamespace(panel=None))
+
+    # Exercise the real canvas without showing it or executing any commands.
+    panel = app['TrayPanel'](campus)
+    try:
+        panel.anchor = ((790, 590), (0, 0, 800, 600), 192)
+        panel.scale = 2
+        panel.visible = True
+        commands = set()
+        with patch.dict(panel.section.__globals__, startup=lambda: script):
+            for page in ('home', 'accounts', 'settings', 'details'):
+                panel.colors = panel.palettes[0 if page == 'home' else 1]
+                panel.draw(page)
+                for action, bounds, *_ in panel.items:
+                    if isinstance(action, int):
+                        commands.add(action)
+                    x, y, right, bottom = bounds
+                    assert 0 <= x < right <= 320 and 0 <= y < bottom <= panel.total / panel.scale
+            assert commands == set(range(1, 19)) | {11001,11002}
+            panel.draw('settings')
+            def activate(action):
+                panel.activate(next(i for i, item in enumerate(panel.items) if item[0] == action))
+            activate(15)
+            assert panel.page == 'keys'
+            activate(('edit', 1))
+            panel.key(SimpleNamespace(keysym='u'))
+            assert app['key_problems'](panel.keys, panel.busy) == ['重复','重复','占用','占用','']
+            activate(('save', 0))
+            assert panel.visible and campus.messages.empty()
+            activate(('default', 0))
+            activate(('disable', 2))
+            activate(('edit', 3))
+            panel.key(SimpleNamespace(keysym='f'))
+            activate(('save', 0))
+            assert campus.messages.get_nowait() == ('tray', ('save-keys', 'UK-FP'))
+            panel.visible = True
+            panel.draw('settings')
+            panel.key(SimpleNamespace(keysym='Left'))
+            assert panel.page == 'home'
+            panel.key(SimpleNamespace(keysym='End'))
+            action, bounds, *_ = panel.items[panel.current]
+            top = panel.canvas.canvasy(0)
+            assert action == 4 and top <= panel.px(bounds[1]) < panel.px(bounds[3]) <= top + panel.height
+            panel.key(SimpleNamespace(keysym='Home'))
+            panel.key(SimpleNamespace(keysym='Return'))
+            assert panel.page == 'accounts'
+            panel.key(SimpleNamespace(keysym='Escape'))
+            assert not panel.visible and campus.messages.empty()
+    finally:
+        panel.root.destroy()
+
+
+check_profiles()
+check_tray_panel()
+print('Tray layout, privacy, keyboard, command coverage and accessibility fallback passed.')

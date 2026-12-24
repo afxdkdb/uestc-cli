@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { currentAcademic, calendarEntry } from '../src/modules/terms.js';
-import { trayPayload } from '../src/ui/tray.js';
+import { profileFingerprint, trayPayload } from '../src/ui/tray.js';
 import { renderBillsXlsx } from '../src/core/calendar-xlsx.js';
+
+it('only matches complete normalized student number and name pairs', () => {
+  const id = profileFingerprint('A12345', '林同学');
+  assert.match(id!, /^[0-9a-f]{64}$/);
+  assert.equal(id, profileFingerprint(' ａ１２３４５ ', '林 同学'));
+  assert.notEqual(id, profileFingerprint('A12346', '林同学'));
+  assert.notEqual(id, profileFingerprint('A12345', '许同学'));
+  assert.equal(profileFingerprint('A12345', '林*学'), undefined);
+  assert.equal(profileFingerprint('', '林同学'), undefined);
+  assert.equal(profileFingerprint('A12345', '  '), undefined);
+});
 
 it('matches a different academic term without reusing a stale exam list', () => {
   const current = calendarEntry('2027-2028-1', '2027-09-06', 20);

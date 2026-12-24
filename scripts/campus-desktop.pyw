@@ -506,6 +506,655 @@ def widget_metrics(dpi, width, height):
     return round(14 * zoom), round(316 * zoom), max(1, round(7 * zoom))
 
 
+def tray_geometry(cursor, work, dpi, height):
+    """Anchor above the tray and stay inside this monitor, including negative coordinates."""
+    left, top, right, bottom = work
+    scale = min(max(1, dpi / 96), 3, (right - left) / 332)
+    gap = round(6 * scale)
+    width = round(320 * scale)
+    visible = min(round(height * scale), bottom - top - 2 * gap)
+    x = max(left + gap, min(cursor[0] - width // 2, right - gap - width))
+    y = max(top + gap, min(cursor[1] - visible, bottom - gap - visible))
+    return x, y, width, visible, scale
+
+
+def tray_preferences():
+    """Use the native accessible menu for screen readers and system high contrast."""
+    import winreg
+    user = ctypes.windll.user32
+    reader, motion = ctypes.c_int(), ctypes.c_int(1)
+    size = 8 + ctypes.sizeof(ctypes.c_void_p)
+    contrast = (ctypes.c_uint * 4)(size)
+    user.SystemParametersInfoW(0x0046, 0, ctypes.byref(reader), 0)  # SPI_GETSCREENREADER
+    user.SystemParametersInfoW(0x0042, size, contrast, 0)  # SPI_GETHIGHCONTRAST
+    user.SystemParametersInfoW(0x1002, 0, ctypes.byref(motion), 0)  # SPI_GETMENUANIMATION
+    dark = False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') as key:
+            dark = not winreg.QueryValueEx(key, 'AppsUseLightTheme')[0]
+    except OSError:
+        pass
+    return bool(reader.value or contrast[1] & 1), dark, bool(motion.value)
+
+
+def tray_status(campus):
+    """Never surface saved activity or a balance in a different mode or while locked."""
+    if campus.locked or campus.masked:
+        return '隐私模式', 'sub', []
+    if campus.mode:
+        return ('演示模式' if campus.mode == '--demo' else '离线查看'), 'purple', []
+    status, *lines = campus.agenda.labels()
+    if campus.sync_label:
+        lines.insert(0, campus.sync_label)
+    if status == '校园账号已登录':
+        return '已登录', 'green', lines
+    if status.startswith('登录已过期'):
+        return '登录已过期', 'amber', lines
+    return status, 'sub' if status == '登录检查中' else 'amber', lines
+
+
+DEFAULT_KEYS = 'UKTEP'
+KEY_ACTIONS = ('', 'find', 'today', 'exams', 'privacy')
+KEY_LABELS = ('打开成电校园', '全局搜索', '今日日程', '考试安排', '隐私模式')
+
+
+def profile_name(index):
+    return '主账号' if not index else f'账号 {index+1}'
+
+
+def profile_args(index):
+    return ['--profile', f'campus{index+1}'] if index else []
+
+
+def profile_command(index):
+    # Preserve the original native menu command IDs for the three old profiles.
+    return 7 + index if index < 3 else 100 + index
+
+
+def forget_login(index):
+    bash, node, cli, _ = settings()
+    args = ['auth', 'forget-local', *profile_args(index)]
+    if bash:
+        run_bash(bash, 'exec "$@"', node.as_posix(), cli.as_posix(), *args)
+    else:
+        subprocess.run([str(node), str(cli), *args], cwd=HOME, check=True, capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+class Profiles:
+    """Stable local slots. Never reuse a removed slot's cache, port or reminders."""
+    def __init__(self, folder):
+        self.folder = folder
+        self.path = folder / 'profiles.json'
+        self.ids = [0, 1, 2]
+        self.next_id = 3
+        if self.path.exists():
+            data = json.loads(self.path.read_text('utf-8'))
+            ids, next_id = data['profiles'], data['next']
+            if not (type(next_id) is int and 3 <= next_id <= 9999 and isinstance(ids, list) and ids and
+                    all(type(i) is int and 0 <= i < next_id for i in ids) and ids == sorted(set(ids))):
+                raise ValueError('账号列表格式错误')
+            self.ids, self.next_id = ids, next_id
+        self.known = {}
+        for index in self.ids:
+            try:
+                import win32crypt
+                file = self.identity_file(index)
+                if file.stat().st_size <= 4096:
+                    data = json.loads(win32crypt.CryptUnprotectData(file.read_bytes(), None, None, None, 1)[1])
+                    if data['index'] == index and re.fullmatch('[a-f0-9]{64}', data['identity']):
+                        self.known[index] = (data['owner'], data['identity'])
+            except Exception:
+                # A missing record or a different Windows user is unverified.
+                continue
+
+    def save(self, ids, next_id):
+        persist_option(self.path, json.dumps(dict(profiles=ids, next=next_id)))
+        self.ids, self.next_id = ids, next_id
+
+    def add(self):
+        index = self.next_id
+        if index >= 9999:
+            raise ValueError('已达账号数量上限')
+        self.save([*self.ids, index], index + 1)
+        return index
+
+    def remove(self, index, current):
+        if index not in self.ids or index == current:
+            raise ValueError('请先切换到其他账号')
+        forget_login(index)
+        self.identity_file(index).unlink(missing_ok=True)
+        (self.folder / (f'agenda-{index}.bin' if index else 'agenda.bin')).unlink(missing_ok=True)
+        (self.folder / f'background-{index}.enabled').unlink(missing_ok=True)
+        self.known.pop(index, None)
+        self.save([i for i in self.ids if i != index], self.next_id)
+
+    def identity_file(self, index):
+        return self.folder / f'identity-{index}.bin'
+
+    def observe(self, index, payload):
+        if index not in self.ids:
+            return
+        owner = payload.get('owner')
+        value = payload.get('identity')
+        prev = self.known.get(index)
+        if (payload.get('reset') or payload.get('health') == 'signed-out' or value == '' or
+                (prev and owner and prev[0] != owner)):
+            self.known.pop(index, None)
+            self.identity_file(index).unlink(missing_ok=True)
+        if (not owner or not isinstance(value, str) or not re.fullmatch('[a-f0-9]{64}', value)
+                or self.known.get(index) == (owner, value)):
+            return
+        import win32crypt
+        raw = json.dumps(dict(index=index, owner=owner, identity=value)).encode()
+        sealed = win32crypt.CryptProtectData(raw, 'Campus profile', None, None, None, 1)
+        file = self.identity_file(index)
+        temp = file.with_suffix('.tmp')
+        temp.write_bytes(sealed)
+        temp.replace(file)
+        self.known[index] = (owner, value)
+
+    def matches(self):
+        groups = {}
+        for i, (_, digest) in self.known.items():
+            groups.setdefault(digest, []).append(i)
+        return {i: min(j for j in group if j != i) for group in groups.values() if len(group) > 1 for i in group}
+
+    def summary(self):
+        duplicate = self.matches()
+        waiting = len(self.ids) - len(self.known)
+        result = f'{len(duplicate)} 个账号重复' if duplicate else ('未发现重复' if len(self.known) > 1 else '资料不足')
+        return result + (f' · {waiting} 个待核验' if waiting else ' · 已全部核验')
+
+
+def key_problems(keys, busy):
+    return ['' if key == '-' else '重复' if keys.count(key) > 1 else '占用' if key in busy else ''
+            for key in keys]
+
+
+class TrayPanel:
+    """DPI-aware tray flyout. All real actions go through Campus.command."""
+    palettes = (
+        dict(bg='#ffffff', wash='#efedff', text='#19213b', sub='#596580', rule='#e6e9f4', hover='#eef0fc',
+             soft='#f5f6fc', action='#6253de', active='#5042c3', purple='#5949cb', lilac='#eeeaff',
+             blue='#2966ba', sky='#e6f2ff', green='#137d69', mint='#dff7ef', amber='#99600c',
+             sun='#fff4d9', red='#bf4054', off='#bac3d5'),
+        dict(bg='#202336', wash='#353455', text='#f1f3ff', sub='#b4bedb', rule='#393f5a', hover='#373950',
+             soft='#2b3046', action='#6855d9', active='#7867e5', purple='#c2b5ff', lilac='#393455',
+             blue='#9fcaff', sky='#283c59', green='#72e2bd', mint='#1b413f', amber='#ffda87',
+             sun='#493a27', red='#ffacb7', off='#626e89')
+    )
+    # Segoe Fluent Icons and its Windows 10 counterpart share these code points.
+    icons = dict(calendar='\ue787', sync='\ue895', settings='\ue713', update='\ue72c',
+                 restart='\ue777', exit='\ue7e8', keyboard='\ue765', back='\ue72b', next='\ue76c',
+                 account='\ue77b', offline='\ue753', demo='\ue768', pin='\ue718', check='\ue73e',
+                 login='\ue8a7', history='\ue81c', startup='\ue7e8', info='\ue946', open='\ue8a7',
+                 down='\ue70d', alert='\ue7ba', school='\ue7be', trash='\ue74d', add='\ue710',
+                 find='\ue721', exam='\ue8a5', lock='\ue72e', clear='\ue711')
+
+    def __init__(self, campus):
+        import tkinter as tk
+        from tkinter import font
+        self.campus = campus
+        self.visible = False
+        self.root = root = tk.Tk()
+        root.withdraw()
+        root.title(NAME + ' · 快捷菜单')
+        root.overrideredirect(True)
+        root.attributes('-topmost', True)
+        self.canvas = tk.Canvas(root, bd=0, highlightthickness=0, takefocus=1,
+                                yscrollcommand=self.scroll_indicator)
+        self.canvas.pack(fill='both', expand=True)
+        root.update_idletasks()
+        self.hwnd = gui.GetParent(root.winfo_id()) or root.winfo_id()
+        self.font = 'Segoe Fluent Icons' if 'Segoe Fluent Icons' in font.families(root) else 'Segoe MDL2 Assets'
+        self.fade = None
+        self.logo = None
+        self.canvas.bind('<Motion>', lambda e: self.highlight(self.hit(e)))
+        self.canvas.bind('<Leave>', lambda e: self.highlight(None))
+        self.canvas.bind('<ButtonPress-1>', self.press)
+        self.canvas.bind('<ButtonRelease-1>', self.release)
+        self.canvas.bind('<MouseWheel>', self.scroll)
+        root.bind('<KeyPress>', self.key)
+
+    def px(self, units):
+        return round(units * self.scale)
+
+    def rect(self, left, top, right, bottom, radius, color):
+        # Tk's smoothed corners pass inside the control points.
+        r = min(radius * 1.65, (right-left)/2, (bottom-top)/2)
+        points = (left+r, top, right-r, top, right, top, right, top+r,
+                  right, bottom-r, right, bottom, right-r, bottom, left+r, bottom,
+                  left, bottom, left, bottom-r, left, top+r, left, top)
+        return self.canvas.create_polygon(*map(self.px, points), smooth=True, splinesteps=16,
+                                          fill=self.colors[color], outline='')
+
+    def text(self, x, y, value, size=14, color='text', anchor='w', bold=False, width=0, icon=False):
+        family = self.font if icon else 'Microsoft YaHei UI'
+        return self.canvas.create_text(self.px(x), self.px(y), text=self.icons[value] if icon else value,
+            anchor=anchor, font=(family, -self.px(size), 'bold' if bold else 'normal'),
+            fill=self.colors.get(color, color), width=self.px(width))
+
+    def glyph(self, x, y, name, color='sub', size=16):
+        self.text(x, y, name, size, color, 'center', icon=True)
+
+    def wash(self):
+        start, end = (bytes.fromhex(self.colors[k][1:]) for k in ('wash', 'bg'))
+        for y in range(0, 86, 2):
+            color = '#' + bytes(round(a+(b-a)*y/86) for a, b in zip(start, end)).hex()
+            self.canvas.create_rectangle(0, self.px(y), self.px(320), self.px(y+2), fill=color, outline='')
+
+    def crest(self):
+        # Tk reads PNGs directly from the existing multi-resolution ICO.
+        import tkinter as tk
+        import struct
+        try:
+            data = icon_path().read_bytes()
+            count = struct.unpack_from('<H', data, 4)[0]
+            frames = [struct.unpack_from('<B7xII', data, 6 + 16 * i) for i in range(count)]
+            _, length, start = min(frames, key=lambda f: abs((f[0] or 256) - self.px(40)))
+            self.logo = tk.PhotoImage(master=self.root, data=data[start:start+length], format='png')
+            self.canvas.create_image(self.px(36), self.px(36), image=self.logo)
+        except (tk.TclError, OSError, struct.error, ValueError):
+            self.glyph(36, 36, 'school', 'purple', 30)
+
+    def button(self, action, x, y, width, height, base='bg', hover='hover'):
+        bg = self.rect(x, y, x+width, y+height, 10, base)
+        self.items.append((action, (x, y, x+width, y+height), bg, base, hover))
+
+    def row(self, action, label, icon, color='purple', hint='', checked=None):
+        y = self.y + 22
+        self.button(action, 9, self.y+1, 302, 42)
+        tint = {'purple':'lilac', 'blue':'sky', 'green':'mint', 'amber':'sun'}[color]
+        self.rect(17, y-14, 45, y+14, 8, tint)
+        self.glyph(31, y, icon, color)
+        self.text(56, y, label)
+        if checked is not None:
+            self.canvas.create_line(*map(self.px, (272, y, 288, y)), capstyle='round', width=self.px(20),
+                                    fill=self.colors['action' if checked else 'off'])
+            x = 288 if checked else 272
+            self.canvas.create_oval(*map(self.px, (x-7, y-7, x+7, y+7)), fill='white', outline='')
+        elif hint:
+            self.text(298, y, hint, 12, 'purple' if action == 5 and self.campus.release else 'sub', 'e')
+        elif isinstance(action, str):
+            self.glyph(292, y, 'next', size=12)
+        elif action in range(7,12) and self.active == action:
+            self.glyph(290, y, 'check', 'purple')
+        self.y += 44
+
+    def line(self):
+        self.canvas.create_line(self.px(17), self.px(self.y+5), self.px(303),
+                                self.px(self.y+5), fill=self.colors['rule'])
+        self.y += 11
+
+    def home(self):
+        c = self.campus
+        status, tone, lines = tray_status(c)
+        self.crest()
+        self.text(67, 24, NAME, 17, bold=True)
+        self.canvas.create_oval(*map(self.px, (68,44,75,51)), fill=self.colors[tone], outline='')
+        self.text(81, 47, status, 12, tone)
+        self.button('accounts', 220, 19, 84, 33, 'bg', 'lilac')
+        self.text(253, 35, profile_name(c.profile), 12, 'purple', 'center', True)
+        self.glyph(288, 36, 'down', 'purple', 11)
+        self.button(1, 16, 70, 288, 42, 'action', 'active')
+        self.glyph(38, 91, 'open', 'white')
+        self.text(57, 91, '打开控制台登录' if status in ('登录已过期', '尚未登录')
+                  else '打开成电校园', 14, 'white', bold=True)
+        if 31 in c.hotkeys:
+            self.text(290, 91, 'Ctrl + Alt + ' + c.options.get('keys', 'UKTEP')[0], 12, 'white', 'e')
+        self.y = 120
+        if c.key_error:
+            self.button(15, 16, self.y, 288, 36, 'sun', 'hover')
+            self.glyph(33, self.y+18, 'alert', 'amber', 14)
+            self.text(47, self.y+18, '快捷键冲突', 12, 'amber', bold=True)
+            self.text(272, self.y+18, c.key_error.split(' · ')[-1], 12, 'amber', 'e')
+            self.glyph(289, self.y+18, 'next', 'amber', 11)
+            self.y += 42
+        if lines:
+            self.row('details', '校园动态', 'info', 'amber' if c.agenda.warning else 'blue',
+                     '有提醒' if c.agenda.warning else str(len(lines))+' 条')
+        self.row(6, '桌面课表', 'calendar', 'blue', checked=bool(c.widget and c.widget.root.state() == 'normal'))
+        self.row(12, '启动同步与后台检查', 'sync', 'green', checked=c.sync_option().is_file())
+        self.line()
+        self.row('settings', '更多设置', 'settings')
+        update = ('正在更新' if c.installing else '检查中…' if c.checking else
+                  '新版本 ' + c.release[0] if c.release else
+                  '已是最新' if c.release_label.startswith('已是') else
+                  '点击重试' if c.release_label.startswith('暂时') else '')
+        self.row(5, '检查更新', 'update', 'blue', update)
+        self.line()
+        for left, action, icon, title, tone in [(12, 3, 'restart', '重启控制台', 'sub'), (165, 4, 'exit', '退出', 'red')]:
+            self.button(action, left, self.y+3, 143, 35, 'soft')
+            pos = left + (27 if action == 3 else 47)
+            self.glyph(pos, self.y+20, icon, tone, 14)
+            self.text(pos+15, self.y+20, title, 13, tone)
+        self.y += 42
+
+    def accounts(self):
+        c = self.campus
+        book = c.profiles
+        duplicates = book.matches()
+        self.active = {'--offline':10, '--demo':11}.get(c.mode)
+        self.text(18, self.y+12, book.summary(), 12, 'amber' if duplicates else 'sub')
+        self.button(18, 224, self.y-2, 79, 29, 'lilac')
+        self.text(263, self.y+12, '检查重复', 12, 'purple', 'center', True)
+        self.y += 36
+        for i in book.ids:
+            current = i == c.profile
+            y = self.y + 27
+            tone, tint = [('purple', 'lilac'), ('blue', 'sky'), ('green', 'mint')][i%3]
+            self.button(profile_command(i), 10, self.y+1, 300 if current else 254, 51,
+                        'soft' if current else 'bg')
+            self.rect(19, y-16, 51, y+16, 10, tint)
+            self.glyph(35, y, 'account', tone, 18)
+            self.text(62, y-9, profile_name(i), 14, bold=True)
+            match = i in duplicates
+            note = ('与' + profile_name(duplicates[i]) + '重复' if match else
+                    '已核验' if i in book.known else '待核验 · 登录后刷新资料')
+            self.text(62, y+11, note, 11, 'amber' if match else 'green' if i in book.known else 'sub')
+            if current:
+                self.text(268, y, '当前' if not c.mode else '返回在线', 12, 'purple', 'e')
+                self.glyph(288, y, 'check' if not c.mode else 'next', 'purple', 14)
+            else:
+                self.button(11000+i, 265, y-18, 39, 36, 'bg', 'soft')
+                self.glyph(284, y, 'trash', 'red', 15)
+            self.y += 53
+        self.button(17, 16, self.y+5, 288, 37, 'lilac')
+        self.glyph(123, self.y+24, 'add', 'purple', 14)
+        self.text(140, self.y+24, '添加账号', 14, 'purple', bold=True)
+        self.y += 48
+        self.line()
+        self.row(10, '离线查看', 'offline', 'blue')
+        self.row(11, '演示模式', 'demo', 'amber')
+
+    def duplicate_report(self):
+        book = self.campus.profiles
+        matches = book.matches()
+        tone = 'amber' if matches else 'green' if len(book.known) > 1 else 'blue'
+        self.rect(16, self.y, 304, self.y+66, 12, {'amber':'sun', 'green':'mint', 'blue':'sky'}[tone])
+        self.text(30, self.y+20, book.summary(), 15, tone, bold=True)
+        self.text(30, self.y+44, '按最近核验的学号和姓名一起比对', 12, tone)
+        self.y += 75
+        for i in book.ids:
+            status, color = ('与' + profile_name(matches[i]) + '重复', 'amber') if i in matches else (
+                ('已核验', 'green') if i in book.known else ('待核验', 'sub'))
+            self.glyph(29, self.y+20, 'account', color)
+            self.text(50, self.y+20, profile_name(i), 14)
+            self.text(295, self.y+20, status, 13, color, 'e')
+            self.y += 40
+        self.line()
+        self.text(18, self.y+14, '待核验账号请登录后刷新数据。', 12, 'sub')
+        self.text(18, self.y+34, '请切换到其他账号后，再删除当前账号。', 12, 'sub')
+        self.y += 48
+
+    def shortcuts(self):
+        self.text(18, self.y+12, '点击组合键后按字母，按删除键停用', 12, 'sub')
+        self.y += 32
+        issues = key_problems(self.keys, self.busy)
+        for i, (label, key) in enumerate(zip(KEY_LABELS, self.keys)):
+            y = self.y + 25
+            editing = self.editing == i
+            color = 'amber' if issues[i] else 'purple' if editing else 'text'
+            self.button(('edit', i), 10, y-23, 253, 46, 'lilac' if editing else 'bg')
+            self.glyph(28, y, ('school','find','calendar','exam','lock')[i], 'purple' if i%2 == 0 else 'blue')
+            self.text(45, y, label, 13, color, bold=editing)
+            if editing or key == '-':
+                self.text(245, y, '请按字母…' if editing else '已停用', 12, 'purple' if editing else 'sub', 'e')
+            else:
+                for x, w, val in [(139,37,'Ctrl'), (190,30,'Alt'), (234,23,key)]:
+                    self.rect(x, y-13, x+w, y+13, 6, 'sun' if issues[i] else 'soft')
+                    self.text(x+w/2, y, val, 12, color, 'center', True)
+                    if x != 234:
+                        self.text(x+w+7, y, '+', 11, 'sub', 'center')
+            self.button(('disable', i), 265, y-17, 39, 34)
+            self.glyph(284, y, 'clear' if key != '-' else 'add', 'amber' if issues[i] else 'sub', 15)
+            self.y += 50
+        self.line()
+        conflict = '、'.join(dict.fromkeys(k + ' ' + issue for k, issue in zip(self.keys, issues) if issue))
+        self.text(17, self.y+13, conflict or 'Ctrl + Alt 固定，保存后立即生效', 12, 'amber' if conflict else 'sub')
+        self.y += 35
+        for action, x, w, label in [('default', 15, 99, '恢复默认'), ('cancel', 122, 77, '取消'), ('save', 207, 97, '保存')]:
+            primary = action == 'save' and not conflict
+            self.button((action, 0), x, self.y, w, 38, 'action' if primary else 'soft', 'active' if primary else 'hover')
+            self.text(x+w/2, self.y+19, label, 13, 'white' if primary else 'sub', 'center', True)
+        self.y += 43
+
+    def edit_key(self, action, i):
+        if action == 'cancel':
+            self.draw(self.previous_page)
+            return
+        if action == 'save':
+            if not any(key_problems(self.keys, self.busy)):
+                self.hide()
+                self.campus.messages.put(('tray', ('save-keys', ''.join(self.keys))))
+            return
+        if action == 'edit' or (action == 'disable' and self.keys[i] == '-'):
+            self.editing = i
+        else:
+            self.editing = None
+            if action == 'default':
+                self.keys = list(DEFAULT_KEYS)
+            else:
+                self.keys[i] = '-' if action == 'disable' else action
+            self.busy = self.campus.busy_keys(self.keys)
+        self.draw('keys')
+        self.ensure_visible(1+i*2 if action != 'default' else 0)
+
+
+    def section(self):
+        c = self.campus
+        self.button(self.back_page(), 10, 10, 38, 36, 'soft')
+        self.glyph(29, 28, 'back', 'purple')
+        title = {'accounts':'账号与模式', 'settings':'更多设置', 'details':'校园动态',
+                 'keys':'全局快捷键', 'check':'账号查重'}[self.page]
+        self.text(60, 28, title, 16, bold=True)
+        self.y = 53
+        self.line()
+        if self.page == 'accounts':
+            self.accounts()
+        elif self.page == 'check':
+            self.duplicate_report()
+        elif self.page == 'keys':
+            self.shortcuts()
+        elif self.page == 'settings':
+            self.row(2, '开机自动启动', 'startup', 'green', checked=startup().exists())
+            self.row(14, '课表与考试倒计时置顶', 'pin', 'blue',
+                     checked=bool(c.widget.root.attributes('-topmost') if c.widget else c.options.get('pin')))
+            self.line()
+            self.row(15, '自定义全局快捷键', 'keyboard')
+            self.row(16, '重新授权本机窗口', 'login', 'blue')
+            self.row(13, '更新与回退记录', 'history', 'amber')
+        else:
+            status, tone, lines = tray_status(c)
+            self.text(20, self.y+16, status, 13, tone, bold=True)
+            self.y += 37
+            for line in lines:
+                self.rect(20, self.y+10, 26, self.y+16, 3, 'purple')
+                item = self.text(36, self.y+2, line, 14, width=263, anchor='nw')
+                self.y = math.ceil(self.canvas.bbox(item)[3]/self.scale)+13
+
+    def show(self, cursor, work, dpi, dark, motion):
+        self.anchor = (cursor, work, dpi)
+        self.scale = tray_geometry(*self.anchor, 1)[4]
+        self.colors = self.palettes[int(dark)]
+        self.visible = True
+        self.root.attributes('-alpha', 0.25 if motion else 1.0)
+        self.draw('home')
+        self.root.deiconify()
+        self.root.lift()
+        # Windows can decline activation when another window just took focus.
+        ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(self.hwnd))
+        self.canvas.focus_force()
+        self.foreground = gui.GetForegroundWindow()
+        if motion:
+            self.appear(time.monotonic())
+
+    def appear(self, start):
+        progress = min(1, (time.monotonic()-start)/0.12)
+        self.root.attributes('-alpha', 1 - 0.75 * (1-progress)**3)
+        self.fade = self.root.after(15, self.appear, start) if progress < 1 else None
+
+    def draw(self, page):
+        self.page = page
+        self.items = []
+        self.current = self.pressed = None
+        self.canvas.delete('all')
+        self.canvas.configure(bg=self.colors['bg'], cursor='arrow')
+        self.wash()
+        if page == 'home':
+            self.home()
+        else:
+            self.section()
+        x, y, w, h, _ = tray_geometry(*self.anchor, self.y+10)
+        self.height = h
+        self.total = self.px(self.y+10)
+        self.canvas.configure(scrollregion=(0,0,w,self.total), yscrollincrement=1)
+        self.canvas.yview_moveto(0)
+        self.root.geometry(f'{w}x{h}')
+        self.root.update_idletasks()
+        # Explicit virtual desktop coordinates also work on left/top secondary monitors.
+        gui.SetWindowPos(self.hwnd, wc.HWND_TOPMOST, x, y, w, h, wc.SWP_NOACTIVATE)
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        dwm(ctypes.c_void_p(self.hwnd), 33, ctypes.byref(ctypes.c_int(2)), 4)
+        dwm(ctypes.c_void_p(self.hwnd), 20, ctypes.byref(ctypes.c_int(self.colors is self.palettes[1])), 4)
+
+    def hide(self):
+        if self.fade:
+            self.root.after_cancel(self.fade)
+            self.fade = None
+        self.visible = False
+        self.root.withdraw()
+        self.canvas.delete('all')
+
+    def pump(self):
+        self.root.update()
+        if not self.visible:
+            return
+        foreground = gui.GetForegroundWindow()
+        if foreground == self.hwnd:
+            self.foreground = foreground
+        elif foreground != self.foreground:
+            self.hide()
+            return
+        # Clicking a non-activating window (such as the taskbar) may not move focus.
+        if any(win32api.GetAsyncKeyState(k) & 0x8000 for k in (wc.VK_LBUTTON, wc.VK_RBUTTON)):
+            x, y = gui.GetCursorPos()
+            l, t, r, b = gui.GetWindowRect(self.hwnd)
+            if not (l <= x < r and t <= y < b):
+                self.hide()
+
+    def hit(self, event):
+        x, y = event.x/self.scale, self.canvas.canvasy(event.y)/self.scale
+        for i, (_, (l, t, r, b), *_) in enumerate(self.items):
+            if l <= x <= r and t <= y <= b:
+                return i
+        return None
+
+    def highlight(self, index):
+        if index == self.current or not self.visible:
+            return
+        for i in (self.current, index):
+            if i is not None:
+                _, _, bg, base, hover = self.items[i]
+                self.canvas.itemconfigure(bg, fill=self.colors[hover if index == i else base])
+        self.current = index
+        self.canvas.configure(cursor='hand2' if index is not None else 'arrow')
+
+    def press(self, event):
+        self.pressed = self.hit(event)
+        self.highlight(self.pressed)
+
+    def release(self, event):
+        index, self.pressed = self.pressed, None
+        if index is not None and index == self.hit(event):
+            self.activate(index)
+
+    def back_page(self):
+        if self.page == 'keys':
+            return self.previous_page
+        return 'accounts' if self.page == 'check' else 'home'
+
+    def activate(self, index):
+        action = self.items[index][0]
+        if action == 15:
+            self.previous_page = self.page
+            self.keys = list(self.campus.options.get('keys', DEFAULT_KEYS))
+            self.busy = self.campus.busy_keys(self.keys)
+            self.editing = None
+            self.draw('keys')
+        elif action == 18:
+            self.draw('check')
+        elif isinstance(action, tuple):
+            self.edit_key(*action)
+        elif isinstance(action, str):
+            self.draw(action)
+        else:
+            self.hide()
+            self.campus.messages.put(('tray', action))
+
+    def scroll(self, event):
+        self.canvas.yview_scroll(self.px(-event.delta / 120 * 44), 'units')
+        self.highlight(self.hit(event))
+
+    def scroll_indicator(self, first, last):
+        self.canvas.delete('scroll-thumb')
+        if not self.visible or self.height >= self.total:
+            return
+        top = self.canvas.canvasy(0)
+        x = self.px(316)
+        self.canvas.create_line(x, top + float(first)*self.height + self.px(4),
+                                x, top + float(last)*self.height - self.px(4),
+                                width=self.px(3), fill=self.colors['off'], capstyle='round', tags='scroll-thumb')
+
+    def key(self, event):
+        key = event.keysym
+        if self.page == 'keys' and self.editing is not None:
+            if re.fullmatch('[A-Za-z]', key):
+                self.edit_key(key.upper(), self.editing)
+                return
+            if key in ('minus', 'Delete', 'BackSpace'):
+                self.edit_key('-', self.editing)
+                return
+            if key in ('Escape', 'Tab', 'Down', 'Up'):
+                i = self.editing
+                self.editing = None
+                self.draw('keys')
+                self.highlight(1+2*i)
+                if key == 'Escape':
+                    return
+        if key == 'Escape':
+            self.hide()
+        elif key in ('Left','BackSpace') and self.page != 'home':
+            self.draw(self.back_page())
+        elif key in ('Return','KP_Enter','space','Right') and self.current is not None:
+            if key != 'Right' or isinstance(self.items[self.current][0], str):
+                self.activate(self.current)
+        elif key in ('Up','Down','Tab','Home','End'):
+            if self.page in ('details','check') and self.total > self.height:
+                if key in ('Home','End'):
+                    self.canvas.yview_moveto(int(key == 'End'))
+                elif key != 'Tab':
+                    self.canvas.yview_scroll(self.px(44 if key == 'Down' else -44), 'units')
+                self.highlight(0)
+                return
+            step = -1 if key == 'Up' or (key == 'Tab' and event.state & 1) else 1
+            i = self.current
+            if key in ('Home','End') or i is None:
+                i = len(self.items)-1 if key == 'End' or step < 0 else 0
+            else:
+                i = (i+step) % len(self.items)
+            self.highlight(i)
+            self.ensure_visible(i)
+
+    def ensure_visible(self, i):
+        _, top, _, bottom = self.items[i][1]
+        offset = self.canvas.canvasy(0)
+        target = min(self.px(top), max(offset, self.px(bottom)-self.height))
+        self.canvas.yview_moveto(target/self.total)
+
+
 class Timetable:
     """Non-blocking window, updated on the tray's message thread."""
     def __init__(self, campus):
@@ -534,7 +1183,7 @@ class Timetable:
         self.menu = tk.Menu(self.root, tearoff=False)
         self.flags = {}
         for name in ['上课','考试','用电','余额','班车','待办']:
-            flag = self.flags[name] = tk.BooleanVar(value=name in self.parts)
+            flag = self.flags[name] = tk.BooleanVar(master=self.root, value=name in self.parts)
             self.menu.add_checkbutton(label=name, variable=flag, command=self.configure)
         self.menu.add_separator()
         for percent in [65,80,90,100]:
@@ -731,6 +1380,7 @@ class Campus:
         self.closing = False
         self.messages = queue.Queue()
         self.widget = None
+        self.panel = None
         self.mode = ''
         self.options = load_options()
         self.hotkeys = {}
@@ -744,7 +1394,10 @@ class Campus:
         self.auto_retry = False
         selected = HOME / 'active-profile.txt'
         code = selected.read_text('ascii').strip() if selected.exists() else '0'
-        self.profile = int(code) if code in ('0','1','2') else 0
+        self.profiles = Profiles(HOME)
+        self.profile = next((i for i in self.profiles.ids if str(i) == code), self.profiles.ids[0])
+        if not re.fullmatch('[A-Z-]{5}', str(self.options.get('keys', DEFAULT_KEYS))):
+            self.options.pop('keys', None)
         self.sync_label = ''
         self.agenda = Agenda(self.queue_path())
         self.installing = False
@@ -777,7 +1430,9 @@ class Campus:
     def launch(self):
         bash, node, cli, self.browser = settings()
         preflight(bash, node, cli)
-        preferred = PORT + self.profile + (10 if self.mode == '--demo' else 0)
+        # Keep legacy ports, isolate future profiles from the existing demo origins.
+        offset = (10 if self.mode == '--demo' else 0) if self.profile < 3 else (10010 if self.mode == '--demo' else 10)
+        preferred = PORT + self.profile + offset
         self.port = free_port(preferred)
         self.tag = secrets.token_hex(4)
         self.pending_change.clear()
@@ -788,8 +1443,7 @@ class Campus:
             build.update(module.read_bytes())
         self.launched = time.monotonic()
         args = ['ui', '--no-open', '--port', str(self.port), '--reopen-on-stdin']
-        if self.profile:
-            args.extend(['--profile', 'campus' + str(self.profile+1)])
+        args.extend(profile_args(self.profile))
         if self.mode:
             args.append(self.mode)
         if FROZEN:
@@ -946,13 +1600,94 @@ class Campus:
             gui.FlashWindow(w,True)
         return True
 
+    def busy_keys(self, keys):
+        """Probe only unowned combinations; leave the current shortcuts registered."""
+        hwnd = ctypes.c_void_p(self.hwnd)
+        owned = {self.options.get('keys', DEFAULT_KEYS)[i-31] for i in self.hotkeys}
+        busy = set()
+        for key in set(keys) - owned - {'-'}:
+            if ctypes.windll.user32.RegisterHotKey(hwnd, 40, 0x4003, ord(key)):
+                ctypes.windll.user32.UnregisterHotKey(hwnd, 40)
+            else:
+                busy.add(key)
+        return busy
+
+    def apply_keys(self, keys):
+        if not re.fullmatch('[A-Z-]{5}', keys) or any(key_problems(keys, self.busy_keys(keys))):
+            gui.MessageBox(self.hwnd, '快捷键有重复或已被占用，请重新选择。', NAME, wc.MB_ICONWARNING)
+            return
+        previous = self.options.get('keys', DEFAULT_KEYS)
+        self.options['keys'] = keys
+        try:
+            self.register_keys()
+            if self.key_error:
+                raise ValueError(self.key_error)
+            save_options(self.options)
+        except Exception:
+            self.options['keys'] = previous
+            self.register_keys()
+            raise
+
+    def native_keys(self):
+        # High contrast, screen reader or Tk unavailable. No free-form code to memorize.
+        menu = gui.CreatePopupMenu()
+        letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-'
+        keys = list(self.options.get('keys', DEFAULT_KEYS))
+        try:
+            for i, label in enumerate(KEY_LABELS):
+                sub = gui.CreatePopupMenu()
+                gui.AppendMenu(menu, wc.MF_POPUP, sub, label)
+                for j, key in enumerate(letters):
+                    flag = wc.MF_CHECKED if keys[i] == key else 0
+                    text = '停用' if key == '-' else 'Ctrl + Alt + ' + key
+                    gui.AppendMenu(sub, wc.MF_STRING | flag, 100 + 30*i + j, text)
+            gui.AppendMenu(menu, wc.MF_STRING, 1, '恢复默认')
+            x, y = gui.GetCursorPos()
+            gui.SetForegroundWindow(self.hwnd)
+            selected = gui.TrackPopupMenu(menu, wc.TPM_RETURNCMD | wc.TPM_RIGHTBUTTON, x, y, 0, self.hwnd, None)
+            if selected == 1:
+                self.apply_keys(DEFAULT_KEYS)
+            elif selected:
+                i, j = divmod(selected - 100, 30)
+                keys[i] = letters[j]
+                self.apply_keys(''.join(keys))
+        finally:
+            gui.DestroyMenu(menu)
+
+    def manage_profile(self, cmd):
+        if cmd == 18:
+            matches = self.profiles.matches()
+            lines = [self.profiles.summary(), '根据最近登录时核验的学号和姓名比对。']
+            for i in self.profiles.ids:
+                if i in matches and i > matches[i]:
+                    lines.append(profile_name(i) + ' 与' + profile_name(matches[i]) + '重复')
+                elif i not in self.profiles.known:
+                    lines.append(profile_name(i) + ' 待核验，请登录后刷新资料')
+            gui.MessageBox(self.hwnd, '\n'.join(lines), '账号查重', wc.MB_OK)
+        elif cmd == 17:
+            if gui.MessageBox(self.hwnd, '将切换到新账号，请先保存当前编辑。打开控制台后，点「微信登录」完成添加。', '添加账号',
+                              wc.MB_OKCANCEL | wc.MB_ICONINFORMATION) == wc.IDOK:
+                self.command(profile_command(self.profiles.add()))
+        else:
+            index = cmd - 11000
+            if index not in self.profiles.ids or index == self.profile:
+                return
+            prompt = (f'从这台电脑删除“{profile_name(index)}”？\n\n'
+                      '将清除该配置的本机登录状态、设备指纹和桌面提醒，保留历史缓存、备份和问答设置。'
+                      '不会注销学校账号。')
+            if index == 0:
+                prompt += '\n主账号与命令行共用默认登录状态，两处都会退出。'
+            if gui.MessageBox(self.hwnd, prompt, '删除账号',
+                              wc.MB_YESNO | wc.MB_DEFBUTTON2 | wc.MB_ICONWARNING) == wc.IDYES:
+                self.profiles.remove(index, self.profile)
+
     def register_keys(self):
         hwnd = ctypes.c_void_p(self.hwnd)
         for code in self.hotkeys:
             ctypes.windll.user32.UnregisterHotKey(hwnd,code)
         self.hotkeys.clear()
         failed = []
-        for i,(key,action) in enumerate(zip(self.options.get('keys','UKTEP'),['','find','today','exams','privacy']),31):
+        for i,(key,action) in enumerate(zip(self.options.get('keys', DEFAULT_KEYS), KEY_ACTIONS),31):
             if key == '-':
                 continue
             if ctypes.windll.user32.RegisterHotKey(hwnd,i,0x4003,ord(key)):
@@ -965,13 +1700,28 @@ class Campus:
         self.refresh_window_icons()
         while not self.messages.empty():
             key, data = self.messages.get()
-            if key == 'event':
+            if key == 'tray':
+                try:
+                    self.command(data)
+                except Exception as exc:
+                    gui.MessageBox(self.hwnd, '操作未完成，请检查本机配置。' + type(exc).__name__, NAME, wc.MB_ICONERROR)
+                return
+            elif key == 'event':
                 if data[0] is self.proc:
                     payload = data[1]
+                    if self.panel and self.panel.visible and self.panel.page in ('home', 'details') and (
+                            payload.get('private') or payload.get('reset') or
+                                                              payload.get('health') in ('expired', 'signed-out')):
+                        self.panel.hide()
                     if payload.get('reset') or payload.get('health') in ('expired','signed-out'):
                         self.pending_change.clear()
                     if 'details' in payload and 'events' in payload:
                         self.masked = self.locked or payload.get('private', False)
+                    try:
+                        if not self.mode:
+                            self.profiles.observe(self.profile, payload)
+                    except Exception:
+                        self.sync_label = '本机账号核验信息未保存'
                     self.agenda.receive(payload)
                     if 'entries' in payload and self.agenda.rebuild(payload) and self.agenda.enabled:
                         if payload.get('changes'):
@@ -1041,6 +1791,13 @@ class Campus:
     def command(self, cmd):
         if self.installing:
             return
+        if isinstance(cmd, tuple) and cmd[0] == 'save-keys':
+            self.apply_keys(cmd[1])
+            return
+        if cmd in (17, 18) or cmd >= 11000:
+            self.manage_profile(cmd)
+            return
+        choice = next((i for i in self.profiles.ids if cmd == profile_command(i)), None)
         if cmd == 5:
             self.update()
             return
@@ -1050,7 +1807,10 @@ class Campus:
             if time.monotonic() - self.last_open > 1:
                 self.proc.stdin.write(b'open\n')
                 self.last_open = time.monotonic()
-        elif cmd in (7,8,9,10,11,12):
+        elif choice is not None or cmd in (10,11,12):
+            if choice == self.profile and not self.mode:
+                self.command(1)
+                return
             if cmd == 12:
                 option = self.sync_option()
                 if option.is_file():
@@ -1061,33 +1821,14 @@ class Campus:
                     persist_option(option, '1')
             self.stop()
             self.sync_label = ''
-            if cmd in (7,8,9):
-                self.profile = cmd-7
+            if choice is not None:
+                self.profile = choice
                 persist_option(HOME / 'active-profile.txt', str(self.profile))
             self.mode = {10:'--offline',11:'--demo'}.get(cmd, '')
             self.agenda = Agenda(self.queue_path())
             self.launch()
         elif cmd == 15:
-            import tkinter as tk
-            from tkinter.simpledialog import askstring
-            parent = tk.Tk()
-            parent.withdraw()
-            try:
-                keys = askstring(NAME,'Ctrl+Alt 加以下五个字母，依次为打开、搜索、今日、考试、隐私。用 - 禁用单项。',
-                                 initialvalue=self.options.get('keys','UKTEP'),parent=parent)
-                if keys is None:
-                    return
-                keys = keys.strip().upper()
-                if not re.fullmatch('[A-Z-]{5}',keys) or len(set(keys)-{'-'}) != len(keys.replace('-','')):
-                    gui.MessageBox(self.hwnd,'请填写五位不重复的字母或 -',NAME,wc.MB_ICONERROR)
-                    return
-                self.options['keys'] = keys
-                save_options(self.options)
-                self.register_keys()
-                if self.key_error:
-                    gui.MessageBox(self.hwnd,self.key_error,NAME,wc.MB_ICONWARNING)
-            finally:
-                parent.destroy()
+            self.native_keys()
         elif cmd == 16:
             self.proc.stdin.write(b'open\n')
         elif cmd == 13:
@@ -1120,6 +1861,31 @@ class Campus:
             self.closing = True
             gui.DestroyWindow(self.hwnd)
 
+    def show_panel(self):
+        if self.panel and self.panel.visible:
+            self.panel.hide()
+            return True
+        try:
+            native, dark, motion = tray_preferences()
+            if native:
+                return False
+            cursor = gui.GetCursorPos()
+            monitor = win32api.MonitorFromPoint(cursor, wc.MONITOR_DEFAULTTONEAREST)
+            work = win32api.GetMonitorInfo(monitor)['Work']
+            dx, dy = ctypes.c_uint(), ctypes.c_uint()
+            ctypes.windll.shcore.GetDpiForMonitor(ctypes.c_void_p(int(monitor)), 0,
+                                                  ctypes.byref(dx), ctypes.byref(dy))
+            if self.panel is None:
+                self.panel = TrayPanel(self)
+            self.panel.show(cursor, work, dx.value or 96, dark, motion)
+            return True
+        except Exception:
+            # Tk may be missing in a minimal Python installation.
+            if self.panel:
+                self.panel.root.destroy()
+                self.panel = None
+            return False
+
     def tray(self, hwnd, msg, wparam, lparam):
         if lparam == getattr(gui,'NIN_BALLOONUSERCLICK',wc.WM_USER+5):
             self.signal(self.notification)
@@ -1127,6 +1893,8 @@ class Campus:
         if lparam == wc.WM_LBUTTONDBLCLK:
             self.command(1)
         if lparam == wc.WM_RBUTTONUP:
+            if self.show_panel():
+                return 0
             menu = gui.CreatePopupMenu()
             try:
                 if self.sync_label:
@@ -1143,10 +1911,22 @@ class Campus:
                     flag = wc.MF_CHECKED if checked else 0
                     gui.AppendMenu(menu, wc.MF_STRING | flag, key, text)
                 gui.AppendMenu(menu,wc.MF_SEPARATOR,0,'')
-                options = ['主账号','账号 2','账号 3','离线查看','演示模式','启动同步与后台检查','更新与回退记录','课表和考试倒计时置顶']
-                for code, title in enumerate(options,7):
-                    enabled = ((code==7+self.profile and not self.mode) or
-                               (code==10 and self.mode=='--offline') or (code==11 and self.mode=='--demo') or
+                matches = self.profiles.matches()
+                for i in self.profiles.ids:
+                    selected = i == self.profile and not self.mode
+                    label = profile_name(i) + (' · 重复' if i in matches else '')
+                    gui.AppendMenu(menu, wc.MF_STRING | (wc.MF_CHECKED if selected else 0), profile_command(i), label)
+                gui.AppendMenu(menu, wc.MF_STRING, 17, '添加账号')
+                gui.AppendMenu(menu, wc.MF_STRING, 18, '检查重复')
+                if len(self.profiles.ids) > 1:
+                    remove = gui.CreatePopupMenu()
+                    gui.AppendMenu(menu, wc.MF_POPUP, remove, '删除账号')
+                    for i in self.profiles.ids:
+                        if i != self.profile:
+                            gui.AppendMenu(remove, wc.MF_STRING, 11000+i, profile_name(i))
+                options = ['离线查看','演示模式','启动同步与后台检查','更新与回退记录','课表和考试倒计时置顶']
+                for code, title in enumerate(options,10):
+                    enabled = ((code==10 and self.mode=='--offline') or (code==11 and self.mode=='--demo') or
                                (code==12 and self.sync_option().is_file()) or
                                (code==14 and self.widget and self.widget.root.attributes('-topmost')))
                     gui.AppendMenu(menu,wc.MF_STRING | (wc.MF_CHECKED if enabled else 0),code,title)
@@ -1168,9 +1948,13 @@ class Campus:
                 return 0
             if msg == 0x02B1 and wparam == 7:
                 self.locked = self.masked = True
+                if self.panel:
+                    self.panel.hide()
                 self.signal('lock')
                 return 0
             if msg == wc.WM_HOTKEY and wparam in self.hotkeys:
+                if self.panel:
+                    self.panel.hide()
                 action = self.hotkeys[wparam]
                 if action:
                     self.signal(action)
@@ -1227,13 +2011,19 @@ class Campus:
             ctypes.windll.wtsapi32.WTSRegisterSessionNotification(ctypes.c_void_p(self.hwnd), 0)
             self.launch()
             while not self.closing and not gui.PumpWaitingMessages():
+                if self.panel and self.panel.visible:
+                    self.panel.pump()
                 self.tick()
-                time.sleep(0.15)
+                # Wake on input immediately, even when the menu was previously hidden.
+                interval = 16 if self.panel and self.panel.visible else 150
+                win32event.MsgWaitForMultipleObjects((), False, interval, wc.QS_ALLINPUT)
         finally:
             ctypes.windll.wtsapi32.WTSUnRegisterSessionNotification(ctypes.c_void_p(self.hwnd))
             for code in self.hotkeys:
                 ctypes.windll.user32.UnregisterHotKey(ctypes.c_void_p(self.hwnd),code)
             self.stop()
+            if self.panel:
+                self.panel.root.destroy()
             if self.widget:
                 self.widget.root.destroy()
             gui.Shell_NotifyIcon(gui.NIM_DELETE, (self.hwnd, 0))

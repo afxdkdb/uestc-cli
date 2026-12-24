@@ -908,17 +908,20 @@ ${bootstrapCode}
     const target = $('kpiStrip');
     clear(target);
     function add(art, tone, label, value, unit, sub, page, anchor) {
+      const masked = (art === 'card' || art === 'power') && document.documentElement.classList.contains('private');
+      const note = art === 'card' ? '余额已隐藏' : '电量已隐藏';
       const small = typeof value === 'string' && /[^0-9.]/.test(value);
       const tile = el(
         'button',
-        { className: 'tile ' + tone, 'data-go': page, 'data-target': anchor, title: label + ' · ' + sub },
+        { className: 'tile ' + tone, 'data-go': page, 'data-target': anchor, title: label + ' · ' + (masked ? note : sub) },
         [
           text('kpi-label', label),
-          el('span', { className: 'kpi-val' + (small ? ' small' : '') }, [
+          masked ? el('span', { className: 'privacy-dots', 'aria-hidden': 'true' },
+            Array.from({length: 5}, () => el('i'))) : el('span', { className: 'kpi-val' + (small ? ' small' : '') }, [
             String(value),
             unit ? named('small', '', unit) : null,
           ]),
-          text('kpi-sub', sub),
+          masked ? el('span', { className: 'privacy-note' }, [icon('privacy'), note]) : text('kpi-sub', sub),
           $('art-' + art).content.firstElementChild.cloneNode(true),
         ]
       );
@@ -927,7 +930,7 @@ ${bootstrapCode}
       tile.dataset.originalTitle = tile.title;
       target.append(tile);
       desk?.markTile(tile,art);
-      desk?.tileDetail(tile,art,value);
+      if (!masked) desk?.tileDetail(tile,art,value);
     }
     const powerNote = p
       ? [
