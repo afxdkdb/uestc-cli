@@ -1,3 +1,4 @@
+import { degreeAdvisorStyle } from './degreeAdvisorStyle.js';
 import { degreeCoursesStyle } from './degreeCoursesStyle.js';
 
 export const degreeStyle = String.raw`
@@ -233,4 +234,5 @@ html.private .degree-private, .degree-loading, .degree-blank:not([hidden]) {
   #campusDesk #deskContent:has(.degree-info) { padding:16px 14px 26px }
 }
 ${degreeCoursesStyle}
+${degreeAdvisorStyle}
 `;

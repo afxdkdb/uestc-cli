@@ -68,3 +68,76 @@ export function targetGpa(gpa:number, earned:number, target:number, left:number)
   if (![gpa,earned,target,left].every(n => Number.isFinite(n) && n >= 0) || !left) return null;
   return Math.max(0,(target * (earned + left) - gpa * earned) / left);
 }
+
+type Enrollment = {
+  courseName: string;
+  courseNo: string;
+  status: import('../../modules/elect-results.js').ElectStatus;
+};
+type TermResults = { semesterId: string; scheduleRead: boolean; items: Enrollment[] };
+type Focus = 'graduate' | 'balanced' | 'gpa';
+
+// Only this semester's reconciled rows are evidence. Drafts, unassigned logs,
+// past enrolments and user-edited lessons must never add to recognised credits.
+export function academicPlan(
+  courses: PlanCourse[], term: string, result: TermResults | null, focus: Focus,
+  overrides: RuleBook = {}, passed: string[] = []
+) {
+  const scoped = result && result.semesterId && (!term || term === result.semesterId) &&
+    Array.isArray(result.items) ? result : null;
+  const verified = scoped?.scheduleRead === true;
+  const rows = scoped?.items ?? [];
+  const code = (s: string) => clean(s).split('.')[0];
+  const selected = rows.filter(r => verified && r.status === 'selected');
+  const pending = rows.filter(r => r.status === 'review' || r.status === 'pending' ||
+    r.status === 'unavailable' || (!verified && r.status === 'selected'));
+  const completed = new Set([...passed, ...courses.filter(c => creditState(c) === 'done')
+    .flatMap(c => [c.code, c.name])].map(clean).filter(Boolean));
+  const taken = (c: PlanCourse) => completed.has(clean(c.code)) || completed.has(clean(c.name));
+  const covered = new Set<string>();
+  let credits = 0;
+  for (const r of selected) {
+    const exact = courses.filter(c => c.code && clean(c.code) === code(r.courseNo));
+    const matches = exact.length ? exact : courses.filter(c =>
+      (!c.code || !r.courseNo) && c.name && clean(c.name) === clean(r.courseName));
+    const c = matches[0];
+    if (matches.length !== 1 || !c || taken(c) || creditState(c) !== 'missing') continue;
+    const key = clean(c.code || c.name);
+    const left = value(c.credits) - value(c.earnedCredits);
+    if (!key || covered.has(key) || left <= 0) continue;
+    covered.add(key);
+    credits += left;
+  }
+
+  // Exclude all current attempts (including withdrawals) from fresh suggestions.
+  const seen = new Set(rows.flatMap(r => [code(r.courseNo), clean(r.courseName)]).filter(Boolean));
+  const remaining = remainingPlan(courses, overrides, passed).filter(({course: c}) => {
+    const id = clean(c.code), name = clean(c.name);
+    if (!name || taken(c) || seen.has(id) || seen.has(name)) return false;
+    if (id) seen.add(id);
+    seen.add(name);
+    return true;
+  });
+  const ready = remaining.filter(r => r.ready);
+  const check = remaining.filter(r => !r.ready);
+  if (focus === 'gpa') {
+    // A smaller first step limits extra load. Credits are not a measure of difficulty.
+    ready.sort((a, b) => (value(a.course.credits) || Infinity) - (value(b.course.credits) || Infinity));
+  } else if (focus === 'balanced') {
+    const modules = new Set<string>();
+    const first = ready.filter(r => {
+      const group = r.course.group || '';
+      if (modules.has(group)) return false;
+      modules.add(group);
+      return true;
+    });
+    ready.splice(0, ready.length, ...first, ...ready.filter(r => !first.includes(r)));
+  }
+  return {
+    verified, scoped: !!scoped, selected: selected.map(r => r.courseName || r.courseNo),
+    pending: pending.map(r => ({ name: r.courseName || r.courseNo, status:
+      r.status === 'review' ? '待核对' : !verified || r.status === 'unavailable' ? '课表未获取' : '待确认' })),
+    credits: Math.round(credits * 100) / 100, matched: covered.size,
+    ready: ready.slice(0, 6), check: check.slice(0, 5)
+  };
+}

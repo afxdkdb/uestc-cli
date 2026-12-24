@@ -389,12 +389,14 @@ export const assistantView = String.raw`
       'aria-labelledby': 'assistantCreditTitle',
       'aria-describedby': 'assistantCreditNote',
     });
-    function dismissCredit(openSettings) {
+    let planningCredit = false;
+    function dismissCredit(settingsRequested) {
       creditDialog.close();
+      if (settingsRequested) return openSettings();
+      if (planningCredit) return;
       if (panel.hidden) toggle();
-      showPage(openSettings ? 'settings' : 'chat', false);
-      if (openSettings) key.focus();
-      else question.focus();
+      showPage('chat', false);
+      question.focus();
     }
     const resume = btn('继续本地问答', () => dismissCredit(false));
     const recharge = el('a', {
@@ -405,10 +407,12 @@ export const assistantView = String.raw`
       text: '前往充值',
     });
     const creditNote = el('p', { id: 'assistantCreditNote' });
-    function showCredit(fromQuery) {
+    function showCredit(fromQuery, planning = false) {
       if (creditDialog.open || layout.private) return;
+      planningCredit = planning;
+      resume.textContent = planning ? '查看本地规划' : '继续本地问答';
       creditNote.textContent =
-        (fromQuery ? '当前余额不足以调用 API。' : '本次已使用本地问答。') +
+        (planning ? '本次已生成本地规划。' : fromQuery ? '当前余额不足以调用 API。' : '本次已使用本地问答。') +
         'DeepSeek 已暂停。充值后，请在设置中重新启用。';
       creditDialog.showModal();
       resume.focus();
@@ -810,8 +814,39 @@ export const assistantView = String.raw`
       showThread(false);
       resizeInput();
     }
+    function openSettings() {
+      if (modal.open) modal.close();
+      if (panel.hidden) toggle();
+      showPage('settings', false);
+      key.focus();
+    }
+    async function advise(parts, question, active, onSend) {
+      const account = owner, seq = generation, config = configSeq;
+      const allowed = () => active() && account === owner && seq === generation &&
+        config === configSeq && remoteAllowed();
+      const stopped = {reason: '本次未调用 DeepSeek'};
+      if (!allowed()) return stopped;
+      const settings = await apiPost('/api/assistant', {op: 'status', owner: account});
+      if (!allowed()) return stopped;
+      if (!settings.configured || !settings.enabled || !settings.analyze) {
+        return {reason: !settings.configured ? '尚未配置 DeepSeek' :
+          !settings.enabled ? '未启用 DeepSeek' : '未开启「发送相关校园摘要」'};
+      }
+      const safe = assistantSummary(parts, question);
+      if (!safe.context || !safe.question) return {reason: '可分享的摘要不足'};
+      onSend();
+      const result = await apiPost('/api/assistant', {op: 'ask', owner: account, ...safe});
+      if (!allowed()) return stopped;
+      if (result.insufficientBalance) {
+        display(result);
+        clearBalance();
+        showCredit(false, true);
+        return {reason: 'DeepSeek 余额不足'};
+      }
+      return result;
+    }
     reset();
-    return { reset };
+    return { reset, advise, openSettings };
   }
   const helper = campusAssistant();
 `;

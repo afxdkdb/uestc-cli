@@ -1,7 +1,9 @@
+import { degreeAdvisor } from './degreeAdvisor.js';
 import { degreeCoursesView } from './degreeCoursesView.js';
 
 export const degreeView = String.raw`
   ${degreeCoursesView}
+  ${degreeAdvisor}
 
   const creditDiff = (need, have) => need == null || have == null ? null :
     Math.max(0, Number((need - have).toFixed(5)));
@@ -87,7 +89,15 @@ export const degreeView = String.raw`
     const heading = node('h3','目标绩点反推','degree-headline');
     heading.prepend(icon('sliders'));
     const note = node('small','初值来自培养方案。若有免修或重修，可调整计绩学分。');
-    return box('degree-goal', box('degree-editor',heading,fieldsBox,note), forecast);
+    const element = box('degree-goal', box('degree-editor',heading,fieldsBox,note), forecast);
+    const snapshot = () => {
+      if (!target.value || !target.validity.valid) return '';
+      const text = '目标绩点 '+Number(target.value)+'。';
+      if (result.textContent === '—') return text;
+      return text+'按现有绩点 '+Number(gpa.value)+'、已计绩 '+Number(done.value)+' 学分估算，剩余 '+
+        Number(left.value)+' 计绩学分需平均达到 '+result.textContent+'，请核对上限。';
+    };
+    return {element,snapshot};
   }
 
   function degreeModules(groups) {
@@ -222,10 +232,13 @@ export const degreeView = String.raw`
       if (passed) audit.classList.add('passed');
       const header = main.querySelector('h2');
       const privateNote = box('degree-private',icon('privacy'),'隐私模式已隐藏学业数据');
+      const goal = degreeGoal(module,s,earned,gap);
+      const breakdown = degreeBreakdown(module,groups,courses);
       const section = box('degree-info desk-sensitive',
         degreeOverview(earned,required,gap),
-        degreeGoal(module,s,earned,gap),
-        degreeBreakdown(module,groups,courses));
+        goal.element,
+        degreeAdvisor(module,courses,groups,earned,required,goal,breakdown),
+        breakdown);
       const heading = box('degree-title',header);
       if (s.auditTime) heading.append(node('small','审核时间 ' + s.auditTime,'desk-sensitive'));
       heading.append(audit);
