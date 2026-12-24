@@ -166,6 +166,39 @@ export const campus = `<svg aria-hidden="true" class="campus" viewBox="0 0 850 2
 </svg>`;
 
 const art = {
+  receipt: [
+    '#b9afff', '#7867e6', '#5244b8', `
+    <g transform="rotate(-12 52 52)">
+      <path d="M28 21h54v61l-9-5-9 5-9-5-9 5-9-5-9 5z" fill="#6c55d3"/>
+      <path d="M24 17h54v61l-9-5-9 5-9-5-9 5-9-5-9 5z" fill="url(#freceipt)"/>
+      <path d="M35 34h30m-30 10h19M35 59h13m9 0h8" stroke="white" stroke-linecap="round" stroke-width="4"/>
+    </g>
+    <circle cx="74" cy="67" r="14" fill="#ffc363" stroke="#fff2bf" stroke-width="3"/>
+    <path d="m69 61 5 6 5-6m-5 6v7m-5-6h10m-10 3h10" stroke="#fff" fill="none" stroke-linecap="round" stroke-width="2.2"/>`,
+  ],
+  purse: [
+    '#8ee8cf', '#2bb298', '#167d73', `
+    <g transform="rotate(10 52 52)">
+      <rect x="16" y="32" width="70" height="47" rx="9" fill="#249884"/>
+      <rect x="19" y="29" width="58" height="35" rx="5" fill="#47bba3" transform="rotate(-15 19 29)"/>
+      <rect x="23" y="33" width="58" height="25" rx="5" fill="#ffdc82" transform="rotate(-14 23 33)"/>
+      <rect x="14" y="34" width="71" height="42" rx="9" fill="url(#fpurse)"/>
+      <path d="M14 60q26-24 71-21v25q0 12-10 12H24q-10 0-10-10z" fill="#fff" opacity=".14"/>
+      <rect x="62" y="47" width="28" height="18" rx="7" fill="#e9fff9"/>
+      <circle cx="71" cy="56" r="3.5" fill="#4fc5b4"/>
+    </g>`,
+  ],
+  savings: [
+    '#ffe598', '#f5ac3f', '#b97715', `
+    <g fill="#ed9936" stroke="#ffd573" stroke-width="2">
+      <path d="M12 44h45v26c0 14-45 14-45 0z"/>
+      <path d="M12 61c0 14 45 14 45 0M12 52c0 14 45 14 45 0" fill="none"/>
+      <ellipse cx="34.5" cy="43" rx="22.5" ry="10" fill="#ffecab"/>
+    </g>
+    <circle cx="65" cy="52" r="26" fill="#df8b29"/>
+    <circle cx="62" cy="49" r="25" fill="url(#fsavings)" stroke="#fff2bc" stroke-width="4"/>
+    <path d="m52 39 10 12 10-12M62 51v12m-8-12h16m-16 6h16" stroke="white" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+  ],
   honors: [
     '#baafff', '#8070ec', '#4839a7', `
     <g transform="rotate(-9 52 51)">

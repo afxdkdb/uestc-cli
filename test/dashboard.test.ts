@@ -2406,6 +2406,102 @@ it('links classroom gaps, cross-campus trips, sync recovery and the account chan
   `);
 });
 
+it('links spending charts to local transaction filters, keeping power and budget tools independent', {skip:!browser}, () => {
+  for (const w of [390,1440]) exerciseWorkspace(`
+    q('[data-view=bill]').click();
+    const tab = name=>q('[data-bill-view='+name+']').click();
+    const rows = ()=>document.querySelectorAll('.bill-table tbody tr').length;
+    const queries = ()=>requests.filter(x=>x==='/api/campus/bills').length;
+    const input = (field,value)=>{
+      field.value=value;
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    const load = q('.bill-query .primary');
+    const from = q('.bill-picker input');
+    tab('power');
+    expect(!field('bill-power').hidden && field('main').dataset.page==='bill','power tab changed global page');
+    input(q('.bill-share input'),'40.01');
+    expect(q('.bill-share').textContent.includes('10.01'),'power split');
+    tab('overview');
+    button('近 7 天',q('.bill-presets')).click();
+    expect(from.value==='2026-12-17' && !queries(),'shortcut queried without confirmation');
+    input(from,'2026-08-01');
+    load.click();
+    expect(!queries() && q('.bill-status').textContent.includes('93'),'oversized range');
+    button('本月',q('.bill-presets')).click();
+    load.click();
+    await ready(()=>q('.bill-ring circle'),'missing category chart');
+    expect(q('.bill-totals').textContent.includes('140.00') && !q('.bill-totals').textContent.includes('240.00'),'income counted as expense');
+    // Measure the final layout after the tabs, bars and ring have animated into place.
+    for (const animation of q('.bill').getAnimations({subtree:true})) animation.finish();
+    await ready(()=>q('#bill-overview').scrollWidth<=q('.bill').clientWidth+1,'wide chart');
+    const bars = q('.bill-columns');
+    expect(bars.children.length===7 && bars.textContent.includes('12-23'),'latest data');
+    q('.bill-plot .bill-month button').click();
+    expect(bars.textContent.includes('12-10'),'previous spending group');
+    bars.children[0].click();
+    expect(!field('bill-ledger').hidden && rows()===1,'bar did not filter expenses');
+    tab('overview');
+    q('.bill-key-row').click();
+    expect(rows()===7 && q('.bill-scope').textContent==='餐饮','category filter');
+    tab('overview');
+    q('.bill-ring circle:last-child').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    expect(rows()===7 && q('.bill-scope').textContent==='购物','ring filter');
+    tab('overview');
+    q('.bill-shop').click();
+    expect(rows()===7 && q('.bill-scope').textContent==='模拟食堂','merchant filter');
+    tab('overview');
+    q('.bill-calendar [aria-current=date]').click();
+    expect(rows()===2 && q('.bill-table').textContent.includes('充值'),'calendar missed incoming payment');
+    button('清除筛选',q('.bill-ledger')).click();
+    expect(rows()===12,'first page');
+    q('.bill-pages button:last-child').click();
+    expect(rows()===3,'second page');
+    input(q('.bill-search input'),'超市');
+    expect(rows()===7,'keyword filter');
+    const direction = q('.bill-search select');
+    direction.value='incoming';
+    direction.dispatchEvent(new Event('change',{bubbles:true}));
+    expect(q('.bill-rows .bill-zero'),'conflicting filters');
+    direction.value='all';
+    direction.dispatchEvent(new Event('change',{bubbles:true}));
+    tab('report');
+    input(q('.bill-budget input'),'200');
+    button('保存月预算',q('.bill-budget')).click();
+    expect(q('.bill-meter') && q('.bill-budget').textContent.includes('60.00') && q('.bill-totals').children.length===1,'budget');
+    tab('ledger');
+    expect(rows()===7 && q('.bill-search input').value==='超市','ledger filter lost');
+    tab('power');
+    expect(q('.bill-share input').value==='40.01' && queries()===1,'power draft or duplicate query');
+    field('deskPrivate').click();
+    expect(getComputedStyle(q('.bill .desk-sensitive')).display==='none' &&
+      getComputedStyle(q('.bill-private')).display!=='none','privacy mask');
+    field('deskPrivate').click();
+    tab('overview');
+    pages['/api/campus/bills']={bills:[]};
+    load.click();
+    await ready(()=>!load.disabled,'empty bills');
+    expect(q('.bill-empty') && !q('.bill-meter') && !q('.bill-table'),'stale charts or totals');
+    input(from,'2026-11-29');
+    pages['/api/campus/bills']={bills:[{商户:'模拟商户',交易时间:'2026-11-30',交易类型:'消费',交易金额:'-0.01'}]};
+    load.click();
+    await ready(()=>!load.disabled,'cross-month calendar');
+    q('.bill-calendar .bill-month button').click();
+    expect(q('.bill-calendar .heat-4').title.includes('2026-11-30'),'previous month');
+    tab('report');
+    q('#bill-report details summary').click();
+    input(q('#bill-report details input[type=text]'),'生活用品');
+    button('保存分类',q('#bill-report')).click();
+    expect(q('.bill-key-row').textContent.includes('生活用品'),'edited category');
+    expect(q('#bill-report details').open && q('#bill-report details input[type=text]').value==='生活用品','rule editor state');
+  `,w,`
+    pages['/api/campus/bills']={bills:[
+      ...Array.from({length:14},(_,i)=>({商户:i%2?'模拟超市':'模拟食堂',交易时间:'2026-12-'+(10+i),交易类型:'消费',交易金额:'-10'})),
+      {商户:'模拟充值',交易日期:'2026-12-23',交易类型:'充值',交易金额:'100'}
+    ]};
+  `);
+});
+
 it('limits spending estimates to usable data and keeps the previous range on failure', {skip:!browser}, () => {
   exerciseWorkspace(`
     q('[data-view=bill]').click();
