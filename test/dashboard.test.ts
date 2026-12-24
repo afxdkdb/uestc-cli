@@ -1237,6 +1237,96 @@ it('renders live planner meetings on add, repair, week change and removal', { sk
     'planner passed', ['--window-size=390,844', '--virtual-time-budget=4000']);
 });
 
+it('keeps the agenda, MOOC results, workflow pages and monthly annotations separate', { skip: !browser }, () => {
+  const mock = `<script nonce="${nonce}">
+    let failTodos = false;
+    const months = [];
+    window.fetch = async (url) => {
+      const {pathname, searchParams} = new URL(url, 'http://localhost');
+      let data = {};
+      const page = searchParams.get('page');
+      if (pathname === '/api/dashboard') data = {brief: ${JSON.stringify(snapshot.brief)}, health:'active', courses:[]};
+      if (pathname === '/api/campus/terms') data = [];
+      if (pathname === '/api/campus/mooc-courses') {
+        data = {courses: Array.from({length: page === '1' ? 20 : 1}, (_, i) =>
+          ({id:page+'-'+i, name:'课程'+i, instructors:['示例教师'+i]}))};
+      }
+      if (pathname === '/api/campus/mooc-todos') {
+        data = failTodos ? {} : {todos: Array(7).fill({title:'课堂练习'})};
+      }
+      if (pathname === '/api/campus/flows') {
+        data = {total:11, items:[{title:'申请'+page, statusCode:page === '2' ? 1 : 0}]};
+      }
+      if (pathname === '/api/campus/calendar-holidays') {
+        const month = searchParams.get('start').slice(0, 7);
+        months.push(month);
+        data = {items:[{date:month+'-01', isHoliday:false},
+          {date:month+'-04', shortDesc:'考试周'}, {date:month+'-03', shortDesc:'考试周'},
+          {date:'2000-01-01', shortDesc:'其他月份'}]};
+      }
+      return {ok:true, json:async () => ({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const wait = () => new Promise(resolve => setTimeout(resolve, 60));
+      const root = document.getElementById('view-plan');
+      const q = selector => root.querySelector(selector);
+      const count = selector => root.querySelectorAll(selector).length;
+      const check = (ok, detail) => { if (!ok) throw Error(detail); };
+      const choose = id => q('[aria-controls="plan-'+id+'"]').click();
+      const load = async id => {
+        choose(id);
+        q('#plan-'+id+' .service-cover button').click();
+        await wait();
+      };
+      try {
+        await wait();
+        document.querySelector('[data-view=plan]').click();
+        await wait();
+        const agenda = q('#plan-agenda #deskContent');
+        check(agenda && count('.plan-nav button') === 4, 'agenda');
+        await load('mooc');
+        check(count('.mooc-course') === 6 && q('#plan-agenda').hidden, 'course preview');
+        q('.mooc-toggle').click();
+        check(count('.mooc-course') === 20, 'expand courses');
+        q('.mooc-results button:last-child').click();
+        await wait();
+        check(count('.mooc-course') === 21, 'next course page');
+        const query = q('.mooc-query input');
+        query.value = '教师19';
+        query.dispatchEvent(new Event('input'));
+        check(count('.mooc-course') === 1, 'teacher search');
+        q('.mooc-tabs button:last-of-type').click();
+        check(!q('.mooc-tasks').hidden && count('.mooc-tasks article') === 7, 'todos');
+        await load('flows');
+        q('.flow-bar button:last-child').click();
+        await wait();
+        check(q('.flow-list .is-done').textContent.includes('申请2'), 'workflow page');
+        await load('official');
+        check(count('.official-entry') === 2 && !q('.official-list').textContent.includes('上班'), 'group by day');
+        q('[data-date$="-04"]').click();
+        check(count('.official-entry:not([hidden])') === 1 && q('.official-entry:not([hidden])').textContent.includes('考试周'), 'day selection');
+        q('.official-nav button:nth-of-type(2)').click();
+        await wait();
+        q('.official-nav button:last-child').click();
+        await wait();
+        check(months.length === 3 && months[0] !== months[1] && months[0] === months[2], 'month navigation');
+        choose('mooc');
+        check(query.value === '教师19' && !q('.mooc-tasks').hidden, 'return to MOOC');
+        failTodos = true;
+        await load('mooc');
+        check(q('.mooc-warning').textContent && !q('.mooc-results').hidden && count('.mooc-course') === 1, 'partial failure');
+        choose('agenda');
+        check(!q('#plan-agenda').hidden && q('#deskContent') === agenda, 'return to agenda');
+        document.body.textContent = 'plan passed';
+      } catch (e) { document.body.textContent = e.message; }
+    });
+  </script>`;
+  checkInBrowser(renderDashboardHtml({ nonce }).replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'plan passed', ['--virtual-time-budget=5000', '--window-size=390,844']);
+});
+
 it('keeps learning panels mounted and pages the last submitted course query', { skip: !browser }, () => {
   const mock = `<script nonce="${nonce}">
     const learningCalls = [];

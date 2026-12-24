@@ -1,3 +1,4 @@
+import { planView } from './planView.js';
 import { learningView } from './learningView.js';
 import { campusNavigation, navigationRuntime } from './campusNavigation.js';
 import { accountView } from './accountView.js';
@@ -436,7 +437,7 @@ ${navigation.directory}
       <div id="allExamsList"></div>
     </article>
   </section>
-  ${staticSnapshot?'':'<section class="view tool-page card" id="view-grade"></section><section class="view tool-page card" id="view-plan"></section><section class="view tool-page card" id="view-bill"></section>'}
+  ${staticSnapshot?'':'<section class="view tool-page card" id="view-grade"></section>' + planView + '<section class="view tool-page card" id="view-bill"></section>'}
   <section class="view" id="view-power">
     <div class="grid-2">
       <div class="stack">
@@ -1641,6 +1642,7 @@ ${bootstrapCode}
     if (key !== 'schedule') desk?.expandWeek(false);
     if (key !== 'inbox') desk?.closeEmbedded();
     else if (anchor) desk?.showFeedChannel(anchor);
+    if (key === 'plan') desk?.selectPlanPart('plan-agenda');
     desk?.toolPage(key);
     if (key === 'schedule') { fitTimetable(); desk?.centerToday(); desk?.drawTime(); }
     if (scroll) {

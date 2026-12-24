@@ -74,24 +74,8 @@ export const campusStyle = String.raw`
   html[data-side=top] .headbar { gap:7px }
   html[data-side=top] #mainNav button { padding-inline:5px }
 }
-.page-guide {display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;margin-bottom:var(--gap)}
-.page-guide button {display:flex;align-items:center;gap:7px;border-radius:11px;padding:9px 14px;
-  font-size:14px;font-weight:600;background:var(--surface);color:var(--sub);border:1px solid var(--border)}
-.tool-page .page-guide button {background:var(--surface-alt);border-color:transparent}
-.page-guide button:after {content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
-  transform:translateY(-2px) rotate(45deg);opacity:.72}
-.page-guide button:is(:hover,:focus-visible) {background:var(--accent-soft);color:var(--accent-text)}
 .campus-app [data-jump-label],.campus-app #termExams {scroll-margin-top:calc(var(--bar) + 16px)}
 .campus-app [data-jump-label]:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-@media(max-width:860px){
-  .page-guide {gap:6px}
-  .page-guide button {padding:9px 10px;font-size:13px}
-  .page-guide button:after {display:none}
-}
-@media(prefers-reduced-motion:no-preference){
-  .page-guide button {transition:background-color .2s,color .2s,transform .2s var(--ease-spring)}
-  .page-guide button:active {transform:scale(.96)}
-}
 /* A short launch area, four live figures and a week at a glance. */
 .welcome-grid {display:grid;grid-template-columns:minmax(0,1.98fr) minmax(304px,1fr);gap:var(--gap);margin:var(--gap) 0}
 #main[data-page=today] .welcome-grid .hero {margin:0;padding:24px 28px;min-height:188px;border-radius:var(--round)}

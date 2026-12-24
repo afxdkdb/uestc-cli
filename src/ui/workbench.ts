@@ -1,6 +1,16 @@
 export const workbench = String.raw`
   const pageTools = ['plan', 'grade', 'bill'];
   let activeTool = '';
+  const planTabs = $('view-plan').querySelectorAll('.plan-nav button');
+  function selectPlanPart(id) {
+    for (const tab of planTabs) {
+      const target = tab.getAttribute('aria-controls');
+      $(target).hidden = target !== id;
+      tab.setAttribute('aria-pressed', String(target === id));
+    }
+  }
+  for (const tab of planTabs) tab.onclick = () => selectPlanPart(tab.getAttribute('aria-controls'));
+
   function toolPage(key) {
     if (modal.open || !state.brief) return;
     if (!pageTools.includes(key)) {
@@ -14,10 +24,8 @@ export const workbench = String.raw`
     }
     activeTool = view = key;
     fetchId++;
-    const target = $('view-' + key);
-    const guide = target.querySelector('.page-guide');
-    if (guide) guide.after(main);
-    else target.prepend(main);
+    const target = key === 'plan' ? $('plan-agenda') : $('view-' + key);
+    target.prepend(main);
     main.replaceChildren(node('h2', titles[key]));
     panels[key]();
   }
