@@ -925,27 +925,39 @@ ${bootstrapCode}
     function add(art, tone, label, value, unit, sub, page, anchor) {
       const masked = (art === 'card' || art === 'power') && document.documentElement.classList.contains('private');
       const note = art === 'card' ? '余额已隐藏' : '电量已隐藏';
+      const pending = desk?.pendingModules.has(art === 'mail' ? 'inbox' : art);
+      const waiting = pending && value == null;
+      value ??= art === 'power' ? '暂无数据' : missing;
       const small = typeof value === 'string' && /[^0-9.]/.test(value);
+      let figure;
+      if (masked) {
+        figure = el('span', { className: 'privacy-dots', 'aria-hidden': 'true' },
+          Array.from({ length: 5 }, () => el('i')));
+      } else if (waiting) {
+        // The status above the figure already announces the refresh.
+        figure = el('span', { className: 'kpi-val kpi-wait', 'aria-hidden': 'true' },
+          Array.from({ length: 3 }, () => el('i')));
+      } else {
+        figure = el('span', { className: 'kpi-val' + (small ? ' small' : '') }, [
+          String(value),
+          unit ? named('small', '', unit) : null,
+        ]);
+      }
       const tile = el(
         'button',
         { className: 'tile ' + tone, 'data-go': page, 'data-target': anchor, title: label + ' · ' + (masked ? note : sub) },
         [
           text('kpi-label', label),
-          masked ? el('span', { className: 'privacy-dots', 'aria-hidden': 'true' },
-            Array.from({length: 5}, () => el('i'))) : el('span', { className: 'kpi-val' + (small ? ' small' : '') }, [
-            String(value),
-            unit ? named('small', '', unit) : null,
-          ]),
+          figure,
           masked ? el('span', { className: 'privacy-note' }, [icon('privacy'), note]) : text('kpi-sub', sub),
           $('art-' + art).content.firstElementChild.cloneNode(true),
         ]
       );
-      const pending=desk?.pendingModules.has(({mail:'inbox'})[art] || art);
-      if(pending) tile.classList.add('updating');
+      if (pending) tile.classList.add('updating');
       tile.dataset.originalTitle = tile.title;
       target.append(tile);
       if (!masked && !small) {
-        animateFigure(tile.querySelector('.kpi-val'), 'kpi:' + art, value, unit);
+        animateFigure(figure, 'kpi:' + art, value, unit);
       }
       desk?.markTile(tile,art);
       if (!masked) desk?.tileDetail(tile,art,value);
@@ -963,7 +975,7 @@ ${bootstrapCode}
       'power',
       'purple',
       '宿舍剩余电量',
-      p?.remainingEnergyKwh?.toFixed(1) ?? '暂无数据',
+      p?.remainingEnergyKwh?.toFixed(1),
       p ? '度' : '',
       powerNote,
       'power'
@@ -972,7 +984,7 @@ ${bootstrapCode}
       'card',
       'blue',
       '一卡通余额',
-      c?.balanceCny?.toFixed(2) ?? missing,
+      c?.balanceCny?.toFixed(2),
       c?.balanceCny != null ? '元' : '',
       c ? '卡状态 · ' + (c.statusText || '未获取') : '查看卡片详情',
       'power',
@@ -997,7 +1009,7 @@ ${bootstrapCode}
       'mail',
       'green',
       '未读消息',
-      i?.unreadMessages ?? missing,
+      i?.unreadMessages,
       i ? '条' : '',
       i ? '邮件 ' + i.unreadEmails + ' 封 · 待办 ' + i.todoCount + ' 项' : '查看校园收件箱',
       'inbox'

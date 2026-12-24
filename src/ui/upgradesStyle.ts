@@ -60,23 +60,20 @@ export const upgradesStyle = String.raw`
 .tt-table td.today-col {
   background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
 }
-.tile.updating .kpi-val.small {
-  background: var(--surface);
-  color: transparent;
-  width: 46%;
-  border-radius: 8px;
-  opacity: 0.65;
+.tile.updating .tile-stamp { color: var(--ink); }
+.kpi-val.kpi-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.21em;
+  height: 1.18em;
+  color: var(--ink);
 }
-.tile.updating::after {
-  content: '';
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  height: 3px;
-  bottom: 4px;
-  border-radius: 10px;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  background-size: 200% 100%;
+.kpi-wait i {
+  width: 0.24em;
+  height: 0.24em;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.65;
 }
 .mini-trend {
   position: absolute;
@@ -358,9 +355,9 @@ export const upgradesStyle = String.raw`
   .kpi-val.changed {
     animation: campus-enter 0.35s var(--ease-out);
   }
-  .tile.updating::after {
-    animation: campus-load 1.2s linear infinite;
-  }
+  .kpi-wait i { animation: kpi-pulse 1.2s ease-in-out infinite; }
+  .kpi-wait i:nth-child(2) { animation-delay: 0.14s; }
+  .kpi-wait i:nth-child(3) { animation-delay: 0.28s; }
   .distribution span {
     transition: height var(--t-data) var(--ease-out), opacity var(--t-hover) var(--ease-out);
   }
@@ -374,10 +371,9 @@ export const upgradesStyle = String.raw`
       transform: none;
     }
   }
-  @keyframes campus-load {
-    to {
-      background-position: -200% 0;
-    }
+  @keyframes kpi-pulse {
+    0%, 65%, 100% { opacity: 0.42; transform: none; }
+    32% { opacity: 0.95; transform: translateY(-0.12em); }
   }
 }
 #nowStrip .todo-actions {
