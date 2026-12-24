@@ -154,7 +154,7 @@ it('checks only the saved account balance on demand without enabling chat or dis
   bot.clear();
 });
 
-it('keeps desktop credentials encrypted across updates, isolates users, and requires a new opt-in', async () => {
+it('restores encrypted desktop choices across updates and preserves suspensions and account boundaries', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'campus-credential-'));
   try {
     const device = randomBytes(32).toString('hex');
@@ -174,7 +174,7 @@ it('keeps desktop credentials encrypted across updates, isolates users, and requ
     };
     const bot = createAssistant(call);
     const storage = setup();
-    const set = { op: 'set', enabled: true, model: 'deepseek-v4-pro' };
+    const set = { op: 'set', enabled: true, analyze: false, model: 'deepseek-v4-pro' };
     const request = encode({ ...set, sealed: await seal(bot, credential) });
     assert.ok(!request.toString().includes(credential));
     await assert.rejects(bot.request('one', owner, encode({ ...set, key: credential }), storage));
@@ -198,14 +198,40 @@ it('keeps desktop credentials encrypted across updates, isolates users, and requ
     assert.equal(readFileSync(path, 'utf8'), raw);
     const check = encode({ op: 'status' });
     const restored = await updated.request('two', owner, check, setup());
-    assert.ok(restored.configured && !restored.enabled && restored.encrypted);
+    assert.ok(restored.configured && restored.enabled && restored.encrypted && !restored.analyze);
     assert.equal(restored.model, set.model);
     assert.ok(!JSON.stringify(restored).includes(credential));
-    await updated.request('two', owner, encode({ op: 'ask', question: 'test' }), setup());
+    await updated.request('two', owner, encode({ op: 'ask', question: 'test', context: 'private' }), setup());
     assert.equal(calls, 0);
     await updated.request('two', owner, encode({ op: 'balance' }), setup());
     assert.equal(calls, 1);
+    updated.clear();
+    assert.equal((await updated.request('two', owner, check, setup())).enabled, false);
+    await updated.request('two', owner, encode({ ...set, analyze: true }), setup());
+    updated.clear();
+    const enabled = await updated.request('three', owner, check, setup());
+    assert.ok(enabled.analyze && enabled.enabled && enabled.model === set.model);
+    await updated.request('two', owner, encode({ ...set, enabled: false }), setup());
+    assert.equal((await updated.request('three', owner, check, setup())).enabled, false);
+    updated.clear();
+    assert.equal((await updated.request('two', owner, check, setup())).enabled, false);
+    // A legacy record proves possession of the key but carries no consent flags.
+    storage.save({ key: credential, model: set.model, id: 'old-version' });
+    const legacy = await updated.request('two', owner, check, setup());
+    assert.ok(legacy.configured && !legacy.enabled && !legacy.analyze);
     await updated.request('two', owner, encode(set), setup());
+    updated.clear();
+    assert.equal((await updated.request('two', owner, check, setup())).enabled, true);
+    assert.equal(calls, 1);
+    for (const status of [401, 402, 403]) {
+      const unavailable = createAssistant(async () => new Response('', { status }));
+      await unavailable.request('one', owner, encode(set), setup());
+      const failed = await unavailable.request('one', owner, encode({ op: 'ask', question: 'test' }), setup());
+      assert.equal(failed.enabled, false);
+      unavailable.clear();
+      assert.equal((await unavailable.request('two', owner, check, setup())).enabled, false);
+      unavailable.clear();
+    }
     await updated.request('one', owner, encode({ op: 'forget' }), setup());
     assert.equal((await updated.request('two', owner, check, setup())).configured, false);
     assert.equal(readdirSync(dir).length, 0);
