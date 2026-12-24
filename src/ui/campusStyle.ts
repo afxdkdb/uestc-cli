@@ -134,9 +134,6 @@ export const campusStyle = String.raw`
 .campus-app #view-inbox > .grid-2 {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .campus-app #view-inbox > .grid-2 .stack {min-width:0}
 .campus-app .tool-page > #deskContent > h2:first-child {display:none}
-#view-bus #routes {max-width:100%}
-#view-bus #fullBusList {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:18px}
-#view-bus #fullBusList > * {margin:0}
 .day-board {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(330px,1fr);gap:var(--gap);margin-bottom:var(--gap)}
 .day-board .card {padding:18px 21px;min-width:0}
 .day-board .section-head {margin:0 0 13px}

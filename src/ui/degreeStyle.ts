@@ -110,7 +110,11 @@ html.private .degree-private, .degree-loading, .degree-blank:not([hidden]) {
 .degree-module.major { background:color-mix(in srgb,var(--accent-soft) 48%,var(--surface)); border-radius:14px; border:0 }
 .degree-module.minor { padding-left:34px }
 .degree-module-id { min-width:34px; min-height:34px; padding:2px 5px; justify-content:center; border-radius:11px; background:var(--sky); color:var(--sky-ink); font-size:13px; font-weight:650 }
-.degree-module.major .degree-module-id { background:var(--surface); color:var(--accent-text) }
+.degree-module-id[data-level=group] { background:var(--accent-soft); color:var(--accent-text) }
+.degree-module-id[data-level=section] { background:var(--rose); color:var(--danger) }
+.degree-module-id[data-level="2"] { background:var(--mint); color:var(--ok) }
+.degree-module-id[data-level="3"] { background:var(--sun); color:var(--warn) }
+.degree-module-id[data-level="4"] { background:var(--cyan); color:var(--cyan-ink) }
 .degree-module-copy { display:grid; gap:3px; overflow-wrap:anywhere }
 .degree-module-copy strong { font-weight:650; font-size:15px }
 .degree-module-copy small { font-size:12px; color:var(--sub) }

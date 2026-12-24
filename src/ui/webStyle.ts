@@ -1,3 +1,5 @@
+import { shuttleStyle } from './shuttleStyle.js';
+import { tripStyle } from './tripStyle.js';
 import { degreeStyle } from './degreeStyle.js';
 import { campusStyle } from './campusStyle.js';
 import { assistantStyle } from './assistantStyle.js';
@@ -168,6 +170,8 @@ html.week-only { overflow:hidden }
   #campusFeed .feed-open { padding:11px 0 11px 10px }
   #campusFeed .feed-later { padding:8px 5px; min-height:40px }
 }
+${shuttleStyle}
+${tripStyle}
 ${degreeStyle}
 .query-tray:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; z-index:60;
   bottom:calc(25px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); position:fixed; padding:9px;
