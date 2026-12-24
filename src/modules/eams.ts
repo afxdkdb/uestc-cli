@@ -1,5 +1,6 @@
 import { examDay, isActiveExam } from './examData.js';
-import { electionResults, type EamsElectLogItem } from './elect-results.js';
+import type { EamsElectLogItem } from './elect-results.js';
+import { reconcileElections, type ElectionTable } from './elect-schedules.js';
 export type { EamsElectLogItem } from './elect-results.js';
 import type { UestcAuth } from '../auth/idas.js';
 import {
@@ -1667,15 +1668,69 @@ export class EamsService {
     return { semesterId, count: items.length, items };
   }
 
-  async getElectResults(options: { semesterId?: string; signal?: AbortSignal } = {}) {
+  private electionCache?: { owner: string; checkedAt: number; tables: ElectionTable[]; catalogRead: boolean };
+
+  private async electionSchedules(semesterId: string, owner: string, check: () => void,
+                                  reuse: boolean, signal?: AbortSignal) {
+    const recent = this.electionCache;
+    const age = recent ? Date.now() - recent.checkedAt : -1;
+    if (reuse && recent?.owner === owner && age >= 0 && age < 3 * 60_000 &&
+        recent.tables.some(t => t.semesterId === semesterId)) return recent;
+
+    let terms = this.auth.getCachedSemesters()?.items;
+    if (!terms?.length) {
+      try {
+        terms = await this.listSemesters();
+      } catch (error) {
+        check();
+        if (stopsAcademicBatch(error) || (error instanceof AppError && /HTTP 429/.test(error.message))) throw error;
+        terms = this.auth.getCachedSemesters(Infinity)?.items;
+      }
+    }
+    const ids = new Map<string, string>();
+    for (const term of terms || []) {
+      if (/^\d{1,10}$/.test(term.id)) ids.set(term.id,term.label);
+    }
+    const catalogRead = ids.has(semesterId);
+    if (!catalogRead) ids.set(semesterId, semesterId);
+    const tables: ElectionTable[] = [];
+    // Sequential previews keep the portal's term selection consistent and never
+    // replace the dashboard's active timetable. Only retain fields needed here.
+    for (const [id,label] of ids) {
+      check();
+      let courses: ElectionTable['courses'] = null;
+      try {
+        const table = await this.getSchedule({ semesterId:id, preview:true, refresh:true,
+          ...(signal ? {signal} : {}) });
+        check();
+        if (table.semesterId === id && !table.fromCache && table.courses.length) {
+          courses = table.courses.map(({courseId,courseName,teacher,room}) => ({courseId,courseName,teacher,room}));
+        }
+      } catch (error) {
+        check();
+        if (stopsAcademicBatch(error) || (error instanceof AppError && /HTTP 429/.test(error.message))) throw error;
+      }
+      tables.push({semesterId:id,label,courses});
+    }
+    check();
+    this.electionCache = {owner,checkedAt:Date.now(),tables,catalogRead};
+    return this.electionCache;
+  }
+
+  async getElectResults(options: { semesterId?: string; signal?: AbortSignal; reuseSchedules?: boolean } = {}) {
     const owner = this.auth.getPrincipal();
+    options.signal?.throwIfAborted();
+    if (!owner) throw new AppError('unauthenticated', '请登录同一校园账号后查询');
     const check = () => {
       options.signal?.throwIfAborted();
-      if (!owner || owner !== this.auth.getPrincipal()) throw new AppError('unauthenticated', '请登录同一校园账号后查询');
+      if (owner !== this.auth.getPrincipal()) throw new AppError('unauthenticated', '请登录同一校园账号后查询');
     };
-    check();
     const semesterId = await this.resolveSemesterId(options.semesterId);
     if (!/^\d{1,10}$/.test(semesterId)) throw new AppError('input', '学期编号无效');
+    check();
+    const { tables, catalogRead } = await this.electionSchedules(
+      semesterId, owner, check, !!options.reuseSchedules, options.signal
+    );
     const history: EamsElectLogItem[] = [];
     let complete = false, expected: number | undefined;
     try {
@@ -1695,20 +1750,10 @@ export class EamsService {
       }
     } catch (error) {
       check();
-      if (stopsAcademicBatch(error)) throw error;
+      if (stopsAcademicBatch(error) || (expected === undefined && !tables.some(t => t.courses))) throw error;
     }
     check();
-    let courses: CourseItem[] | null = null;
-    try {
-      const table = await this.getSchedule({ semesterId, preview: true, refresh: true,
-        ...(options.signal ? { signal: options.signal } : {}) });
-      if (table.semesterId === semesterId && !table.fromCache) courses = table.courses;
-    } catch (error) {
-      check();
-      if (stopsAcademicBatch(error) || expected === undefined) throw error;
-    }
-    check();
-    return electionResults(semesterId, expected === undefined ? null : history, courses, complete);
+    return reconcileElections(semesterId, tables, expected === undefined ? null : history, complete, catalogRead);
   }
 
   async getRestudyApplies(options: { semesterId?: string } = {}): Promise<{
@@ -2034,6 +2079,14 @@ export function parseEamsElectLogs(html: string, principal?: string): EamsElectL
   const modeIdx = idx('选课方式');
   const studyIdx = idx('修读类别');
   const timeIdx = idx('选课时间');
+  const yearIdx = table.headers.indexOf('学年');
+  const termIdx = table.headers.findIndex(h => /^(学年学期|学期|学期编号|学期ID)$/i.test(h.trim()));
+  const semesterOf = (row: string[]) => {
+    const value = row[termIdx]?.trim();
+    if (!value) return {};
+    const year = row[yearIdx]?.trim();
+    return { semester: year && !value.includes(year) ? year + '-' + value : value };
+  };
   // Keep only the role. Neither the operator's account nor their IP leaves this parser.
   const actorIdx = table.headers.findIndex(h => /操作(?:者|人)?[账帐][号户]/.test(h));
   const actor = (raw = ''): EamsElectLogItem['actor'] => {
@@ -2042,6 +2095,7 @@ export function parseEamsElectLogs(html: string, principal?: string): EamsElectL
   };
   return table.rows
     .map((row) => ({
+      ...semesterOf(row),
       actor: actor(row[actorIdx]),
       courseNo: noIdx >= 0 ? row[noIdx] ?? '' : '',
       courseName: nameIdx >= 0 ? row[nameIdx] ?? '' : '',

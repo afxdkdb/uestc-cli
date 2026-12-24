@@ -215,13 +215,36 @@ html.private .mail-connect input[type='text'] {
   background:var(--action); color:white; font-size:14px; min-height:40px; padding-inline:16px;
 }
 .election-refresh svg {width:17px;height:17px}
-.election-filters:not([hidden]) { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px; }
+.election-coverage {
+  padding:11px 15px; background:var(--surface-alt); border-radius:14px;
+  font-size:13px; color:var(--sub);
+}
+.election-coverage summary {cursor:pointer;color:var(--accent-text);font-weight:650}
+.election-terms {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,176px),1fr));gap:7px;margin-top:10px}
+.election-terms > div {display:flex;align-items:center;justify-content:space-between;background:var(--surface);padding:8px;border-radius:9px}
+.election-terms b {font-size:12px;color:var(--ink)}
+.election-missing {--soft:var(--surface-alt); --ink:var(--sub)}
+.election-groups:not([hidden]) {
+  display:flex; width:fit-content; max-width:100%; padding:4px; background:var(--surface-alt); border-radius:14px;
+}
+.election-groups button {font-size:13px;padding:8px 14px;min-height:36px;line-height:1.5;background:none}
+.election-groups button[aria-pressed=true] {
+  color:var(--accent-text); background:var(--surface); box-shadow:0 2px 7px #34417514;
+}
+.election-elsewhere:not([hidden]) {display:grid;gap:7px;min-width:0}
+.election-elsewhere button {
+  display:flex;align-items:center;gap:9px;background:var(--accent-soft);color:var(--accent-text);text-align:left;
+  overflow-wrap:anywhere;font-size:13px;padding:13px;min-width:0
+}
+.election-elsewhere .ic {flex:none;width:17px;height:17px}
+.election-elsewhere .ic:last-child {margin-left:auto}
+.election-filters:not([hidden]) { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:7px; }
 .election-filters .election-filter {
   display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:62px;
-  padding:10px 13px; border-radius:14px; background:var(--soft); color:var(--ink);
+  padding:9px 8px; border-radius:14px; background:var(--soft); color:var(--ink);
   font-size:14px; font-weight:600; border:2px solid transparent; transition:transform .16s, border-color .16s;
 }
-.election-filter b {font-size:22px; font-variant-numeric:tabular-nums}
+.election-filter b {font-size:20px; font-variant-numeric:tabular-nums}
 .election-filter[aria-pressed=true] {border-color:currentColor}
 .election-list { min-width:0; }
 .election-row {border-bottom:1px solid var(--border)}
@@ -251,8 +274,9 @@ html.private .mail-connect input[type='text'] {
   .election-row[open] .election-history {animation:rise .2s ease-out}
 }
 @keyframes election-turn {to {transform:rotate(360deg)}}
-@media(max-width:920px) {
-  .election-filters:not([hidden]) {grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+@media(max-width:980px) {
+  .election-filters:not([hidden]) {grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+  .election-filter[data-status=unavailable] {grid-column:span 2}
   .election-filters .election-filter {min-height:46px;padding:6px 10px;font-size:13px}
   .election-filter b {font-size:18px}
 }
@@ -261,9 +285,12 @@ html.private .mail-connect input[type='text'] {
   #main[data-page=today] .actions:has(#electResults):has(#btnSync[hidden]) .btn {flex:1;padding-inline:5px}
   #main[data-page=today] .actions:has(#electResults) #status {grid-column:1/-1}
   .election-bar {grid-template-columns:minmax(0,1fr) auto;gap:7px}
-  .election-bar input {grid-column:1/-1;grid-row:2}
+  .election-bar > :is(.cselect,select) {grid-column:1/-1;grid-row:1;width:100%}
+  .election-bar input {grid-column:1;grid-row:2}
   .election-bar .election-refresh {padding-inline:10px;font-size:13px}
+  .election-groups button {padding:6px 9px;font-size:12px}
   .election-filters .election-filter {padding:5px 3px;gap:3px;justify-content:center;flex-wrap:wrap;font-size:12px}
+  .election-filters .election-filter:not([data-status=unavailable]) {flex-direction:column;line-height:1.3}
   .election-row summary {padding:14px 4px;gap:7px}
   .election-status {font-size:12px; padding:5px 7px}
   .election-info {font-size:14px}

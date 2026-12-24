@@ -8,17 +8,18 @@ export const electResultsView = String.raw`
     const live = () => seq === fetchId && account === owner && !layout.private && view === 'elections';
     const statusTypes = [
       ['all','全部','purple'], ['selected','已选中','green'], ['pending','待确认','blue'],
-      ['dropped','系统退课','c5'], ['withdrawn','本人退课','c6'], ['review','待核对','yellow']
+      ['dropped','系统退课','c5'], ['withdrawn','本人退课','c6'], ['review','待核对','yellow'],
+      ['unavailable','课表未获取','election-missing']
     ];
     const scope = select([], '', '选课结果学期');
-    const refresh = btn('刷新结果', () => termsFailed ? open('elections') : load(), 'election-refresh');
+    const refresh = btn('刷新结果', () => termsFailed && !previous ? open('elections') : load(), 'election-refresh');
     refresh.prepend(icon('refresh'));
     const search = inp('search', '', {placeholder:'搜索课程或课序号','aria-label':'搜索选课结果'});
     const toolbar = box('election-bar', scope, search, refresh);
     const feedback = node('p', '正在加载教务学期…', 'desk-help');
     feedback.setAttribute('role','status');
     const filters = box('election-filters'), list = box('election-list');
-    const source = help('按课序号核对个人课表和选课日志。结果分批更新，以教务系统最终公布为准。');
+    const source = help('按完整课序号核对各学期课表。切换学期可复用 3 分钟内的课表，刷新结果会重新读取。最终结果以教务系统为准。');
     const alternate = el('details', {className:'election-local'}, [node('summary', '打开教务网页或粘贴记录核对')]);
     const school = (path, title) => el('a', {className:'link', text:title, target:'_blank', rel:'noopener noreferrer',
       href:'https://eams.uestc.edu.cn/eams/'+path});
@@ -35,6 +36,9 @@ export const electResultsView = String.raw`
         const result = module.localElectionResults(term, raw, schedule, state.brief?.principal || '');
         pasted.value = table.value = localNote.textContent = search.value = '';
         items = result.items;
+        unknown = otherCourses = [];
+        unassigned = false;
+        showCoverage([]);
         previous = null;
         filter = 'all';
         search.disabled = filters.hidden = alternate.open = false;
@@ -48,16 +52,70 @@ export const electResultsView = String.raw`
     alternate.append(help('先登录学校教务系统，再打开以下页面。复制同一学期的选课日志和课表，粘贴内容仅在本页处理。'),
       flex(school('login.action','教务登录'),school('stdElectLog!search.action','选课日志'),school('courseTableForStd.action','个人课表')),
       pasted, table, localNote, flex(compare,btn('清空',()=>{pasted.value = table.value = localNote.textContent = '';})));
-    const area = box('desk-sensitive election-area', toolbar, feedback, alternate, filters, list, source);
+    const coverage = el('details', {className:'election-coverage'});
+    const groups = box('election-groups');
+    const elsewhere = box('election-elsewhere');
+    const note = node('div','','desk-help');
+    const area = box('desk-sensitive election-area', toolbar, feedback, coverage, alternate,
+      groups, note, filters, elsewhere, list, source);
     main.append(area);
     modal.addEventListener('close', () => {
       pasted.value = table.value = '';
       area.remove();
     }, {once:true});
-    let items = [], filter = 'all', previous = null, termsFailed = false;
+    let items = [], unknown = [], otherCourses = [], filter = 'all', previous = null, termsFailed = false;
+    let unassigned = false;
+    const currentGroup = btn('', () => group(false));
+    const unknownGroup = btn('', () => group(true));
+    groups.append(currentGroup,unknownGroup);
+    function group(value) {
+      unassigned = value;
+      filter = 'all';
+      draw();
+    }
+    function showCoverage(schedules) {
+      coverage.replaceChildren();
+      coverage.hidden = !schedules.length;
+      if (coverage.hidden) return;
+      const read = schedules.filter(t=>t.read).length;
+      const summary = node('summary','已获取课表 '+read+' / '+schedules.length+' 个学期'+
+        (read<schedules.length?' · '+(schedules.length-read)+' 个学期未获取':''));
+      const grid = box('election-terms');
+      for (const t of schedules) {
+        const row = box(t.read?'green':'election-missing',node('span',t.label),
+          node('b',t.read?t.count+' 门':'课表未获取'));
+        grid.append(row);
+      }
+      coverage.append(summary,grid);
+    }
     function draw() {
       const q = search.value.trim().normalize('NFKC').toLowerCase();
-      const matching = items.filter(r => (r.courseName+' '+r.courseNo).normalize('NFKC').toLowerCase().includes(q));
+      const matches = r => (r.courseName+' '+r.courseNo).normalize('NFKC').toLowerCase().includes(q);
+      const local = items.filter(matches);
+      const unresolved = unknown.filter(matches);
+      groups.hidden = !unknown.length;
+      currentGroup.textContent = '所选学期 '+local.length;
+      unknownGroup.textContent = '学期未明确 '+unresolved.length;
+      currentGroup.setAttribute('aria-pressed',String(!unassigned));
+      unknownGroup.setAttribute('aria-pressed',String(unassigned));
+      note.hidden = !unassigned;
+      note.textContent = '这些操作记录未能归入唯一学期，不计入所选学期。展开课程可查看原因。';
+      elsewhere.replaceChildren();
+      const links = q ? otherCourses.filter(matches) : [];
+      for (const id of new Set(links.map(row=>row.semesterId))) {
+        const target = [...scope.options].find(option=>option.value===id);
+        if (!target) continue;
+        const hits = links.filter(row=>row.semesterId===id);
+        const label = hits.length===1 ? hits[0].courseName+' · '+hits[0].courseNo : hits.length+' 门课程';
+        const link = btn('',()=>{
+          scope.value = id;
+          changeTerm(true);
+        });
+        link.append(icon('calendar'),node('span',label+' 在 '+target.textContent+' 的课表中'),icon('right'));
+        elsewhere.append(link);
+      }
+      elsewhere.hidden = !elsewhere.childElementCount;
+      const matching = unassigned ? unresolved : local;
       list.replaceChildren();
       for (const button of filters.children) {
         const key = button.dataset.status;
@@ -87,8 +145,9 @@ export const electResultsView = String.raw`
         details.append(timeline);
         list.append(details);
       }
-      if (!list.children.length) list.append(help(items.length
-        ? '没有匹配的课程，请更换筛选条件。' : '本次未查到课程记录，请确认学期或稍后刷新。'));
+      if (!list.children.length && elsewhere.hidden) list.append(help(!unassigned && q && unresolved.length
+        ? '「学期未明确」中有匹配记录，可切换查看。' : matching.length
+        ? '当前状态下没有匹配的课程。' : '未查到匹配记录，请检查学期或关键词。'));
     }
     for (const [key,label,tone] of statusTypes) {
       const choice = btn('', () => { filter = key; draw(); }, 'election-filter '+tone);
@@ -102,31 +161,47 @@ export const electResultsView = String.raw`
       refresh.lastChild.textContent = value ? '正在核对' : '刷新结果';
       filters.hidden = value;
     }
-    async function load() {
+    async function load(reuse=false, keepQuery=false) {
       const term = scope.value;
       if (previous?.semesterId !== term) {
         previous = null;
         filter = 'all';
-        search.value = '';
+        if (!keepQuery) search.value = '';
       }
       loading(true);
-      feedback.textContent = '正在核对该学期的选课日志和个人课表…';
+      groups.hidden = note.hidden = coverage.hidden = elsewhere.hidden = true;
+      feedback.textContent = reuse ? '正在核对所选学期…' : '正在获取各学期课表，随后核对选课日志…';
       list.replaceChildren();
       try {
-        const result = await apiGet('/api/campus/elect-results' + (term ? '?term=' + encodeURIComponent(term) : ''));
+        const params = new URLSearchParams();
+        if (term) params.set('term',term);
+        if (reuse) params.set('reuse','1');
+        const result = await apiGet('/api/campus/elect-results?'+params);
         if (!live() || scope.value !== term) return;
         if (!Array.isArray(result?.items) || (term && result.semesterId !== term))
           throw Error('返回学期不一致，请重新查询。');
-        const old = previous && previous.semesterId === result.semesterId
-          ? new Map(previous.items.map(x => [x.courseNo,x.status])) : null;
-        items = result.items.map(r => ({...r, changed: !!(old && r.courseNo && old.get(r.courseNo) !== r.status)}));
-        previous = result;
-        alternate.open = !result.scheduleRead || !result.logsComplete;
+        const changed = (rows,prior) => {
+          const old = prior ? new Map(prior.map(x=>[x.courseNo,x.status])) : null;
+          return rows.map(r=>({...r,changed:!!(old && r.courseNo && old.get(r.courseNo)!==r.status)}));
+        };
+        items = changed(result.items,previous?.items);
+        unknown = changed(result.unassigned || [],previous?.unassigned);
+        const schedules = result.schedules || [];
+        otherCourses = result.otherCourses || [];
+        if (termsFailed && schedules.length) {
+          scope.replaceChildren(...schedules.map(t=>el('option',{value:t.semesterId,text:termTitle(t.label)})));
+          scope.value = result.semesterId;
+        }
+        showCoverage(schedules);
+        unassigned = !!previous && unassigned && unknown.length>0;
+        alternate.open = !result.logsComplete || (!result.scheduleRead && !schedules.some(t=>t.read));
         const messages = [fmt(result.checkedAt)+' 更新',
           !result.logsRead ? '选课日志不可用' : (result.logsComplete ? '' : '仅部分')+'日志 '+result.logCount+' 条',
-          result.scheduleRead ? '已核对课表' : '个人课表不可用'];
-        if (old) messages.push(items.filter(r => r.changed).length+' 门课程有变化');
-        if (termsFailed) messages.push('未能加载全部学期');
+          result.scheduleRead ? '已核对所选学期课表' : '所选学期课表未获取'];
+        if (previous) messages.push([...items,...unknown].filter(r => r.changed).length+' 门课程有变化');
+        previous = result;
+        if (result.catalogRead === false) messages.push('学期目录不完整');
+        else if (termsFailed) messages.push('学期目录未能刷新');
         feedback.textContent = messages.join(' · ');
         loading(false);
         draw();
@@ -142,6 +217,7 @@ export const electResultsView = String.raw`
       feedback.textContent = error.message || '查询失败，请稍后重试。';
       if (error.kind === 'unauthenticated') academicHelp(feedback,error);
     }
+    groups.hidden = note.hidden = coverage.hidden = elsewhere.hidden = true;
     loading(true);
     search.oninput = draw;
     if (state.mode === 'offline') {
@@ -171,10 +247,11 @@ export const electResultsView = String.raw`
       scope.prepend(el('option', {value:id,text:id ? '当前课表学期' : '教务默认学期'}));
       scope.value = id;
     }
-    scope.onchange = () => {
+    function changeTerm(keepQuery) {
       pasted.value = table.value = localNote.textContent = '';
-      return load();
-    };
+      return load(true,keepQuery);
+    }
+    scope.onchange = () => changeTerm(false);
     if (termError && (termError.name === 'AbortError' || termError.http202 ||
         ['unauthenticated','security','captcha','mfa_required'].includes(termError.kind) ||
         /202|403|登录|验证/.test(termError.message))) return unavailable(termError);
