@@ -1,4 +1,190 @@
 export const assistantView = String.raw`
+  // Only the chosen identifier reaches campusFacts. Searching the catalog stays local.
+  function questionScopes(changePage, question) {
+    const groups = [
+      [
+        '学业',
+        [
+          ['courses', '我的课表', 'calendar', 'lilac', '课程 上课'],
+          ['grades', '成绩与绩点', 'cap', 'blue', '分数 GPA'],
+          ['exams', '考试', 'exam', 'amber', '考表 考场'],
+          ['plan', '培养方案', 'university', 'mint', '学分 毕业'],
+          ['online', '网络课程', 'software', 'blue', '网课 慕课'],
+          ['elect-log', '选课记录', 'list', 'lilac', '选课日志'],
+          ['restudy', '重修申请', 'history', 'peach', '重修'],
+          ['eval', '评教', 'speaker', 'mint', '评价'],
+        ],
+      ],
+      [
+        '生活',
+        [
+          ['card', '一卡通', 'card', 'blue', '校园卡 余额'],
+          ['spending', '消费', 'history', 'amber', '账单 流水'],
+          ['power', '宿舍用电', 'bolt', 'lilac', '电量 电费'],
+          ['bus', '校车', 'bus', 'mint', '班车 通勤'],
+          ['library', '图书馆', 'book', 'peach', '借阅 还书'],
+          ['textbooks', '教材', 'layers', 'blue', '课本'],
+        ],
+      ],
+      [
+        '事务',
+        [
+          ['overview', '校园概览', 'home', 'lilac', '总览 首页'],
+          ['profile', '个人资料', 'person', 'blue', '姓名 本机'],
+          ['tasks', '日程与待办', 'tasks', 'peach', '日历 任务'],
+          ['inbox', '消息中心', 'mail', 'mint', '通知 邮件 收件箱'],
+          ['fees', '学费', 'sheet', 'amber', '缴费'],
+          ['flows', '办事进度', 'history', 'lilac', '办理 申请'],
+        ],
+      ],
+    ];
+    const auto = ['auto', '自动匹配', 'layers', 'lilac', '自动 相关'];
+    const all = [auto, ...groups.flatMap(([, items]) => items)];
+    const common = ['courses', 'grades', 'exams', 'tasks', 'card', 'bus'];
+    groups.unshift(['常用', common.map((id) => all.find(([key]) => key === id))]);
+    let current = auto,
+      group = 0;
+
+    const trigger = btn('', () => changePage(picker.hidden ? 'scope' : 'chat'), 'helper-range');
+    trigger.setAttribute('aria-controls', 'assistantScopes');
+    const search = inp('text', '', {
+      'aria-label': '搜索问答范围',
+      placeholder: '搜索范围，如课表、绩点、班车',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      enterkeyhint: 'search',
+      maxlength: 40,
+    });
+    const erase = btn(
+      '',
+      () => {
+        search.value = '';
+        render();
+        search.focus({ preventScroll: true });
+      },
+      'helper-erase'
+    );
+    erase.setAttribute('aria-label', '清空搜索');
+    erase.append(icon('close'));
+    const tabs = box(
+      'helper-categories',
+      ...groups.map(([name], i) =>
+        btn(name, () => {
+          group = i;
+          render();
+        })
+      )
+    );
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', '范围分类');
+    const results = node('span', '', 'helper-result-count');
+    results.setAttribute('role', 'status');
+    const grid = box('helper-choices');
+    const empty = box(
+      'helper-no-results',
+      icon('search'),
+      node('strong', '没有匹配的范围'),
+      node('span', '换个关键词，或清空搜索查看全部分类')
+    );
+    const scroll = box('helper-scope-list', grid, empty);
+    const picker = box(
+      'helper-picker',
+      box('helper-filter', icon('search'), search, erase),
+      tabs,
+      results,
+      scroll
+    );
+    picker.id = 'assistantScopes';
+    picker.hidden = true;
+
+    function selectItem(item) {
+      current = item;
+      const [id, name, symbol] = item;
+      const text = name + (id === 'profile' ? '（仅本机）' : '');
+      trigger.replaceChildren(icon(symbol), node('output', text), icon('chevron'));
+      trigger.setAttribute('aria-label', '问答数据范围，' + text);
+      trigger.classList.toggle('is-specified', item !== auto);
+    }
+    function choose(item) {
+      selectItem(item);
+      if (owner && !layout.private) {
+        prefs.assistantScope = item[0];
+        save();
+      }
+      changePage('chat');
+      if (matchMedia('(pointer:fine)').matches) question.focus({ preventScroll: true });
+    }
+    function option(item) {
+      const [id, name, symbol, tint] = item;
+      const choice = btn('', () => choose(item), 'helper-choice');
+      choice.dataset.scope = id;
+      choice.setAttribute('aria-pressed', String(item === current));
+      const label = box('helper-choice-label', node('span', name));
+      if (item === auto) label.append(node('small', '根据问题选择相关数据'));
+      if (id === 'profile') label.append(node('small', '仅本机'));
+      choice.append(box('helper-symbol ' + tint, icon(symbol)), label);
+      if (item === current) choice.append(box('helper-tick'));
+      return choice;
+    }
+    function render() {
+      const term = search.value.trim().toLowerCase();
+      const matches = term
+        ? all.filter(([, name, , , tags]) => (name + ' ' + tags).toLowerCase().includes(term))
+        : [auto, ...groups[group][1]];
+      erase.hidden = !search.value;
+      tabs.hidden = !!term;
+      results.hidden = !term;
+      results.textContent = term ? '全部分类 · ' + matches.length + ' 个结果' : '';
+      Array.from(tabs.children).forEach((b, i) => b.setAttribute('aria-pressed', String(i === group)));
+      grid.classList.toggle('is-dense', !term && matches.length > 7);
+      grid.replaceChildren(...matches.map(option));
+      empty.hidden = !!matches.length;
+      scroll.scrollTop = 0;
+    }
+    function setOpen(open) {
+      picker.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+      search.value = '';
+      if (open) {
+        if (current === auto) group = 0;
+        else if (!groups[group][1].includes(current))
+          group = groups.findIndex(([, items]) => items.includes(current));
+        render();
+      }
+    }
+    search.oninput = render;
+    search.onkeydown = (e) => {
+      if (e.isComposing || !grid.firstChild) return;
+      if (e.key === 'ArrowDown' || (e.key === 'Enter' && search.value.trim())) {
+        e.preventDefault();
+        if (e.key === 'Enter') grid.firstChild.click();
+        else grid.firstChild.focus();
+      }
+    };
+    grid.onkeydown = (e) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const index = Array.from(grid.children).indexOf(e.target);
+      if (index === 0 && step === -2) search.focus();
+      else {
+        const next = index === 0 && step === 2 && e.target.dataset.scope === 'auto' ? 1 : index + step;
+        grid.children[Math.max(0, Math.min(next, grid.childElementCount - 1))]?.focus();
+      }
+    };
+    selectItem(auto);
+    return {
+      picker,
+      trigger,
+      search,
+      setOpen,
+      get value() {
+        return current[0];
+      },
+      restore: (id) => selectItem(all.find(([key]) => key === id) || auto),
+    };
+  }
+
   function campusAssistant() {
     const root = box('campus-helper');
     // Real text stays available to screen readers and keyboard users.
@@ -25,10 +211,10 @@ export const assistantView = String.raw`
     const title = node('strong', '校园问答');
     const grip = box('helper-title', title, status);
     grip.title = '拖动调整位置';
-    const back = action('返回问答', 'left', () => showSettings(false));
+    const back = action('返回问答', 'left', () => showPage('chat'));
     const clear = action('清空', 'bin', () => reset(false));
     clear.title = '清空对话';
-    const gear = action('设置', 'sliders', () => showSettings(true));
+    const gear = action('设置', 'sliders', () => showPage('settings'));
     gear.setAttribute('aria-controls', 'assistantSettings');
     const fold = action('收起', 'minimize', toggle);
     const heading = box('helper-top', back, grip, clear, gear, fold);
@@ -51,33 +237,6 @@ export const assistantView = String.raw`
       );
     const analyze = inp('checkbox', '', {});
     analyze.checked = true;
-    const scope = select(
-      [
-        ['auto', '自动匹配'],
-        ['overview', '校园概览'],
-        ['profile', '个人资料（仅本机）'],
-        ['grades', '成绩与绩点'],
-        ['courses', '我的课表'],
-        ['exams', '考试'],
-        ['tasks', '日程与待办'],
-        ['plan', '培养方案'],
-        ['inbox', '消息中心'],
-        ['spending', '消费'],
-        ['card', '一卡通'],
-        ['power', '宿舍用电'],
-        ['bus', '校车'],
-        ['library', '图书馆'],
-        ['online', '网络课程'],
-        ['fees', '学费'],
-        ['flows', '办事进度'],
-        ['elect-log', '选课记录'],
-        ['restudy', '重修申请'],
-        ['eval', '评教'],
-        ['textbooks', '教材'],
-      ],
-      'auto',
-      '问答数据范围'
-    );
     let reading;
     const note = help('请勿在问答中输入密钥或口令。');
     const checkBalance = btn('查询余额', queryBalance);
@@ -176,26 +335,38 @@ export const assistantView = String.raw`
       )
     );
     const starters = box('helper-starters', welcome, quick);
-    const scopeName = el('output', { 'aria-hidden': 'true', text: scope.selectedOptions[0].text });
-    const range = box('helper-range', icon('layers'), scopeName, scope, icon('chevron'));
-    scope.onchange = () => {
-      scopeName.textContent = scope.selectedOptions[0].text;
-    };
-    const composer = box('helper-compose', question, box('helper-between', range, send));
-    const thread = box('helper-thread', messages, starters, box('helper-foot', composer));
-    function showSettings(open, focus = true) {
-      settings.hidden = !open;
-      gear.hidden = thread.hidden = open;
-      back.hidden = !open;
-      clear.hidden = open || !messages.childElementCount;
-      title.textContent = open ? '问答设置' : '校园问答';
-      if (!open) key.value = '';
+    const scope = questionScopes(showPage, question);
+    const composer = box('helper-compose', question, box('helper-between', scope.trigger, send));
+    const thread = box('helper-thread', messages, starters, scope.picker, box('helper-foot', composer));
+    function showPage(page, focus = true) {
+      const wasPicking = !scope.picker.hidden;
+      const picking = page === 'scope';
+      const config = page === 'settings';
+      settings.hidden = !config;
+      thread.hidden = config;
+      gear.hidden = page !== 'chat';
+      back.hidden = page === 'chat';
+      clear.hidden = page !== 'chat' || !messages.childElementCount;
+      title.textContent = config ? '问答设置' : picking ? '问答范围' : '校园问答';
+      if (!config) key.value = '';
+      scope.setOpen(picking);
+      thread.classList.toggle('helper-scoping', picking);
       if (focus) {
-        if (open) back.focus({ preventScroll: true });
-        else gear.focus({ preventScroll: true });
+        const target =
+          picking && matchMedia('(pointer:fine)').matches
+            ? scope.search
+            : page !== 'chat'
+              ? back
+              : wasPicking
+                ? scope.trigger
+                : gear;
+        target.focus({ preventScroll: true });
       }
       resizeInput();
     }
+    question.onfocus = () => {
+      if (!scope.picker.hidden) showPage('chat', false);
+    };
     function resizeInput() {
       if (thread.hidden || panel.hidden) return;
       question.style.height = 'auto';
@@ -206,7 +377,7 @@ export const assistantView = String.raw`
     function showThread(active) {
       thread.classList.toggle('in-chat', active);
       welcome.hidden = active;
-      clear.hidden = !active || !settings.hidden;
+      clear.hidden = !active || !settings.hidden || !scope.picker.hidden;
       messages.hidden = !active;
       if (!active) starters.scrollTop = 0;
     }
@@ -221,7 +392,7 @@ export const assistantView = String.raw`
     function dismissCredit(openSettings) {
       creditDialog.close();
       if (panel.hidden) toggle();
-      showSettings(openSettings, false);
+      showPage(openSettings ? 'settings' : 'chat', false);
       if (openSettings) key.focus();
       else question.focus();
     }
@@ -429,7 +600,7 @@ export const assistantView = String.raw`
           (op === 'forget' ? '已清除密钥。' : op === 'set' ? '设置已保存。' : '') +
           (d.encrypted
             ? d.configured
-              ? '密钥已在本机加密保存，更新后保留。'
+              ? '密钥已在本机加密保存。保存设置后，重启会恢复所选模型和开关。'
               : '密钥将加密保存在本机。'
             : '当前仅在会话内保留密钥，最长两小时。') +
           '仅查余额或云端提问时向 DeepSeek 鉴权，提问可能产生费用。';
@@ -449,8 +620,9 @@ export const assistantView = String.raw`
       bubble.setAttribute('aria-expanded', String(!panel.hidden));
       key.value = '';
       fit();
+      showPage('chat', false);
       if (!panel.hidden) {
-        showSettings(false, false);
+        if (owner && !layout.private) scope.restore(prefs.assistantScope);
         if (matchMedia('(pointer:fine)').matches) question.focus({ preventScroll: true });
         else gear.focus({ preventScroll: true });
         configure('status');
@@ -513,6 +685,7 @@ export const assistantView = String.raw`
         seq = generation,
         configAtSend = configSeq;
       if (!q || send.disabled || !state.brief) return;
+      if (!scope.picker.hidden) showPage('chat', false);
       if (
         /(?:sk-[\w-]{6,}|(?:密码|口令|验证码|密钥|令牌|cookie|token|sessionid|castgc)\s*[是为：:=]|bearer\s+)/i.test(
           q
@@ -608,15 +781,18 @@ export const assistantView = String.raw`
     panel.onkeydown = (e) => {
       if (e.key === 'Escape' && !e.isComposing) {
         e.stopPropagation();
-        if (!settings.hidden) showSettings(false);
+        if (!settings.hidden || !scope.picker.hidden) showPage('chat');
         else toggle();
       }
     };
     function reset(close = true) {
       generation++;
       reading?.abort();
-      scope.value = 'auto';
-      scope.onchange();
+      scope.restore('auto');
+      if (!close && owner && !layout.private && prefs.assistantScope) {
+        delete prefs.assistantScope;
+        save();
+      }
       if (creditDialog.open) creditDialog.close();
       messages.replaceChildren();
       question.value = key.value = '';
@@ -630,7 +806,7 @@ export const assistantView = String.raw`
         settings.hidden = true;
         display({});
       }
-      showSettings(false, false);
+      showPage('chat', false);
       showThread(false);
       resizeInput();
     }

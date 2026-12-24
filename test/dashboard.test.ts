@@ -2107,15 +2107,18 @@ it('keeps a draft and scope through local shortcuts and assistant settings', {sk
     const bubble=q('.helper-bubble');
     bubble.click();
     const panel=field('campusAssistant'), welcome=q('.helper-welcome',panel);
-    const input=q('textarea',panel), scope=q('.helper-range select',panel);
+    const input=q('textarea',panel), scope=q('.helper-range',panel);
     expect(!welcome.hidden && panel.querySelectorAll('.helper-prompt').length===6,'quick actions');
-    scope.value='grades';
-    scope.dispatchEvent(new Event('change'));
     input.value='我的绩点';
+    scope.click();
+    q('[data-scope=grades]',panel).click();
     button('下一节课',panel).click();
     await ready(()=>q('.helper-answer .helper-fact',panel),'missing campus answer');
     expect(welcome.hidden && input.value==='我的绩点','shortcut lost draft');
     expect(q('.helper-range output',panel).textContent==='成绩与绩点','scope changed');
+    scope.click();
+    expect(!q('.helper-starters',panel).getClientRects().length,'shortcuts cover picker');
+    button('返回问答',panel).click();
     const grid=q('.helper-grid',panel);
     expect(grid.scrollWidth<=grid.clientWidth+1,'clipped shortcuts');
     button('设置',panel).click();
@@ -2125,9 +2128,42 @@ it('keeps a draft and scope through local shortcuts and assistant settings', {sk
     panel.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
     expect(field('assistantSettings').hidden && !key.value && input.value==='我的绩点','settings back');
     button('清空',panel).click();
-    expect(!welcome.hidden && !input.value && scope.value==='auto' && !q('.helper-answer',panel),'clear');
+    expect(!welcome.hidden && !input.value && q('output',scope).textContent==='自动匹配' && !q('.helper-answer',panel),'clear');
     expect(!requests.includes('/api/assistant'),'local shortcut used cloud');
   `,320);
+});
+
+it('groups all assistant scopes, filters locally and respects composition and Escape', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('.helper-bubble').click();
+    const panel=field('campusAssistant'), trigger=q('.helper-range',panel), picker=field('assistantScopes');
+    const search=q('input',picker), draft=q('textarea',panel);
+    draft.value='本学期';
+    trigger.click();
+    const scopes=new Set();
+    for (const tab of picker.querySelectorAll('.helper-categories button')) {
+      tab.click();
+      expect(tab.getAttribute('aria-pressed')==='true','inactive category');
+      for (const choice of picker.querySelectorAll('[data-scope]')) scopes.add(choice.dataset.scope);
+      expect(picker.scrollWidth<=picker.clientWidth+1,'overflow');
+    }
+    expect(scopes.size===21 && q('[data-scope=profile]',picker).textContent.includes('仅本机'),'scope list');
+    search.value='不匹配的内容';
+    search.oninput();
+    expect(!q('.helper-no-results',picker).hidden,'missing empty state');
+    search.value='GPA';
+    search.oninput();
+    expect(q('[data-scope=grades]',picker) && picker.querySelectorAll('[data-scope]').length===1,'cross-category search');
+    search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true}));
+    expect(!picker.hidden,'IME committed early');
+    search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    expect(picker.hidden && trigger.textContent==='成绩与绩点' && draft.value==='本学期','selection lost draft');
+    trigger.click();
+    expect(!search.value && q('[data-scope=grades]',picker).getAttribute('aria-pressed')==='true','reopen');
+    search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    expect(picker.hidden && !panel.hidden && document.activeElement===trigger,'Escape closed chat');
+    expect(!requests.includes('/api/assistant'),'scope lookup left device');
+  `,390);
 });
 
 const askCampus = `
@@ -2162,7 +2198,9 @@ it('queries local campus facts by subject, term, date and chosen scope without o
     expect((await ask('今天消费多少')).includes('10.00'),'bills');
     expect((await ask('我的一卡通余额')).includes('126.50'),'card');
     expect((await ask('有哪些通知')).includes('创新项目'),'notice');
-    q('[aria-label=问答数据范围]',panel).value='power';
+    q('.helper-range',panel).click();
+    button('生活',field('assistantScopes')).click();
+    q('[data-scope=power]',panel).click();
     expect((await ask('还剩多少')).includes('73'),'manual scope');
     expect(!requests.some(p=>/assistant|detail|read/.test(p)),'unwanted side effects');
   `,390,`

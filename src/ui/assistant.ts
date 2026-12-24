@@ -29,8 +29,9 @@ function parseBalance(data: unknown) {
   return { available: is_available, balances };
 }
 
-type Saved = { key: string; model: string; id: string };
-type Storage = { load(): Saved | null; save(record: Saved): void; forget(): void };
+// Older encrypted records contain only the credential, model and revision.
+export type SavedAssistant = { key: string; model: string; id: string; enabled?: boolean; analyze?: boolean };
+type Storage = { load(): SavedAssistant | null; save(record: SavedAssistant): void; forget(): void };
 const validKey = (value: unknown): value is string =>
   typeof value === 'string' && /^sk-[A-Za-z0-9_-]{12,240}$/.test(value);
 const models = ['deepseek-flash', 'deepseek-v4-pro'];
@@ -114,7 +115,7 @@ export function createAssistant(call: typeof fetch = fetch) {
     configs.delete(client);
   };
   const exchange = keyExchange();
-  function remember(client: string, owner: string, record: Saved, encrypted: boolean, enabled: boolean, analyze = true) {
+  function remember(client: string, owner: string, record: SavedAssistant, encrypted: boolean) {
     drop(client);
     if (configs.size >= 8) drop(configs.keys().next().value!);
     const ttl = 2 * 3600000;
@@ -123,8 +124,8 @@ export function createAssistant(call: typeof fetch = fetch) {
       id: record.id,
       model: record.model,
       temporary: encrypted ? '' : record.key,
-      enabled,
-      analyze,
+      enabled: record.enabled === true,
+      analyze: record.analyze === true,
       until: Date.now() + ttl,
       timer: setTimeout(() => drop(client), ttl).unref(),
     };
@@ -183,19 +184,26 @@ export function createAssistant(call: typeof fetch = fetch) {
       let old = configs.get(client);
       if (storage && old?.id !== saved?.id) {
         drop(client);
-        old = saved ? remember(client, owner, saved, true, false) : undefined;
+        old = saved ? remember(client, owner, saved, true) : undefined;
       }
       if (req.op === 'status') return state(old);
       const credential = entered ?? saved?.key ?? old?.temporary;
       if (req.op === 'set') {
         if (typeof req.enabled !== 'boolean' || !models.includes(req.model)) throw invalid;
         if (!credential) throw new AppError('input', '请先填写 API 密钥');
-        const record = { key: credential, model: req.model, id: entered ? randomUUID() : old!.id };
-        if (storage && (entered || saved?.model !== req.model)) {
+        const record = {
+          key: credential,
+          model: req.model,
+          id: randomUUID(),
+          enabled: req.enabled,
+          analyze: req.analyze === true,
+        };
+        if (storage) {
           storage.save(record);
-          if (entered) clearOwner();
+          // An earlier request must not overwrite a newer decision from another window.
+          clearOwner();
         }
-        return state(remember(client, owner, record, !!storage, req.enabled, req.analyze === true));
+        return state(remember(client, owner, record, !!storage));
       }
       const checking = req.op === 'balance';
       if (
@@ -221,6 +229,15 @@ export function createAssistant(call: typeof fetch = fetch) {
         if (typeof context !== 'string' || context.length > 3700) throw invalid;
         if (sensitive.test(context)) return fallback('相关记录含敏感字段，未发送');
       }
+      const pause = () => {
+        if (!old.enabled) return;
+        for (const c of configs.values()) {
+          if (c.owner === owner && c.id === old.id) c.enabled = false;
+        }
+        // Persist suspension too, without recreating a deleted or replaced credential.
+        if (storage && saved && storage.load()?.id === saved.id)
+          storage.save({ ...saved, enabled: false });
+      };
       const ctrl = (old.busy = new AbortController());
       const timer = setTimeout(() => ctrl.abort(), 18000);
       try {
@@ -264,7 +281,7 @@ export function createAssistant(call: typeof fetch = fetch) {
         if (configs.get(client) !== old) return state(configs.get(client));
         if (!res.ok) {
           await res.body?.cancel().catch(() => {});
-          if ([401, 402, 403].includes(res.status)) old.enabled = false;
+          if ([401, 402, 403].includes(res.status)) pause();
           return fallback(
             res.status === 402
               ? 'DeepSeek 余额不足，已暂停云端问答'
@@ -280,7 +297,7 @@ export function createAssistant(call: typeof fetch = fetch) {
           const result = parseBalance(await res.json().catch(() => null));
           if (configs.get(client) !== old) return state(configs.get(client));
           if (!result) return fallback('未收到有效的余额数据，请稍后重试');
-          if (!result.available) old.enabled = false;
+          if (!result.available) pause();
           return { ...state(old), balances: result.balances, insufficientBalance: !result.available };
         }
         const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AppError } from '../core/errors.js';
 import type { ConfigStore } from '../core/config.js';
 import { CLI_VERSION } from '../cli/help.js';
+import type { SavedAssistant } from './assistant.js';
 
 export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' = 'desktop') {
   const native = platform === 'desktop';
@@ -72,7 +73,7 @@ export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' =
       };
       return {
         load: () => access(),
-        save: (record: { key: string; model: string; id: string }) => access(record),
+        save: (record: SavedAssistant) => access(record),
         forget: () => access(null),
       };
     },
