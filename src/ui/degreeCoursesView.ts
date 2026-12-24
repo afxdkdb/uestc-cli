@@ -1,5 +1,12 @@
 // Runs in the same desk closure as the degree overview and the account's grade records.
 export const degreeCoursesView = String.raw`
+  function degreeProof() {
+    return gradeStatus.filter(r => {
+      const score = r.finalScore || r.overall;
+      return /^(通过|合格|及格|优秀|良好|中等|免修)$/.test(score) || numeric(score) >= 60;
+    }).flatMap(r => [r.courseCode, r.courseName]).filter(Boolean);
+  }
+
   function degreeCourses(module, courses) {
     const root = box('degree-courses');
     const query = inp('search', '', { 'aria-label': '检索未完成课程', placeholder: '搜索课程、代码或模块' });
@@ -11,10 +18,7 @@ export const degreeCoursesView = String.raw`
     receipt.setAttribute('role', 'status');
     filters.setAttribute('role', 'group');
     filters.setAttribute('aria-label', '修读筛选');
-    const proof = gradeStatus.filter(r => {
-      const score = r.finalScore || r.overall;
-      return /^(通过|合格|及格|优秀|良好|中等|免修)$/.test(score) || numeric(score) >= 60;
-    }).flatMap(r => [r.courseCode, r.courseName]).filter(Boolean);
+    const proof = degreeProof();
     let remaining = module.remainingPlan(courses, prefs.prereqs, proof);
     let page = 1;
     let filter = 'all';
@@ -63,6 +67,7 @@ export const degreeCoursesView = String.raw`
         else delete prefs.prereqs[row.key];
         const saved = save();
         remaining = module.remainingPlan(courses, prefs.prereqs, proof);
+        root.dispatchEvent(new Event('prerequisite-change',{bubbles:true}));
         paint(row.key);
         if (saved) receipt.textContent = value ? '先修规则已保存在本机' : '已恢复学校记录';
       }, 'primary');

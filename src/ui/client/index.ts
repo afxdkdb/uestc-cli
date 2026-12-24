@@ -12,5 +12,5 @@ export {
 } from './sessionGuard.js';
 export { initCampusExtensions } from './campusExtensions.js';
 export { initCharger } from './charger.js';
-export { remainingPlan, targetGpa } from './degree.js';
+export { academicPlan, remainingPlan, targetGpa } from './degree.js';
 export { initSelection } from './selection.js';

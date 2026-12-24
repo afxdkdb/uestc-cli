@@ -2480,6 +2480,91 @@ it('retains previous grades after cancellation and opens a degree gap in the pla
   `);
 });
 
+it('plans with authorised DeepSeek summaries only on request, falls back and discards stale replies', {skip:!browser},()=>{
+  exerciseWorkspace(`
+    q('[data-view=grade]').click();
+    await ready(()=>button('学业规划中心'),'grade actions');
+    button('学业规划中心').click();
+    const term = () => q('select[aria-label="规划学期"]');
+    await ready(()=>term()?.options.length>1,'term options');
+    const go = q('.advisor-go'), output = q('.advisor-output');
+    const run = async () => {
+      go.click();
+      await ready(()=>!go.disabled,'generation stuck');
+    };
+    expect(!asked.length && !lookups.length,'unexpected prefetch');
+    const target = q('input[aria-label="目标绩点"]');
+    target.value='3.7';
+    target.dispatchEvent(new Event('input',{bubbles:true}));
+    await run();
+    expect(lookups[0]==='1' && asked.length===1,'no model request: '+q('.advisor-status').textContent);
+    const data = asked[0];
+    expect(data.context.includes('目标绩点 3.7') && data.context.includes('微积分') &&
+      data.context.includes('待确认 · 文化鉴赏') && data.context.includes('5 学分，尚未认定'),'wrong context');
+    expect(!/演示同学|local-demo-only|不应发送|其他学期|验证码/.test(data.context),'unrelated data');
+    expect(output.textContent.includes('先巩固微积分') && !q('img',output),'unsafe reply');
+    const choose = id => {
+      term().value=id;
+      term().dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    choose('2');
+    expect(!output.childElementCount,'stale view');
+    await run();
+    expect(lookups[1]==='2' && output.textContent.includes('课表未获取') &&
+      !output.textContent.includes('已选 1 门') && asked.length===1,'missing schedule');
+    choose('1');
+    config.analyze=false;
+    await run();
+    expect(asked.length===1 && output.textContent.includes('已选 1 门'),'unauthorised sharing');
+    config.analyze=true;
+    config.enabled=false;
+    await run();
+    expect(asked.length===1 && q('.advisor-status').textContent.includes('本地规划'),'disabled assistant');
+    config.enabled=true;
+    responseMode='insufficient';
+    await run();
+    expect(q('#assistantCredit[open]') && button('查看本地规划'),'balance fallback');
+    button('查看本地规划').click();
+    expect(field('campusDesk').open && output.textContent.includes('已选 1 门'),'lost local plan');
+    responseMode='slow';
+    go.click();
+    await ready(()=>!!release,'delayed answer');
+    choose('2');
+    release();
+    await ready(()=>!go.disabled,'waiting for earlier request');
+    expect(!output.childElementCount,'earlier term leaked');
+    q('.advisor-settings').click();
+    expect(!field('campusDesk').open && !field('assistantSettings').hidden,'settings shortcut');
+  `,390,`
+    delete dashboard.mode;
+    const asked=[], lookups=[], config={enabled:true,analyze:true,configured:true};
+    let responseMode='answer',release;
+    const previousFetch=window.fetch;
+    window.fetch=async (url, options)=>{
+      const req = new URL(url,'http://localhost/');
+      if (req.pathname==='/api/campus/elect-results') {
+        const semesterId=req.searchParams.get('term');
+        lookups.push(semesterId);
+        return ok({semesterId,scheduleRead:semesterId==='1',otherCourses:[{courseName:'其他学期'}],items:[
+          {courseName:'微积分（示例开课）',courseNo:'CS1001.01',status:'selected',teacher:'不应发送'},
+          {courseName:'文化鉴赏',courseNo:'DEMO10.03',status:'pending'},
+          {courseName:'演示同学 local-demo-only',courseNo:'XX.02',status:'review'},
+          {courseName:'验证码',courseNo:'XX.05',status:'review'}
+        ]});
+      }
+      if (req.pathname==='/api/assistant') {
+        const body=JSON.parse(options.body);
+        if (body.op==='status') return ok(config);
+        asked.push(body);
+        if(responseMode==='insufficient') return ok({insufficientBalance:true,enabled:false});
+        if(responseMode==='slow') await new Promise(resolve=>release=resolve);
+        return ok({answer:'先巩固微积分<img>'});
+      }
+      return previousFetch(url,options);
+    };
+  `);
+});
+
 it('separates degree credit progress from audit, filters gaps and updates GPA estimates', {skip:!browser},()=>{
   exerciseWorkspace(`
     q('[data-view=grade]').click();
