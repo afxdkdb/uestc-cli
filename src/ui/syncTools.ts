@@ -82,12 +82,13 @@ export const syncTools = String.raw`
   }
   const pendingModules = new Set();
   const moduleErrors = new Map();
-  async function moduleLoad(key) {
+  async function moduleLoad(key, showPending = false) {
     const b = state.brief;
     if (pendingModules.has(key)) return;
     pendingModules.add(key);
     moduleErrors.delete(key);
     showUpdates();
+    if (['card', 'power', 'inbox'].includes(key) && showPending) renderKpis();
     try {
       if (key === 'profile' || key === 'loans') {
         const d = await get(key);
@@ -222,7 +223,7 @@ export const syncTools = String.raw`
     }
     setBusy(true);
     try {
-      if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key);
+      if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key, true);
       if (!saveImport && !semesterId && phoneConnected()) {
         setBusy(false);
         await syncPhone(!!schoolPause()?.verify);

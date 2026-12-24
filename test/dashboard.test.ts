@@ -1706,6 +1706,8 @@ it('shows local data first and clears stale low-balance alerts on isolated refre
   const mock=`<script nonce="${nonce}">
     Date.now=()=>Date.parse('2026-09-07T08:00:00+08:00');
     window.calls=[];window.accountBalance=5;
+    window.hold = () => { window.responseGate = new Promise(r => { window.release = r; }); };
+    window.hold();
     const brief=${JSON.stringify(brief)};
     window.fetch=async path=>{
       const route=path.split('?')[0];
@@ -1721,7 +1723,7 @@ it('shows local data first and clears stale low-balance alerts on isolated refre
         '/api/power/query':{remainingEnergyKwh:100,remainingMoneyCny:40},
         '/api/campus/inbox':{messages:[],unreadMessages:0,unreadEmails:0,todoCount:0}
       }[route];
-      if(route==='/api/campus/card')await new Promise(r=>setTimeout(r,300));
+      if(route==='/api/campus/card'||route==='/api/campus/inbox') await window.responseGate;
       return {ok:true,json:async()=>({ok:true,data})};
     };
   </script>`;
@@ -1730,14 +1732,36 @@ it('shows local data first and clears stale low-balance alerts on isolated refre
      const wait=ms=>new Promise(r=>setTimeout(r,ms));
      const warning=()=>document.body.innerText.includes('一卡通余额偏低');
      try{
-       await wait(140);
-       if(!document.querySelector('.tt-block')||!document.querySelector('.tile.updating')) throw Error('local render');
-       await wait(450);
+       const until = async (ready) => {
+         for (let n=0; n<60; n++) { if (ready()) return; await wait(10); }
+         throw Error('tile refresh timed out');
+       };
+       const card = () => document.querySelector('#kpiStrip [data-target="wallet"]');
+       const inbox = () => document.querySelector('#kpiStrip [data-go="inbox"]');
+       await until(() => card()?.classList.contains('updating') && inbox()?.classList.contains('updating'));
+       if(!document.querySelector('.tt-block')) throw Error('local render');
+       const heights = [card(),inbox()].map(tile => {
+         const dots = tile.querySelector('.kpi-wait');
+         if (!dots || dots.textContent || dots.children.length !== 3 ||
+             dots.offsetHeight > 1.25 * parseFloat(getComputedStyle(dots).fontSize))
+           throw Error('oversized loading placeholder');
+         return dots.offsetHeight;
+       });
+       window.release();
+       await until(() => !document.querySelector('.tile.updating') && !document.querySelector('#btnRefresh').disabled);
        if(!warning())throw Error('no initial alert');
+       if (inbox().querySelector('.kpi-val').textContent !== '0条' ||
+           [card(),inbox()].some((tile,i) => Math.abs(tile.querySelector('.kpi-val').offsetHeight-heights[i])>1))
+         throw Error('loading changed number line height');
        window.calls.length=0;
        window.accountBalance=100;
+       window.hold();
        document.querySelector('#deskUpdates [title="单独刷新校园卡"]').click();
-       await wait(600);
+       await until(() => card().classList.contains('updating'));
+       if (card().querySelector('.kpi-wait') || !card().querySelector('.kpi-val').textContent.includes('5.00'))
+         throw Error('refresh hid cached balance');
+       window.release();
+       await until(() => !card().classList.contains('updating'));
        if(warning()||window.calls.join(',')!=='/api/campus/card')throw Error('isolated refresh '+window.calls);
        document.body.textContent='progressive passed';
      }catch(e){document.body.textContent=e.message}
