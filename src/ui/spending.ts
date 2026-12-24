@@ -242,7 +242,7 @@ export const spending = String.raw`
     }
     const trend = btn('查看用电趋势',()=>{modal.close();navigate('power');});
     trend.append(icon('right'));
-    energy.append(energyDetails(samples),powerTools(samples),
+    energy.append(energyDetails(samples),powerTools(samples,art('power')),
       box('bill-panel',billHeading('history','电费充值与消耗',trend),
         help('仅按相邻电费记录估算净增加，可能低于实际充值金额。'),
         changes.length?table(['采样时间','净增余额（元）','净增电量（度）'],changes.reverse()):help('未检测到余额增加。')));

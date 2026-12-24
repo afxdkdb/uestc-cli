@@ -2719,6 +2719,59 @@ it('links spending charts to local transaction filters, keeping power and budget
   `);
 });
 
+it('separates dorm top-up estimates, the local payment book and holiday readings', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=bill]').click();
+    q('[data-bill-view=power]').click();
+    const tools = q('.dorm-tools');
+    const input = (selector,value)=>{
+      const control = q(selector,tools);
+      control.value=value;
+      control.dispatchEvent(new Event('input',{bubbles:true}));
+      control.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    const saved = ()=> {
+      const key = Object.keys(localStorage).find(k=>k.startsWith('uestc-campus-v1-') && localStorage.getItem(k).includes('"powerDays"'));
+      return JSON.parse(localStorage.getItem(key));
+    };
+    const days = q('.dorm-stepper input');
+    const due = q('.dorm-estimate output');
+    expect(tools.open && due.textContent==='¥0.00','expected 14 days to be covered');
+    button('30 天',tools).click();
+    expect(days.value==='30' && due.textContent==='¥8.50' && saved().powerDays===30,'preset not saved');
+    q('[aria-label="减少一天"]',tools).click();
+    expect(days.value==='29' && due.textContent==='¥7.00','step estimate');
+    input('.dorm-stepper input','91');
+    expect(due.textContent==='—' && saved().powerDays===29,'invalid days persisted');
+    input('.dorm-book input[type=text]','示例同学');
+    input('.dorm-book input[type=number]','12.34');
+    button('登记缴费',tools).click();
+    expect(saved().payments[0].cents===1234 && q('.dorm-book .dorm-badge').textContent.includes('12.34'),'payment total');
+    window.confirm = ()=>false;
+    q('.dorm-remove').click();
+    await delay(15);
+    expect(q('.dorm-payment'),'cancel lost payment');
+    window.confirm = ()=>true;
+    q('.dorm-remove').click();
+    await delay(15);
+    expect(!q('.dorm-payment') && !saved().payments.length,'remove payment');
+    const result = q('.dorm-away .dorm-badge');
+    input('.dorm-away input[type=date]','2026-12-21');
+    input('.dorm-away input[type=number]','2');
+    expect(q('.dorm-over') && result.textContent==='2 天超限','holiday days');
+    button('保存并核对',tools).click();
+    expect(saved().awayFrom==='2026-12-21' && saved().awayLimit===2 && saved().powerDays===29,'independent holiday settings');
+    input('.dorm-away input[type=number]','3');
+    expect(result.textContent==='未见超限' && !q('.dorm-over'),'threshold equality');
+    input('.dorm-away input[type=date]','2026-12-24');
+    expect(result.textContent==='暂无采样','missing samples treated as zero');
+    input('.dorm-away input[type=date]','2027-01-01');
+    button('保存并核对',tools).click();
+    expect(saved().awayFrom==='2026-12-21' && result.hidden,'reversed dates saved');
+    expect(tools.scrollWidth<=tools.clientWidth+2,'dorm panel overflow');
+  `,390);
+});
+
 it('limits spending estimates to usable data and keeps the previous range on failure', {skip:!browser}, () => {
   exerciseWorkspace(`
     q('[data-view=bill]').click();

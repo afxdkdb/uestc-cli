@@ -1,3 +1,5 @@
+import { dormPower } from './dormPower.js';
+
 export const lifeInsights = String.raw`
   function expenseReport(transactions, refresh, selected) {
     const panel = el('details', { className: 'desk-box' }, [el('summary',{},[icon('sliders'),'消费分类、趋势与年度报告',icon('chevron')])]);
@@ -91,113 +93,7 @@ export const lifeInsights = String.raw`
     panel.append(node('h3','年度消费报告'),flex(label('年份', year), run), report);
     return panel;
   }
-  function powerTools(samples) {
-    const info = energyUsage(samples);
-    const out = el('details', { className: 'desk-box' }, [el('summary',{},[icon('book'),'宿舍缴费簿与假期用电',icon('chevron')])]);
-    const days = inp('number', prefs.powerDays ?? 14, { min: 1, max: 90, step: 1 });
-    const hint = help('');
-    const update = () => {
-      const row = info.latest;
-      const rate = info.price;
-      hint.textContent =
-        rate > 0 && Number.isFinite(row?.remainingMoney) && days.value && days.validity.valid
-          ? '按上次余额和日均电费估算，还需充值约 ¥' +
-            Math.max(0, rate * Number(days.value) - row.remainingMoney).toFixed(2) +
-            '。实际用电会波动。'
-          : '需要至少 24 小时有效记录和有效天数。';
-    };
-    days.oninput = update;
-    update();
-    const date = inp('date', nowDay, {'aria-label':'缴费日期'}),
-      who = inp('text', '', { placeholder: '成员昵称', maxlength: 16 });
-    const amount = inp('number', '', { min: 0.01, max: 100000, step: 0.01, placeholder: '金额' });
-    const log = box('');
-    const room = info.latest?.roomName || '';
-    const draw = () => {
-      const records = (prefs.payments || []).filter((p) => p.room === room);
-      log.replaceChildren(
-        help('本地登记合计 ¥' + (records.reduce((n, p) => n + p.cents, 0) / 100).toFixed(2) + '，仅作记账。')
-      );
-      for (const p of records)
-        log.append(
-          line(
-            p.who,
-            p.date + ' · ¥' + (p.cents / 100).toFixed(2),
-            btn('删除', () => {
-              prefs.payments = prefs.payments.filter((x) => x.id !== p.id);
-              save();
-              draw();
-            })
-          )
-        );
-    };
-    draw();
-    const start = inp('date', prefs.awayFrom || nowDay),
-      end = inp('date', prefs.awayTo || dayShift(nowDay, 7)),
-      limit = inp('number', prefs.awayLimit ?? 2, { min: 0, max: 1000, step: 0.1 });
-    const result = help('');
-    const check = () => {
-      const high = info.bars.filter(([d, k]) => d >= start.value && d <= end.value && k > +limit.value);
-      result.textContent = high.length
-        ? '超过阈值的日期 · ' + high.map(([d, k]) => d + ' ' + k.toFixed(1) + ' 度').join('，')
-        : '最近 14 个采样日中未发现超限记录，缺失日期不作判断。';
-    };
-    check();
-    out.append(
-      flex(label('希望够用的天数', days)),
-      hint,
-      node('h3','宿舍缴费簿'),
-      flex(
-        date,
-        who,
-        amount,
-        btn('登记缴费', () => {
-          if (!date.value || !who.value.trim() || !amount.value || !amount.validity.valid)
-            return notifyUI('请填写日期、昵称和金额');
-          (prefs.payments ??= []).unshift({
-            id: crypto.randomUUID(),
-            room,
-            date: date.value,
-            who: who.value.trim(),
-            cents: Math.round(+amount.value * 100),
-          });
-          save();
-          draw();
-          dayGuide();
-          amount.value = '';
-        })
-      ),
-      log,
-      node('h3', '假期用电'),
-      flex(
-        label('离校', start),
-        label('返校', end),
-        label('每日阈值（度）', limit),
-        btn('保存并核对', () => {
-          if (
-            !start.value ||
-            !end.value ||
-            end.value < start.value ||
-            !limit.value ||
-            !limit.validity.valid ||
-            !days.value ||
-            !days.validity.valid
-          )
-            return notifyUI('请核对日期和数值');
-          Object.assign(prefs, {
-            awayFrom: start.value,
-            awayTo: end.value,
-            awayLimit: +limit.value,
-            powerDays: +days.value,
-          });
-          save();
-          check();
-        })
-      ),
-      result
-    );
-    return out;
-  }
+  ${dormPower}
   function tripAdvice(direction, date, ready, deadline, minutes, kind) {
     const options = (shuttleTimes[direction]?.[kind] || []).filter((t) => minute(t) >= ready);
     const possible = options.filter((t) => minute(t) + minutes <= deadline);
