@@ -28,10 +28,11 @@ async function start() {
   const sub = new SubsystemManager(auth);
   const life = new CampusLifeService(auth, sub);
   const power = new PowerService(auth, sub, store);
+  const mooc = new MoocService(auth, sub);
   const deps = {
-    auth, life, power, today: new TodayService(auth, power, life),
+    auth, life, power, today: new TodayService(auth, power, life, mooc),
     eams: new EamsService(auth, sub), grad: new GradService(auth, sub),
-    mooc: new MoocService(auth, sub),
+    mooc,
   };
   // Reuse the origin for WebView preferences, never connect to an occupied port.
   const saved = fs.existsSync(portFile) ? Number(fs.readFileSync(portFile, 'utf8')) : 0;

@@ -188,9 +188,24 @@ async function runCliCheck() {
   }
   const { renderDashboardHtml } = await import(pathToFileURL(distDashboard).href);
   verifyDashboardHtml('live', renderDashboardHtml({ nonce: 'verifyNonceLive123', progressive: true }));
-  verifyDashboardHtml('desktop', renderDashboardHtml({ nonce: 'verifyNonceDesktop123', progressive: true, splitAssets: true }));
+  // Match the options passed by startUiServer. Mobile embeds the same controls
+  // and can add native-only ones (for instance the on-device sign-in form).
+  const options = { nonce: 'verifyNonceDesktop123', progressive: true, splitAssets: true };
+  const desktop = renderDashboardHtml(options);
+  const mobile = renderDashboardHtml({ ...options, mobile: true });
+  verifyDashboardHtml('desktop', desktop);
+  verifyDashboardHtml('mobile', mobile);
+  const controls = html => new Set(Array.from(
+    html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').matchAll(/\sid="([^"]+)"/g), match => match[1]
+  ));
+  const desktopIds = controls(desktop);
+  const mobileIds = controls(mobile);
+  const missing = [...desktopIds].filter(id => !mobileIds.has(id));
+  if (!desktopIds.size || missing.length || !mobileIds.has('phoneLogin')) {
+    throw new Error(`[check-ui-bundle] Mobile sign-in or desktop controls missing: ${missing.join(', ')}`);
+  }
   verifyDashboardHtml('static', renderDashboardHtml({ nonce: 'verifyNonceStatic123', staticSnapshot: staticFixture }));
-  console.log('[check-ui-bundle] live, desktop & static dashboard bundles verified (all scripts, AST sinks, browser-only TS scope)');
+  console.log('[check-ui-bundle] live, desktop, mobile & static dashboard bundles verified (all scripts, AST sinks, browser-only TS scope)');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

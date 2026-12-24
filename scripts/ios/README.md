@@ -4,7 +4,7 @@
 
 ## 使用 Windows 和 iPhone 安装
 
-[v2.0.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0) 提供 ARM64 真机包 `Campus-unsigned.ipa` 和 SHA-256 校验文件。**IPA 尚未签名，不能直接在 Safari 点开安装**。要在自己的设备上测试，需用自己的 Apple 账户签名。请勿向项目维护者、聊天窗口或在线代签网站发送密码、验证码或证书。
+[v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 提供 ARM64 真机包 `Campus-unsigned.ipa` 和 SHA-256 校验文件。**IPA 尚未签名，不能直接在 Safari 点开安装**。要在自己的设备上测试，需用自己的 Apple 账户签名。请勿向项目维护者、聊天窗口或在线代签网站发送密码、验证码或证书。
 
 1. 在 Windows 上按 [AltStore Classic 官方 Windows 说明](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) 安装所需的 iTunes 和 AltServer。AltStore Classic 是可选的第三方工具，使用前请自行核实来源并阅读它的账户说明。
 2. 用数据线连接 iPhone，按提示信任电脑。运行 AltServer，在系统托盘点「Install AltStore」并选择自己的 iPhone。按工具提示在本机登录 Apple 账户。在手机上按系统要求信任自己的开发者身份并开启开发者模式。
