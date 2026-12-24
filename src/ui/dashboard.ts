@@ -37,6 +37,7 @@ import { workspaceState } from './workspaceState.js';
 import { workbench } from './workbench.js';
 import { lifeInsights } from './lifeInsights.js';
 import { dataTools } from './dataTools.js';
+import { datePicker } from './datePicker.js';
 import { deskCore } from './deskCore.js';
 import { planner } from './planner.js';
 import { study } from './study.js';
@@ -2186,7 +2187,7 @@ ${bootstrapCode}
     'green'
   );
   ${motionRuntime}
-  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
+  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, datePicker, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;

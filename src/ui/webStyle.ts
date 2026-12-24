@@ -1,4 +1,5 @@
 import { shuttleStyle } from './shuttleStyle.js';
+import { datePickerStyle } from './datePickerStyle.js';
 import { tripStyle } from './tripStyle.js';
 import { degreeStyle } from './degreeStyle.js';
 import { campusStyle } from './campusStyle.js';
@@ -172,6 +173,7 @@ html.week-only { overflow:hidden }
 }
 ${shuttleStyle}
 ${tripStyle}
+${datePickerStyle}
 ${degreeStyle}
 .query-tray:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; z-index:60;
   bottom:calc(25px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); position:fixed; padding:9px;
