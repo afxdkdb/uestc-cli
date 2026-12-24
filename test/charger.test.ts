@@ -2,15 +2,45 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AppError } from '../src/core/errors.js';
 import {
+  CHARGER_CENTERS,
   fetchCampusMapTile,
   fetchChargerOutlets,
   fetchChargerStations,
   isAllowedCampusTile,
   normalizeStation,
+  parseChargerCampus,
 } from '../src/modules/charger.js';
 import { renderDashboardHtml } from '../src/ui/dashboard.js';
 
 describe('charger module', () => {
+  it('uses fixed campus centers and omits unrelated nearby or cross-campus results', async () => {
+    assert.equal(parseChargerCampus(null), 'qsh');
+    assert.equal(parseChargerCampus('sh'), 'sh');
+    assert.throws(() => parseChargerCampus('other'), AppError);
+    const rows = [
+      { stationId: 1, stationName: '电子科大沙河校区西门', ...CHARGER_CENTERS.sh, freeNum: 2, switchType: 8 },
+      { stationId: 2, stationName: '附近小区', ...CHARGER_CENTERS.sh, freeNum: 9 },
+      { stationId: 3, stationName: '清水河校区商业街', ...CHARGER_CENTERS.qsh, freeNum: 4 },
+      { stationId: 4, stationName: '电子科大沙河校区保卫处', longitude: 100, latitude: 21, freeNum: 1 },
+    ];
+    for (const campus of ['qsh', 'sh'] as const) {
+      const result = await fetchChargerStations(async (_, init) => {
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.latitude, CHARGER_CENTERS[campus].latitude);
+        assert.equal(body.longitude, CHARGER_CENTERS[campus].longitude);
+        assert.equal(body.userLatitude, body.latitude);
+        assert.equal(body.userLongitude, body.longitude);
+        return Response.json({ code: 1, data: { elecStationData: [...rows, rows[0]] } });
+      }, campus);
+      assert.equal(result.campus, campus);
+      assert.deepEqual(result.center, CHARGER_CENTERS[campus]);
+      assert.deepEqual(result.stations.map(s => s.stationId), campus === 'sh' ? [1, 4] : [3]);
+      assert.equal(result.stations[0]?.distance, 0);
+      assert.equal(result.summary.totalFreeOutlets, campus === 'sh' ? 3 : 4);
+      assert.equal(result.summary.locatedStations, 1);
+    }
+  });
+
   it('normalizeStation keeps campus stations, clears bogus far-away coords, and drops off-campus sites', () => {
     const ok = normalizeStation({
       stationId: 120204,

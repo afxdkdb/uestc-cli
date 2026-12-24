@@ -7,13 +7,24 @@ export const QINGSHUIHE_CENTER = {
   latitude: 30.74566536567867,
   longitude: 103.92188101700906,
 } as const;
+export const CHARGER_CENTERS = {
+  qsh: QINGSHUIHE_CENTER,
+  sh: { latitude: 30.6758, longitude: 104.1015 },
+} as const;
+export type ChargerCampus = keyof typeof CHARGER_CENTERS;
+
+export function parseChargerCampus(value: string | null): ChargerCampus {
+  if (value === null || value === 'qsh') return 'qsh';
+  if (value === 'sh') return 'sh';
+  throw new AppError('input', '充电桩校区无效，请选择清水河或沙河校区');
+}
 
 const DEFAULT_TIMEOUT_MS = 12_000;
 const TILE_TIMEOUT_MS = 8_000;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_TILE_BYTES = 256 * 1024;
 const TILE_CACHE_LIMIT = 160;
-const CAMPUS_MAX_RADIUS_METERS = 2_800;
+const CAMPUS_MAX_RADIUS_METERS = { qsh: 2_800, sh: 1_500 };
 
 const CHARGER_HEADERS: Record<string, string> = {
   'sec-ch-ua-platform': '"Android"',
@@ -35,7 +46,7 @@ const CHARGER_HEADERS: Record<string, string> = {
   'accept-language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
 };
 
-const CAMPUS_NAME_RE =
+const QINGSHUIHE_NAME_RE =
   /电子科大|清水河|成电|硕丰|学知苑|博翰苑|朝阳餐厅|紫荆餐厅|学子餐厅|经管|物理学院|数学科学|光电|立人楼|集成电路|众创空间|研究院大楼|基础教学|主楼|后勤|科研教学/;
 
 export type OutletStatus = 1 | 2 | 3; // 1=空闲, 2=充电中, 3=故障
@@ -54,6 +65,7 @@ export interface ChargerStation {
 }
 
 export interface ChargerStationsResult {
+  campus: ChargerCampus;
   updatedAt: string;
   center: { latitude: number; longitude: number };
   summary: {
@@ -188,7 +200,8 @@ function cleanText(v: unknown, maxLen = 160): string {
   return sanitizeControlChars(v).trim().slice(0, maxLen);
 }
 
-export function normalizeStation(raw: Record<string, unknown>): ChargerStation | null {
+export function normalizeStation(raw: Record<string, unknown>, campus: ChargerCampus = 'qsh'): ChargerStation | null {
+  const center = CHARGER_CENTERS[campus];
   const stationId = asFiniteNumber(raw.stationId);
   if (stationId === null || !Number.isInteger(stationId) || stationId <= 0) return null;
 
@@ -214,17 +227,18 @@ export function normalizeStation(raw: Record<string, unknown>): ChargerStation |
     rawLng >= -180 &&
     rawLng <= 180
   ) {
-    computedDist = Math.round(
-      haversineMeters(QINGSHUIHE_CENTER.latitude, QINGSHUIHE_CENTER.longitude, rawLat, rawLng)
-    );
-    coordInCampus = computedDist <= CAMPUS_MAX_RADIUS_METERS;
+    computedDist = Math.round(haversineMeters(center.latitude, center.longitude, rawLat, rawLng));
+    coordInCampus = computedDist <= CAMPUS_MAX_RADIUS_METERS[campus];
   }
 
-  const nameMatchesCampus = CAMPUS_NAME_RE.test(stationName) || CAMPUS_NAME_RE.test(address);
-  // Drop stations that are neither near Qingshuihe nor named after UESTC (e.g. off-campus medical park).
-  if (!coordInCampus && !nameMatchesCampus) {
-    return null;
-  }
+  const label = stationName + ' ' + address;
+  // Both search circles also contain residential or business parks.
+  const explicitlyNamed = campus === 'sh' ? /沙河校区/.test(label) : /清水河/.test(label);
+  if (campus === 'sh' ? /清水河/.test(label) : /沙河校区/.test(label)) return null;
+  const campusLandmark = campus === 'sh'
+    ? /电子科技大学|电子科大|成电|万人公寓/.test(label)
+    : QINGSHUIHE_NAME_RE.test(label) || /电子科技大学/.test(label);
+  if (!explicitlyNamed && !(coordInCampus && campusLandmark)) return null;
 
   // Some campus stations (e.g. West Gate) report erroneous far-away coordinates in the upstream API;
   // keep them in the list but clear bogus coordinates so they don't distort the campus map.
@@ -236,7 +250,7 @@ export function normalizeStation(raw: Record<string, unknown>): ChargerStation |
   const apiDist = asFiniteNumber(raw.distance);
   const distance = coordInCampus
     ? computedDist
-    : apiDist !== null && apiDist >= 0 && apiDist <= CAMPUS_MAX_RADIUS_METERS
+    : apiDist !== null && apiDist >= 0 && apiDist <= CAMPUS_MAX_RADIUS_METERS[campus]
       ? Math.round(apiDist)
       : null;
 
@@ -250,21 +264,22 @@ export function normalizeStation(raw: Record<string, unknown>): ChargerStation |
     freeNum,
     totalSlots,
     distance,
-    inCampus: coordInCampus || nameMatchesCampus,
+    inCampus: true,
   };
 }
 
 export async function fetchChargerStations(
-  fetchImpl: ChargerFetchLike = fetch
+  fetchImpl: ChargerFetchLike = fetch,
+  campus: ChargerCampus = 'qsh'
 ): Promise<ChargerStationsResult> {
+  const center = CHARGER_CENTERS[campus];
   const payload = {
     page: 1,
     pageSize: 200,
     scale: 3,
-    latitude: QINGSHUIHE_CENTER.latitude,
-    longitude: QINGSHUIHE_CENTER.longitude,
-    userLatitude: QINGSHUIHE_CENTER.latitude,
-    userLongitude: QINGSHUIHE_CENTER.longitude,
+    ...center,
+    userLatitude: center.latitude,
+    userLongitude: center.longitude,
   };
 
   const raw = (await fetchJsonSafe(
@@ -286,7 +301,7 @@ export async function fetchChargerStations(
   const seen = new Map<number, ChargerStation>();
   for (const item of rows) {
     if (!item || typeof item !== 'object') continue;
-    const normalized = normalizeStation(item as Record<string, unknown>);
+    const normalized = normalizeStation(item as Record<string, unknown>, campus);
     if (normalized && !seen.has(normalized.stationId)) {
       seen.set(normalized.stationId, normalized);
     }
@@ -306,7 +321,8 @@ export async function fetchChargerStations(
 
   return {
     updatedAt: new Date().toISOString(),
-    center: { ...QINGSHUIHE_CENTER },
+    campus,
+    center: { ...center },
     summary: {
       stationCount: stations.length,
       freeStations,
