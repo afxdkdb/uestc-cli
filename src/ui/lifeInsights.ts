@@ -210,7 +210,12 @@ export const lifeInsights = String.raw`
     campus.setAttribute('role','group');
     campus.setAttribute('aria-label','出发校区');
     const mins = inp('number', prefs.transit ?? 60, { min:1, max:240, step:1, inputmode:'numeric' });
-    const weekend = inp('date', prefs.holiday || '');
+    const weekend = inp('date', prefs.holiday || '', {'aria-label':'假日按周末班次（可选）'});
+    const dateField = el('span',{className:'trip-date'},[icon('calendar'),weekend,text('trip-placeholder','选择假日'),icon('chevron')]);
+    const syncDate = () => dateField.classList.toggle('is-empty', !weekend.value && !weekend.validity.badInput);
+    weekend.addEventListener('input',syncDate);
+    weekend.addEventListener('blur',syncDate);
+    syncDate();
     const results = box('trip-results');
     const status = el('span',{className:'trip-status',role:'status'});
     const apply = btn('推荐班次', () => {
@@ -249,7 +254,7 @@ export const lifeInsights = String.raw`
     mins.oninput = weekend.oninput = changed;
     const fields = box('trip-fields', box('trip-origin',node('span','出发校区'),campus),
       label('通勤时长（含步行）',box('trip-time',mins,node('span','分钟'))),
-      label('假日按周末班次（可选）',weekend),apply);
+      label('假日按周末班次（可选）',dateField),apply);
     const guide = box('trip-hint',icon('info'),'按课表和内置时刻估算，每天从所选校区出发。实际班次和预约请以企业微信为准。');
     const panel = box('trip-planner',box('trip-header',heading,status),fields,guide,results);
     const area = box('trip-area',box('trip-private',icon('privacy'),'隐私模式已隐藏通勤规划'),panel);

@@ -1992,6 +1992,45 @@ function exerciseWorkspace(code: string, width = 1440, setup = '') {
     'workspace passed', ['--window-size='+width+',900','--virtual-time-budget=6000']);
 }
 
+it('navigates the campus calendar within a dialog without changing dates on cancel', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    const parent = field('exportDialog'), date = field('firstMonday');
+    field('exportDate').hidden = false;
+    parent.showModal();
+    date.min = '2027-12-20';
+    date.max = '2028-03-03';
+    date.value = '2028-01-31';
+    const events = [];
+    date.oninput = () => events.push('input');
+    date.onchange = () => events.push('change');
+    const key = key => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    date.click();
+    const calendar = q('.campus-cal[open]');
+    expect(calendar && q('[aria-selected=true]',calendar)===document.activeElement,'selected date focus');
+    expect(q('.cal-today',calendar).disabled,'outside range');
+    key('PageDown');
+    expect(document.activeElement.dataset.date==='2028-02-29','clamp leap day');
+    key('ArrowRight');
+    expect(document.activeElement.dataset.date==='2028-03-01' && q('.cal-nav:last-child',calendar).disabled,'cross month');
+    expect(q('[data-date="2028-03-04"]',calendar).disabled,'upper bound');
+    key('Escape');
+    expect(parent.open && !q('.campus-cal') && date.value==='2028-01-31' && !events.length && document.activeElement===date,'cancel');
+    date.click();
+    q('.cal-title').click();
+    q('.cal-nav').click();
+    expect(q('[data-date="2027-11"]').disabled,'lower bound');
+    q('[data-date="2027-12"]').click();
+    q('[data-date="2027-12-21"]').click();
+    expect(date.value==='2027-12-21' && events.join(',')==='input,change','selected date');
+    date.click();
+    q('.cal-clear').click();
+    expect(!date.value && events.join(',')==='input,change,input,change','clear');
+    date.click();
+    parent.close();
+    await ready(()=>!q('.campus-cal'),'orphaned popup');
+  `,390);
+});
+
 it('keeps commute edits across a clock tick and plans by day from the selected campus', {skip:!browser}, () => {
   exerciseWorkspace(`
     button('查看班车',field('dayGuide')).click();
@@ -2013,8 +2052,12 @@ it('keeps commute edits across a clock tick and plans by day from the selected c
     q('.trip-run',plan).click();
     expect(tomorrow().includes('建议 08:30 发车'),'cross campus');
     const holiday = q('input[type=date]',plan);
-    holiday.value = '2026-12-24';
-    holiday.dispatchEvent(new Event('input'));
+    holiday.scrollIntoView({block:'center',behavior:'instant'});
+    holiday.click();
+    const calendar = q('.campus-cal[open]');
+    expect(calendar && q('[aria-current=date]',calendar)?.dataset.date==='2026-12-23','Beijing today');
+    q('[data-date="2026-12-24"]',calendar).click();
+    expect(holiday.value==='2026-12-24' && !q('.trip-course',plan),'holiday preview');
     q('.trip-run',plan).click();
     expect(tomorrow().includes('建议 09:30 发车'),'holiday schedule');
     q('.trip-day summary',plan).click();
