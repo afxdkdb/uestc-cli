@@ -1,3 +1,6 @@
+const CAMPUS_LABELS = { qsh: '清水河校区', sh: '沙河校区' } as const;
+type Campus = keyof typeof CAMPUS_LABELS;
+
 interface ChargerStationItem {
   stationId: number;
   stationName: string;
@@ -12,6 +15,7 @@ interface ChargerStationItem {
 }
 
 interface ChargerStationsPayload {
+  campus: Campus;
   updatedAt: string;
   center: { latitude: number; longitude: number };
   summary: {
@@ -81,7 +85,6 @@ interface StationGroup {
   freeSum: number;
 }
 
-const DEFAULT_CENTER = { lat: 30.7518, lng: 103.9286 };
 const TILE_SIZE = 256;
 const MIN_ZOOM = 14;
 const MAX_ZOOM = 18;
@@ -236,6 +239,14 @@ export function initCharger(): void {
   };
 
   const demo = root.dataset.demo === 'true';
+  const preference = demo ? 'charger-campus-demo' : 'charger-campus';
+  let campus: Campus = 'qsh';
+  try {
+    if (localStorage.getItem(preference) === 'sh') campus = 'sh';
+  } catch { /* Storage may be disabled in a WebView. */ }
+  let campusVersion = 0;
+  const campusName = () => CAMPUS_LABELS[campus];
+  const source = demo ? '演示模式 · 模拟数据' : '闪开来电';
   let loadedOnce = false;
   let loading = false;
   let mode: ViewMode = 'map';
@@ -254,9 +265,9 @@ export function initCharger(): void {
   let currentOutlets: ChargerOutletsPayload | null = null;
   let selectedGroupKey: string | null = null;
   let tracked: TrackedOutlet | null = null;
+  const paused = new Map<Campus, TrackedOutlet>();
 
-  // Focused default viewport on Qingshuihe Campus (zoom 15 keeps campus buildings clear and markers uncrowded)
-  let mapCenter = { ...DEFAULT_CENTER };
+  let mapCenter = { lat: 0, lng: 0 };
   let mapZoom = 15;
   let hasAutoFitted = false;
 
@@ -272,9 +283,22 @@ export function initCharger(): void {
   const statusDot = el('span', 'chg-dot');
   const titleEl = el('h2', 'chg-title', '电子科技大学充电桩查找');
   titleLine.append(titleEl, statusDot);
-  const subEl = el('div', 'chg-sub', demo ? '演示模式 · 模拟数据与站点示意图' : '数据来自闪开来电 · 清水河校区实时状态');
+  const subEl = el('div', 'chg-sub');
+  subEl.setAttribute('role', 'status');
   titleBlock.append(titleLine, subEl);
   titleWrap.append(brandBadge, titleBlock);
+
+  const campusSeg = el('div', 'chg-seg chg-campus');
+  campusSeg.setAttribute('role', 'group');
+  campusSeg.setAttribute('aria-label', '选择充电桩校区');
+  for (const code of ['qsh', 'sh'] as const) {
+    const button = el('button', 'chg-campus-btn', CAMPUS_LABELS[code]);
+    button.type = 'button';
+    button.dataset.campus = code;
+    button.setAttribute('aria-pressed', String(campus === code));
+    button.addEventListener('click', () => switchCampus(code));
+    campusSeg.append(button);
+  }
 
   const actionsWrap = el('div', 'chg-actions');
   const modeSeg = el('div', 'chg-seg');
@@ -293,7 +317,7 @@ export function initCharger(): void {
   btnRefresh.append(refreshIcon, refreshLabel);
   actionsWrap.append(modeSeg, btnAuto, btnRefresh);
 
-  topBar.append(titleWrap, actionsWrap);
+  topBar.append(titleWrap, campusSeg, actionsWrap);
 
   const errorBox = el('div', 'chg-error');
   errorBox.hidden = true;
@@ -362,14 +386,14 @@ export function initCharger(): void {
 
     statsBar.replaceChildren(
       mkStat('free', '空闲插座总数', String(totalFree), `空闲率 ${freePct}% · 共 ${totalSlots} 插座`, '⚡'),
-      mkStat('blue', '有空闲站点', `${freeStations} / ${stations.length}`, '清水河校区实时覆盖', '◉'),
+      mkStat('blue', '有空闲站点', `${freeStations} / ${stations.length}`, campusName(), '◉'),
       mkStat('broken', '已满站点', String(fullStations), fullStations ? '当前无空闲插座' : '全部站点均有空位', '●')
     );
 
     if (updatedAt) {
       const d = new Date(updatedAt);
       const ts = Number.isNaN(d.getTime()) ? updatedAt : d.toTimeString().slice(0, 8);
-      subEl.textContent = `清水河校区实时状态 · 更新于 ${ts}`;
+      subEl.textContent = `${source} · ${campusName()} · ${ts} 更新`;
     }
   }
 
@@ -502,20 +526,13 @@ export function initCharger(): void {
 
   function fitMapToStations(list: readonly ChargerStationItem[]): void {
     const pts = list.filter((s) => s.latitude !== null && s.longitude !== null);
-    if (!pts.length) {
-      mapCenter = { ...DEFAULT_CENTER };
-      mapZoom = 15;
-      return;
-    }
+    if (!pts.length) return;
     // Use median center so outlier stations near campus edges don't pull the camera away from campus core
     const lats = pts.map((s) => s.latitude!).sort((a, b) => a - b);
     const lngs = pts.map((s) => s.longitude!).sort((a, b) => a - b);
     const mid = Math.floor(lats.length / 2);
-    mapCenter = {
-      lat: lats[mid] ?? DEFAULT_CENTER.lat,
-      lng: lngs[mid] ?? DEFAULT_CENTER.lng,
-    };
-    mapZoom = 15;
+    mapCenter = { lat: lats[mid]!, lng: lngs[mid]! };
+    mapZoom = campus === 'sh' ? 16 : 15;
   }
 
   function renderMapViewport(): void {
@@ -584,7 +601,7 @@ export function initCharger(): void {
     if (selectedGroup) {
       titleCol.append(
         el('div', 'chg-side-title', `${selectedGroup.items.length} 个同址站点 · 空闲 ${selectedGroup.freeSum}`),
-        el('div', 'chg-side-sub', selectedGroup.items[0]?.address || '电子科技大学清水河校区')
+        el('div', 'chg-side-sub', selectedGroup.items[0]?.address || '电子科技大学' + campusName())
       );
       const backBtn = el('button', 'chg-mini-btn', '全部站点');
       backBtn.type = 'button';
@@ -720,7 +737,7 @@ export function initCharger(): void {
     });
     const btnFit = el('button', 'chg-map-ctrl', '⌖');
     btnFit.type = 'button';
-    btnFit.title = '重置全校视角';
+    btnFit.title = '重置' + campusName() + '视角';
     btnFit.addEventListener('click', () => {
       selectedGroupKey = null;
       fitMapToStations(stations);
@@ -821,7 +838,7 @@ export function initCharger(): void {
         el('span', `chg-badge ${s.freeNum > 0 ? 'free' : 'full'}`, s.freeNum > 0 ? `${s.freeNum} / ${total} 空闲` : '已满')
       );
 
-      const addr = el('div', 'chg-card-addr', s.address || '电子科技大学清水河校区');
+      const addr = el('div', 'chg-card-addr', s.address || '电子科技大学' + campusName());
 
       const meter = el('div', 'chg-meter');
       const fill = el('div', 'chg-meter-fill');
@@ -972,7 +989,7 @@ export function initCharger(): void {
     const titleWrapEl = el('div', 'chg-detail-title');
     titleWrapEl.append(
       el('h3', '', station.stationName),
-      el('p', '', `${station.address || '清水河校区'} · 站点 ID ${station.stationId}`)
+      el('p', '', `${station.address || campusName()} · 站点 ID ${station.stationId}`)
     );
 
     head.append(backBtn, titleWrapEl);
@@ -1065,15 +1082,17 @@ export function initCharger(): void {
   }
 
   async function loadOutlets(station: ChargerStationItem): Promise<void> {
+    const version = campusVersion;
     showError(null);
     try {
       const data = await apiGet<ChargerOutletsPayload>(`/api/charger/outlets?stationId=${station.stationId}`);
-      if (selectedStation?.stationId === station.stationId) {
+      if (version === campusVersion && selectedStation === station) {
         currentOutlets = data;
         updateTrackedFromOutlets(station, data.outlets);
         renderDetailView();
       }
     } catch (err) {
+      if (version !== campusVersion || selectedStation !== station) return;
       markStale(station.stationId);
       showError(`插座数据加载失败：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -1087,6 +1106,14 @@ export function initCharger(): void {
   }
 
   function renderMain(): void {
+    if (!loadedOnce || !stations.length) {
+      statsBar.replaceChildren();
+      renderTracker();
+      const message = loadedOnce ? `${campusName()}暂无充电站数据，请稍后刷新`
+        : loading ? `正在查询${campusName()}充电站…` : '未能连接到充电桩服务，请点击「刷新」重试';
+      contentBox.replaceChildren(el('div', 'chg-empty', message));
+      return;
+    }
     renderStats();
     renderTracker();
     if (selectedStation) {
@@ -1098,24 +1125,66 @@ export function initCharger(): void {
     }
   }
 
+  function switchCampus(next: Campus): void {
+    if (next === campus) return;
+    // Preserve the sampling history, but poll only the campus being viewed.
+    if (tracked) {
+      tracked.stale = true;
+      paused.set(campus, tracked);
+    }
+    tracked = paused.get(next) ?? null;
+    paused.delete(next);
+    campus = next;
+    campusVersion++;
+    try { localStorage.setItem(preference, campus); } catch { /* keep this tab's selection */ }
+    for (const button of campusSeg.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.campus === campus));
+    }
+    loading = loadedOnce = hasAutoFitted = false;
+    selectedStation = currentOutlets = selectedGroupKey = null;
+    stations = [];
+    currentGroups = [];
+    mapStageEl = mapTilesEl = mapMarkersEl = stationGridEl = sidePanelEl = null;
+    updatedAt = searchQuery = '';
+    stationFilter = 'all';
+    void loadStations();
+  }
+
   async function loadStations(): Promise<void> {
     if (loading) return;
+    const version = campusVersion;
     loading = true;
     btnRefresh.disabled = true;
     refreshIcon.classList.add('chg-spin');
     showError(null);
+    if (!loadedOnce) {
+      statusDot.className = 'chg-dot';
+      subEl.textContent = `${source} · ${campusName()} · 正在查询`;
+      renderMain();
+    }
     try {
-      const data = await apiGet<ChargerStationsPayload>('/api/charger/stations');
+      const data = await apiGet<ChargerStationsPayload>('/api/charger/stations?campus=' + campus);
+      if (version !== campusVersion) return;
+      if (data.campus !== campus) throw new Error('返回的站点校区不匹配，请刷新页面');
+      if (!hasAutoFitted) {
+        mapCenter = { lat: data.center.latitude, lng: data.center.longitude };
+        mapZoom = campus === 'sh' ? 16 : 15;
+      }
       stations = data.stations ?? [];
       updatedAt = data.updatedAt ?? new Date().toISOString();
       statusDot.className = 'chg-dot ok';
       loadedOnce = true;
+      if (!stations.length) {
+        selectedStation = null;
+        subEl.textContent = `${source} · ${campusName()} · 暂无站点`;
+      }
 
       if (selectedStation) {
         const fresh = stations.find((s) => s.stationId === selectedStation!.stationId);
         if (fresh) selectedStation = fresh;
         renderStats();
         await loadOutlets(selectedStation);
+        if (version !== campusVersion) return;
       } else {
         renderMain();
       }
@@ -1126,6 +1195,7 @@ export function initCharger(): void {
           const res = await apiGet<ChargerOutletsPayload>(`/api/charger/outlets?stationId=${trackedStation.stationId}`).catch(
             () => null
           );
+          if (version !== campusVersion) return;
           if (res) updateTrackedFromOutlets(trackedStation, res.outlets);
           else markStale(trackedStation.stationId);
         } else {
@@ -1133,16 +1203,20 @@ export function initCharger(): void {
         }
       }
     } catch (err) {
+      if (version !== campusVersion) return;
       markStale();
       statusDot.className = 'chg-dot err';
+      if (!loadedOnce) subEl.textContent = `${source} · ${campusName()} · 查询失败`;
       showError(`充电桩数据获取失败：${err instanceof Error ? err.message : String(err)}`);
       if (!loadedOnce) {
         contentBox.replaceChildren(el('div', 'chg-empty', '未能连接到充电桩服务，请点击右上角「刷新」重试'));
       }
     } finally {
-      loading = false;
-      btnRefresh.disabled = false;
-      refreshIcon.classList.remove('chg-spin');
+      if (version === campusVersion) {
+        loading = false;
+        btnRefresh.disabled = false;
+        refreshIcon.classList.remove('chg-spin');
+      }
     }
   }
 

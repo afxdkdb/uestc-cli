@@ -1,4 +1,5 @@
 import { AppError } from '../core/errors.js';
+import { CHARGER_CENTERS, parseChargerCampus } from '../modules/charger.js';
 import type { UiServerDeps } from './server.js';
 
 export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()): unknown {
@@ -439,7 +440,33 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()): unkno
     case '/api/notice/detail':
       return { id: '1', parts: [{ text: '此条为模拟通知，仅用于体验日程。' }] };
     case '/api/charger/stations': {
-      const stations = [
+      const campus = parseChargerCampus(url.searchParams.get('campus'));
+      const stations = campus === 'sh' ? [
+        {
+          stationId: 900001,
+          stationName: '沙河校区西门充电桩（示例）',
+          stationNo: 'DEMO-SH-1',
+          address: '电子科技大学沙河校区西门',
+          latitude: 30.67381,
+          longitude: 104.09994,
+          freeNum: 3,
+          totalSlots: 8,
+          distance: 267,
+          inCampus: true,
+        },
+        {
+          stationId: 900002,
+          stationName: '沙河校区保卫处充电桩（示例）',
+          stationNo: 'DEMO-SH-2',
+          address: '电子科技大学沙河校区保卫处',
+          latitude: 30.67673,
+          longitude: 104.10175,
+          freeNum: 3,
+          totalSlots: 8,
+          distance: 106,
+          inCampus: true,
+        },
+      ] : [
         {
           stationId: 120204,
           stationName: '清水河校区创新中心3号充电桩',
@@ -515,13 +542,14 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()): unkno
       ];
       return {
         updatedAt: now.toISOString(),
-        center: { latitude: 30.74566536567867, longitude: 103.92188101700906 },
+        campus,
+        center: CHARGER_CENTERS[campus],
         summary: {
           stationCount: stations.length,
-          freeStations: 4,
-          fullStations: 2,
-          totalFreeOutlets: 14,
-          totalSlots: 54,
+          freeStations: stations.filter(s => s.freeNum > 0).length,
+          fullStations: stations.filter(s => s.freeNum === 0).length,
+          totalFreeOutlets: stations.reduce((sum, s) => sum + s.freeNum, 0),
+          totalSlots: stations.reduce((sum, s) => sum + s.totalSlots, 0),
           locatedStations: stations.length,
         },
         stations,

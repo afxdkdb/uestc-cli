@@ -2743,6 +2743,35 @@ it('Android finds only the current student timetable entry, including late forms
   checkInBrowser(html, 'pass', ['--virtual-time-budget=30000']);
 });
 
+it('switches campus in the charger view and ignores late responses', { skip: !browser }, () => {
+  const demo = (campus: string) => demoQuery(new URL('http://localhost/api/charger/stations?campus='+campus), demoDeps);
+  exerciseWorkspace(`
+    const qsh = ${JSON.stringify(demo('qsh'))}, sh = ${JSON.stringify(demo('sh'))};
+    let finish, fail, calls = 0;
+    window.__uestcApi = async path => {
+      if (path.includes('/outlets?')) return new Promise((_, reject) => { fail = reject; });
+      if (calls++ === 0) return new Promise(resolve => { finish = resolve; });
+      return path.endsWith('campus=sh') ? sh : qsh;
+    };
+    q('[data-view=charger]').click();
+    await ready(()=>finish, 'first request');
+    q('.chg-campus [data-campus=sh]').click();
+    await ready(()=>q('.chg-marker'), 'shahe map');
+    finish(qsh);
+    await delay(30);
+    expect(q('.chg-campus [aria-pressed=true]').dataset.campus==='sh','wrong selection');
+    expect(q('.chg-stat-n').textContent==='6' && !q('.chg-side-list').textContent.includes('清水河'),'late result');
+    q('.chg-seg-btn:last-child').click();
+    q('.chg-mini-btn.accent').click();
+    await ready(()=>fail,'station detail');
+    q('.chg-campus [data-campus=qsh]').click();
+    fail(Error('late failure'));
+    await ready(()=>q('.chg-card'),'campus list');
+    expect(q('.chg-error').hidden && !q('.chg-detail-head') && !q('.chg-station-grid').textContent.includes('沙河'),'stale details');
+    expect(q('.chg-stat-n').textContent==='14','wrong total');
+  `,390);
+});
+
 it('tracks only one charging session and keeps demo tiles local', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce, demo: true });
   const mock = `<script nonce="${nonce}">
@@ -2761,7 +2790,8 @@ it('tracks only one charging session and keeps demo tiles local', { skip: !brows
         const interval = window.setInterval.bind(window);
         window.setInterval = (fn, ms) => ms === 30000 ? (tick = fn, 999999) : interval(fn, ms);
         window.__uestcApi = async path => {
-          if (path.endsWith('/stations')) return {stations:[{stationId:1,stationName:'demo',freeNum:0,
+          if (path.includes('/stations?')) return {campus:'qsh',center:{latitude:30.74,longitude:103.92},
+            stations:[{stationId:1,stationName:'demo',freeNum:0,
             totalSlots:1,address:'demo',latitude:30.74,longitude:103.92,distance:100}]};
           if (fail) throw Error('offline');
           return {stationId:1,counts:{busy:1,free:0,broken:0},outlets:[

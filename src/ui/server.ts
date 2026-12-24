@@ -36,6 +36,7 @@ import {
   fetchCampusMapTile,
   fetchChargerOutlets,
   fetchChargerStations,
+  parseChargerCampus,
 } from '../modules/charger.js';
 import { getJwcNoticeDetail } from '../modules/jwc.js';
 import { CampusLifeService, UESTC_CALENDAR_REFERENCE } from '../modules/life.js';
@@ -796,7 +797,7 @@ export async function startUiServer(
     }
 
     if (req.method === 'GET' && url.pathname === '/api/charger/stations') {
-      const data = await fetchChargerStations();
+      const data = await fetchChargerStations(fetch, parseChargerCampus(url.searchParams.get('campus')));
       sendJson(res, 200, { ok: true, data }, extraSecrets());
       return;
     }
