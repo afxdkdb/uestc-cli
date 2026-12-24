@@ -3106,6 +3106,58 @@ it('switches campus in the charger view and ignores late responses', { skip: !br
   `,390);
 });
 
+it('restores the charger campus and manual pause without starting a hidden poller', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    let calls = 0, release;
+    const timers = new Map();
+    const every = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
+    window.setInterval = (fn,ms) => {
+      if (ms !== 1000) return every(fn,ms);
+      timers.set(fn,fn);
+      return fn;
+    };
+    window.clearInterval = id => { if (!timers.delete(id)) clear(id); };
+    window.__uestcApi = async path => {
+      calls++;
+      if (calls === 2) await new Promise(resolve => { release=resolve; });
+      return {campus:path.endsWith('=sh')?'sh':'qsh',center:{latitude:30.74,longitude:103.92},stations:[]};
+    };
+    const toggle = q('.chg-auto');
+    const enabled = () => toggle.getAttribute('aria-checked')==='true' && toggle.classList.contains('on');
+    expect(!enabled() && q('[data-campus=sh][aria-pressed=true]'),'restored preference');
+    field('nav-charger').click();
+    await ready(()=>calls===1 && !q('.chg-actions .primary').disabled,'initial load');
+    expect(!timers.size && !enabled(),'unexpected interval');
+    toggle.click();
+    await ready(()=>release,'resume');
+    expect(enabled() && timers.size===1 && localStorage.getItem('charger-auto-refresh-demo')==='true','resume state');
+    const tick = () => timers.values().next().value();
+    tick();
+    expect(calls===2,'overlapping request');
+    release();
+    await delay(20);
+    tick();
+    await ready(()=>calls===3,'second poll');
+    let hidden = true;
+    Object.defineProperty(document,'hidden',{get:()=>hidden});
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(!timers.size && enabled(),'hidden timer or reset preference');
+    hidden=false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(timers.size===1,'resume on visibility');
+    toggle.click();
+    expect(!timers.size && !enabled() && localStorage.getItem('charger-auto-refresh-demo')==='false','manual pause');
+    q('.chg-campus [data-campus=qsh]').click();
+    expect(localStorage.getItem('charger-campus-demo')==='qsh' && !enabled(),'campus change');
+    expect(localStorage.getItem('charger-campus')==='sh' && localStorage.getItem('charger-auto-refresh')==='true','demo changed live settings');
+  `,390,`
+    localStorage.setItem('charger-campus','sh');
+    localStorage.setItem('charger-auto-refresh','true');
+    localStorage.setItem('charger-campus-demo','sh');
+    localStorage.setItem('charger-auto-refresh-demo','false');
+  `);
+});
+
 it('tracks only one charging session and keeps demo tiles local', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce, demo: true });
   const mock = `<script nonce="${nonce}">
@@ -3122,7 +3174,7 @@ it('tracks only one charging session and keeps demo tiles local', { skip: !brows
       try {
         let tick, status = 2, powerW = 150, fail = false;
         const interval = window.setInterval.bind(window);
-        window.setInterval = (fn, ms) => ms === 30000 ? (tick = fn, 999999) : interval(fn, ms);
+        window.setInterval = (fn, ms) => ms === 1000 ? (tick = fn, 999999) : interval(fn, ms);
         window.__uestcApi = async path => {
           if (path.includes('/stations?')) return {campus:'qsh',center:{latitude:30.74,longitude:103.92},
             stations:[{stationId:1,stationName:'demo',freeNum:0,
@@ -3133,6 +3185,8 @@ it('tracks only one charging session and keeps demo tiles local', { skip: !brows
         };
         await click('[data-view="charger"]');
         if (!find('.chg-map-stage') || find('.chg-map-tile')) throw Error('demo map');
+        if (!tick || !find('.chg-auto.on[aria-checked=true]') || !find('.chg-campus [data-campus=qsh][aria-pressed=true]'))
+          throw Error('first visit defaults');
         await click('.chg-seg-btn:last-child');
         await click('.chg-mini-btn.accent');
         await click('.chg-my-btn');
@@ -3145,6 +3199,9 @@ it('tracks only one charging session and keeps demo tiles local', { skip: !brows
         status = 2; powerW = 42; await poll(); check('疑似异常断电'); check('150W');
         await click('.chg-my-btn'); check('42W'); check('已采样 1 次');
         await click('.chg-btn.on'); check('自动刷新已暂停');
+        await click('.chg-tracker-head button');
+        await click('.chg-my-btn'); check('自动刷新已暂停');
+        if (localStorage.getItem('charger-auto-refresh-demo')!=='false') throw Error('tracking changed manual pause');
         document.body.textContent = 'charger passed';
       } catch (e) { document.body.textContent = e.message; }
     });
