@@ -1,6 +1,6 @@
 export const lifeInsights = String.raw`
-  function expenseReport(transactions, refresh) {
-    const panel = el('details', { className: 'desk-box' }, [node('summary', '消费分类、趋势与年度报告')]);
+  function expenseReport(transactions, refresh, selected) {
+    const panel = el('details', { className: 'desk-box' }, [el('summary',{},[icon('sliders'),'消费分类、趋势与年度报告',icon('chevron')])]);
     const totals = new Map(),
       merchants = new Set(),
       daily = new Map();
@@ -12,10 +12,12 @@ export const lifeInsights = String.raw`
     }
     const selectShop = select(
       [...merchants].map((m) => [m, m]),
-      [...merchants][0] || '',
+      selected || [...merchants][0] || '',
       '选择商户'
     );
-    const category = inp('text', '', { placeholder: '自定义分类', maxlength: 16 });
+    const category = inp('text', '', { 'aria-label':'自定义分类', placeholder: '自定义分类', maxlength: 16 });
+    selectShop.onchange = () => {category.value = prefs.merchantRules?.['m:'+selectShop.value] || '';};
+    selectShop.onchange();
     const saveCategory = btn('保存分类', () => {
       const shop = selectShop.value;
       if (!shop) return notifyUI('当前没有可分类的商户');
@@ -24,7 +26,7 @@ export const lifeInsights = String.raw`
       if (category.value.trim()) rules[key] = category.value.trim();
       else delete rules[key];
       save();
-      refresh();
+      refresh(shop);
     });
     const baseline = Array.from(daily.values()).sort((a, b) => a - b);
     const median = baseline[Math.floor(baseline.length / 2)];
@@ -86,12 +88,12 @@ export const lifeInsights = String.raw`
         run.disabled = year.disabled = false;
       }
     });
-    panel.append(flex(label('年份', year), run), report);
+    panel.append(node('h3','年度消费报告'),flex(label('年份', year), run), report);
     return panel;
   }
   function powerTools(samples) {
     const info = energyUsage(samples);
-    const out = el('details', { className: 'desk-box' }, [node('summary', '宿舍缴费簿与假期用电')]);
+    const out = el('details', { className: 'desk-box' }, [el('summary',{},[icon('book'),'宿舍缴费簿与假期用电',icon('chevron')])]);
     const days = inp('number', prefs.powerDays ?? 14, { min: 1, max: 90, step: 1 });
     const hint = help('');
     const update = () => {
@@ -106,7 +108,7 @@ export const lifeInsights = String.raw`
     };
     days.oninput = update;
     update();
-    const date = inp('date', nowDay),
+    const date = inp('date', nowDay, {'aria-label':'缴费日期'}),
       who = inp('text', '', { placeholder: '成员昵称', maxlength: 16 });
     const amount = inp('number', '', { min: 0.01, max: 100000, step: 0.01, placeholder: '金额' });
     const log = box('');
@@ -144,6 +146,7 @@ export const lifeInsights = String.raw`
     out.append(
       flex(label('希望够用的天数', days)),
       hint,
+      node('h3','宿舍缴费簿'),
       flex(
         date,
         who,

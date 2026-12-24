@@ -1,18 +1,10 @@
 export const finance = String.raw`
   function saveBlob(blob, name) { downloadFile(blob, name); }
-  function spendSummary(range, spent, days, month, metric) {
-    const out = box('desk-box');
+  function spendSummary(range, spent, month, metric) {
+    const out = box('bill-panel bill-compare');
     const amount = (rows) => rows.reduce((s, r) => s + r.amt, 0);
     const c = amount(spent.filter((r) => /食堂|餐厅|餐饮中心|学生餐|风味餐|膳食/.test(r.desc)));
     const total = amount(spent);
-    const visits = new Map();
-    for (const r of spent) {
-      const merchant = r.desc || '商户未注明';
-      const item = visits.get(merchant) || [merchant, 0, 0];
-      item[1]++;
-      item[2] += r.amt;
-      visits.set(merchant, item);
-    }
     const till = +nowDay.slice(-2);
     const monthDays = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     const year = +nowDay.slice(0, 4),
@@ -69,6 +61,12 @@ export const finance = String.raw`
       }
     });
     compare.disabled = !known;
+    compare.prepend(icon('history'));
+    out.prepend(billHeading('history','月度对比',compare));
+    out.append(tip);
+    return out;
+  }
+  function billDownload(range) {
     const download = btn('流水 Excel', async () => {
       download.disabled = true;
       try {
@@ -77,44 +75,15 @@ export const finance = String.raw`
           if (!r.ok) throw Error('导出失败，请检查网络或登录状态');
           return r.blob();
         });
-        if (out.isConnected) saveBlob(blob, '校园卡流水-' + range.from + '-' + range.to + '.xlsx');
+        if (download.isConnected) saveBlob(blob, '校园卡流水-' + range.from + '-' + range.to + '.xlsx');
       } catch (e) {
         notifyUI(e.message);
       } finally {
         download.disabled = false;
       }
     });
-    out.append(flex(compare, download), tip);
-    const charts = box('heat-grid'),
-      max = Math.max(1, ...Object.values(days));
-    let grid;
-    for (let day = range.from; day <= range.to; day = dayShift(day, 1)) {
-      if (!grid || day.endsWith('-01')) {
-        grid = box('heat');
-        charts.append(box('', node('h4', day.slice(0, 7)), grid));
-        for (const name of '一二三四五六日') grid.append(node('small', name));
-        for (let j = 0; j < weekDay(day); j++) grid.append(node('span', ''));
-      }
-      const val = days[day] || 0;
-      const cell = node('button', String(+day.slice(8)), 'heat-' + Math.ceil((val * 4) / max));
-      cell.title = day + (val ? ' · 已知支出 ¥' + (val / 100).toFixed(2) : ' · 无已识别支出');
-      cell.setAttribute('aria-label', cell.title);
-      cell.onclick = () => (tip.textContent = cell.title);
-      grid.append(cell);
-    }
-    out.append(
-      node('h3', '消费日历 · 颜色越深支出越多'),
-      charts,
-      node('h3', '常去商户'),
-      table(
-        ['商户或摘要', '次数', '支出（元）'],
-        [...visits.values()]
-          .sort((a, b) => b[1] - a[1] || b[2] - a[2])
-          .slice(0, 10)
-          .map(([name, n, v]) => [name, n, (v / 100).toFixed(2)])
-      )
-    );
-    return out;
+    download.prepend(icon('download'));
+    return download;
   }
   function energyUsage(samples) {
     const daily = new Map(),
@@ -164,8 +133,7 @@ export const finance = String.raw`
     const days = new Date(Date.UTC(+nowDay.slice(0, 4), +nowDay.slice(5, 7), 0)).getUTCDate();
     const end = avg ? latest.ts + (Math.max(0, latest.remainingEnergy) / avg) * 86400000 : null;
     const panel = box(
-      'desk-box',
-      node('strong', '宿舍用电分析'),
+      'bill-energy',
       help(
         '按北京时间跨日分摊，假设两次读数间均匀用电。间隔超过 36 小时或余额增加时跳过，空缺不计为零。至少 24 小时有效记录后按日均用量估算。'
       )
@@ -176,7 +144,7 @@ export const finance = String.raw`
       panel.append(
         node('strong', '最近采样日用电速率超过此前均值两倍（仅比较覆盖至少 18 小时的日期）。', 'desk-error')
       );
-    panel.append(
+    panel.prepend(
       stats([
         [
           '预计耗尽',
@@ -186,9 +154,9 @@ export const finance = String.raw`
         ['日均 · 度', avg ? avg.toFixed(2) : '—'],
       ])
     );
-    panel.append(recommendedTopup(latest,avg));
+    const advice = box('bill-panel bill-advice',billHeading('bolt','充值建议'),recommendedTopup(latest,avg));
     if (topups.size)
-      panel.append(
+      advice.append(
         table(
           ['月份', '净充值估算（元）'],
           [...topups].reverse().map(([k, v]) => [k, v.toFixed(2)])
@@ -215,7 +183,9 @@ export const finance = String.raw`
     };
     money.oninput = count.oninput = calculate;
     calculate();
-    panel.append(node('h3', '电费均摊'), flex(label('金额（元）', money), label('人数', count)), result);
+    result.setAttribute('aria-live','polite');
+    panel.append(box('bill-pair',advice,box('bill-panel bill-share',billHeading('people','电费均摊'),
+      flex(label('金额（元）',money),label('人数',count)),result)));
     return panel;
   }
 `;

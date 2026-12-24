@@ -1,6 +1,7 @@
 import { shuttleStyle } from './shuttleStyle.js';
 import { datePickerStyle } from './datePickerStyle.js';
 import { tripStyle } from './tripStyle.js';
+import { spendingStyle } from './spendingStyle.js';
 import { gradeStyle } from './gradeStyle.js';
 import { gradeVisualStyle } from './gradeVisualStyle.js';
 import { gradeDeepStyle } from './gradeDeepStyle.js';
@@ -178,6 +179,7 @@ ${shuttleStyle}
 ${tripStyle}
 ${datePickerStyle}
 ${degreeStyle}
+${spendingStyle}
 ${gradeStyle}
 ${gradeVisualStyle}
 ${gradeDeepStyle}
