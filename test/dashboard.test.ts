@@ -1768,10 +1768,12 @@ it('groups all semesters, searches locally and keeps the query across grade view
         check('教务系统未返回成绩');
         get('.grade-empty button').click();await wait();count(2);
         document.querySelector('[data-desk=find]').click();
-        input('高等数学成绩');get('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));await wait();
+        input('高等数学成绩');
+        get('[aria-label=全局搜索]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        await wait();
         count(2);check('合格');check('85');
         document.querySelector('[data-desk=find]').click();
-        input('P02');get('.desk-flex button').click();await wait();
+        input('P02');get('.finder-input .primary').click();await wait();
         count(1);check('物理');
         document.body.textContent='grades passed';
       } catch(e){document.body.textContent=e.message}
@@ -2370,6 +2372,53 @@ it('keeps week, month and filters across reloads and locates the next class on m
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
     expect(!document.documentElement.classList.contains('week-only') && !field('termExams').inert,'leave focus mode');
   `,390);
+});
+
+it('organizes global search, narrows matches and opens the selected destination', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}));
+    const all = selector => [...document.querySelectorAll('#deskContent ' + selector)];
+    const input = q('[aria-label="全局搜索"]');
+    const type = value => { input.value=value; input.dispatchEvent(new Event('input')); };
+    const press = (key,options={}) => input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...options}));
+    expect(input===document.activeElement && all('.finder-quick button').length===4,'search shortcuts');
+    const [tools,campus,sites] = all('.finder-choices button');
+    expect(tools.getAttribute('aria-pressed')==='true' && all('.finder-grid button').length===13,'tool list');
+    tools.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+    expect(document.activeElement===campus && all('.finder-grid button').length===10,'page navigation');
+    sites.click();
+    expect(all('.finder-grid a').every(a=>a.target==='_blank' && a.rel.includes('noopener'))
+      && all('.finder-grid a').length>=7,'external links');
+    const before=requests.length;
+    type('数据结构');
+    expect(q('.finder-list mark')?.textContent==='数据结构','keyword highlighting');
+    q('.finder-filters [data-scope="日程"]').click();
+    press('ArrowDown');
+    expect(document.activeElement===q('.finder-groups [data-scope="日程"] button'),'skip filtered results');
+    press('Escape');
+    expect(!input.value && q('.finder-home') && document.activeElement===input,'clear to home');
+    type('检索演示');
+    expect(all('.finder-list button').length===6,'initial batch');
+    q('.finder-more').click();
+    expect(all('.finder-list button').length===9 && q('.finder-more').hidden,'remaining matches');
+    type('不会匹配的内容');
+    q('.finder-empty button').click();
+    expect(!input.value && requests.length===before,'local search and reset');
+    type('添加日程');
+    press('Enter',{isComposing:true});
+    expect(q('.finder-input'),'do not submit composing input');
+    press('Enter');
+    expect(q('#taskForm input[type=date]')?.value==='2026-12-23','new task defaults to today');
+    field('topQuery').click();
+    const grades = q('[aria-label="全局搜索"]');
+    grades.value='成绩：数据结构';
+    grades.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    expect(q('#deskContent .grade-search input')?.value==='数据结构','all-term grade shortcut');
+  `,390,`
+    dashboard.brief.notices=Array.from({length:9},(_,i)=>({
+      id:'demo'+i,title:'检索演示 '+i,department:'演示',publishTime:'2026-12-23'
+    }));
+  `);
 });
 
 it('groups the grade workspace by task, shares the local filter and preserves forecasts', {skip:!browser}, () => {

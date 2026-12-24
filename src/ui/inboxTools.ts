@@ -1,3 +1,5 @@
+import { globalSearch } from './globalSearch.js';
+
 export const inboxTools = String.raw`
   const filters = $('deskNoticeFilters');
   const term = inp('search', '', { placeholder: '标题、部门或正文', 'aria-label': '搜索公告' });
@@ -350,92 +352,5 @@ export const inboxTools = String.raw`
       );
     }
   }
-  panels.find = (initial = '') => {
-    const q = inp('search', '', {
-      placeholder: '搜索课程、成绩、教师、考试、通知、日程或功能',
-      'aria-label': '全局搜索',
-    });
-    const out = box('');
-    const course = () =>
-      q.value
-        .trim()
-        .replace(/^成绩[：:\s]+|的?成绩$/g, '')
-        .trim();
-    const lookup = btn('查成绩', () => open('grade', course()), 'selected');
-    lookup.title = '按课程名称、代码或课程序号查询全部学期';
-    q.value = initial;
-    main.append(flex(q, lookup), out);
-    q.focus();
-    function paint() {
-      out.replaceChildren();
-      const add = (title, note, go) => {
-        const row = el('button', { type: 'button', className: 'desk-line', onclick: go }, [
-          box('', node('strong', title), node('small', note)),
-          icon('right'),
-        ]);
-        out.append(row);
-      };
-      for (const [k, v] of Object.entries(titles))
-        if (k !== 'find' && match(v, q.value)) add(v, '功能', () => open(k));
-      for (const b of navButtons) {
-        const label = b.querySelector('span').textContent;
-        if (match(label, q.value))
-          add(label, '页面', () => {
-            modal.close();
-            navigate(b.dataset.view);
-          });
-      }
-      if (q.value.trim()) {
-        for (const site of document.querySelectorAll('.campus-sites a')) {
-          const title = site.querySelector('strong').textContent;
-          const detail = site.querySelector('small').textContent;
-          if (!match(title + ' ' + detail,q.value)) continue;
-          const link = site.cloneNode(false);
-          link.className = 'desk-line site-result';
-          link.append(box('',node('strong',title),node('small','友情链接 · ' + detail + ' · 在新标签页打开')),icon('arrow'));
-          out.append(link);
-        }
-        for (const c of state.courses.filter((c) =>
-          match([c.courseName, c.courseId, c.teacher, c.room].join(' '), q.value)
-        )) {
-          const {week} = findLesson(c);
-          add(c.courseName, ['课表 · 第 ' + week + ' 周', c.teacher, c.room, c.weeksText].filter(Boolean).join(' · '),
-            () => locateLesson(c));
-        }
-        for (const e of index.filter((e) => (e.kind !== '课程' || match(e.date, q.value)) &&
-          match([e.name, e.place, e.teacher, e.date].join(' '), q.value))) {
-          add(e.name, [e.kind, e.date, e.from, e.place].filter(Boolean).join(' · '), () => {
-            anchor = e.date;
-            period = 'day';
-            open('plan');
-          });
-        }
-        for (const n of state.notices.filter((n) => match(n.title + ' ' + (bodies.get(n.key) || ''), q.value))) {
-          add(n.title, sourceOf(n), () => {
-            modal.close();
-            openNotice(n);
-          });
-        }
-        for (const r of gradeStatus
-          .filter((r) => match([r.courseName, r.courseCode].join(' '), q.value))
-          .slice(0, 20))
-          add(r.courseName, '成绩 · ' + r.semester + ' · ' + (layout.private ? '已隐藏' : mark(r)), () =>
-            open('grade', r.courseName)
-          );
-        for (const room of (prefs.rooms || []).filter((r) => match(r, q.value)))
-          add(room, '收藏教室', () => open('room', room));
-
-      }
-      if (!out.childElementCount)
-        out.append(help('没有本地匹配结果。可点「查成绩」跨学期查询，或在消息页检索公告正文。'));
-    }
-    q.oninput = paint;
-    q.onkeydown = (e) => {
-      if (e.key !== 'Enter' || e.isComposing) return;
-      const first = out.querySelector('button,a.site-result');
-      if (course() !== q.value.trim()) lookup.click();
-      else first?.click();
-    };
-    paint();
-  };
+  ${globalSearch}
 `;
