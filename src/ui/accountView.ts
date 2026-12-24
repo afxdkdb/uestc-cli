@@ -1,197 +1,123 @@
-export const accountView = `
-  function renderPowerView() {
-    const power = state.brief?.power;
-    const bar = $('energyReadout');
-    clear(bar);
-    if (power) {
-      const metric = (k, v, u, id) => {
-        const fig = figures(v, u);
-        if (id) animateFigure(fig, 'energy:' + id, v, u);
-        return el('div', {}, [text('meta', k), fig]);
-      };
-      bar.append(
-        metric(
-          power.live === false ? '剩余电量 · 上次记录' : '剩余电量',
-          power.remainingEnergyKwh?.toFixed(1) ?? '—',
-          '度',
-          'kwh'
-        ),
-        metric('电费余额', money(power.remainingMoneyCny), '', 'money')
-      );
-      if (power.estimatedDaysRemaining != null) bar.append(metric('预计可用', power.estimatedDaysRemaining, '天', 'days'));
+import { powerPlot } from './powerPlot.js';
+
+export const accountView = String.raw`
+  const renderPowerView = (() => {
+    const days = document.querySelectorAll('#view-power [data-window-days]');
+    const size = 5;
+    let owner, room, period = 30, page = 0, records = [], points = [];
+    const part = (label, value) => el('div',{},[text('utility-key',label),named('strong','',value)]);
+    const number = (value,unit,id) => {
+      const fig = figures(value,unit);
+      animateFigure(fig,'energy:'+id,value,unit);
+      return fig;
+    };
+    function displayDate(value) {
+      return String(value || '—').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
     }
-
-    const chartBox = document.getElementById('powerChartBox');
-    const summaryEl = document.getElementById('powerTrendSummary');
-    clear(chartBox);
-
-    const trend = state.powerTrend;
-    const pts = trend && trend.dailyPoints ? trend.dailyPoints : [];
-    if (pts.length === 0) {
-      empty(chartBox, 'history', '暂无历史记录', state.isStatic ? '' : '查询电费后可在这里查看剩余电量。', 'green');
-      summaryEl.textContent = '';
-    } else {
-      const W = Math.min(640, Math.max(300, window.innerWidth - 64)), H = 240, padL = 56, padR = 28, padT = 22, padB = 34;
-      const vals = pts.map((p) => p.remainingEnergyKwh);
-      const rawMin = Math.min(...vals);
-      const rawMax = Math.max(...vals);
-      const minV = rawMin >= 0 ? Math.max(0, Math.floor(rawMin * 0.9)) : Math.floor(rawMin * 1.1 - 2);
-      const maxV = Math.ceil(Math.max(rawMax, minV + 10) * 1.05);
-      const spanV = Math.max(1, maxV - minV);
-      const plotW = W - padL - padR;
-      const plotH = H - padT - padB;
-
-      const svgNS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-
-      svg.setAttribute('role', 'img');
-      svg.setAttribute('aria-label', '近 30 天剩余电量，最高 ' + rawMax + ' 度，最低 ' + rawMin + ' 度');
-      // Horizontal grid lines (3 ticks)
-      for (let i = 0; i <= 2; i++) {
-        const y = padT + (plotH * i) / 2;
-        const val = maxV - (spanV * i) / 2;
-        const line = document.createElementNS(svgNS, 'line');
-        line.setAttribute('x1', String(padL));
-        line.setAttribute('x2', String(W - padR));
-        line.setAttribute('y1', String(y));
-        line.setAttribute('y2', String(y));
-        line.setAttribute('stroke', 'var(--border)');
-        line.setAttribute('stroke-width', '1');
-        svg.appendChild(line);
-
-        const txt = document.createElementNS(svgNS, 'text');
-        txt.setAttribute('x', String(padL - 8));
-        txt.setAttribute('y', String(y + 4));
-        txt.setAttribute('text-anchor', 'end');
-        txt.setAttribute('fill', 'var(--muted)');
-        txt.setAttribute('font-size', '12');
-        txt.textContent = val.toFixed(0);
-        svg.appendChild(txt);
-      }
-
-      const coords = pts.map((p, idx) => {
-        const x = pts.length === 1 ? padL + plotW / 2 : padL + (plotW * idx) / (pts.length - 1);
-        const y = padT + plotH - ((p.remainingEnergyKwh - minV) / spanV) * plotH;
-        return { x, y, p };
-      });
-
-      if (coords.length > 1) {
-        const area = document.createElementNS(svgNS, 'polygon');
-        area.setAttribute('fill', 'var(--accent-soft)');
-        area.setAttribute(
-          'points',
-          padL + ',' + (H - padB) + ' ' + coords.map((c) => c.x + ',' + c.y).join(' ') + ' ' + (W - padR) + ',' + (H - padB)
-        );
-        area.setAttribute('opacity', '.62');
-        svg.appendChild(area);
-
-        const poly = document.createElementNS(svgNS, 'polyline');
-        poly.setAttribute('fill', 'none');
-        poly.setAttribute('stroke', 'var(--accent)');
-        poly.setAttribute('stroke-width', '2.25');
-        poly.setAttribute('stroke-linecap', 'round');
-        poly.setAttribute('stroke-linejoin', 'round');
-        poly.setAttribute('class', 'power-curve');
-        poly.setAttribute('points', coords.map((c) => c.x.toFixed(1) + ',' + c.y.toFixed(1)).join(' '));
-        svg.appendChild(poly);
-      }
-
-      // 挑选 X 轴日期标签索引，确保相邻标签中心间距 >= 54px，杜绝尾部碰撞
-      const minLabelGap = 62;
-      const pickedIdx = [];
-      for (let idx = 0; idx < coords.length; idx++) {
-        if (pickedIdx.length === 0) {
-          pickedIdx.push(idx);
-          continue;
-        }
-        const prevIdx = pickedIdx[pickedIdx.length - 1];
-        if (idx === coords.length - 1) {
-          if (coords[idx].x - coords[prevIdx].x < minLabelGap && pickedIdx.length > 1) {
-            pickedIdx.pop();
-          }
-          if (coords[idx].x - coords[pickedIdx[pickedIdx.length - 1]].x >= 38) {
-            pickedIdx.push(idx);
-          }
-        } else if (coords[idx].x - coords[prevIdx].x >= minLabelGap) {
-          pickedIdx.push(idx);
-        }
-      }
-      const pickedSet = new Set(pickedIdx);
-
-      coords.forEach((c, idx) => {
-        const dot = document.createElementNS(svgNS, 'circle');
-        dot.setAttribute('cx', c.x.toFixed(1));
-        dot.setAttribute('cy', c.y.toFixed(1));
-        dot.setAttribute('r', coords.length > 12 ? '3' : '4');
-        dot.setAttribute('fill', c.p.recharged ? 'var(--ok)' : 'var(--accent)');
-        const title = document.createElementNS(svgNS, 'title');
-        title.textContent = c.p.date + '：' + c.p.remainingEnergyKwh + ' 度 / ¥' + c.p.remainingMoneyCny + (c.p.recharged ? '（充值）' : '');
-        dot.appendChild(title);
-        svg.appendChild(dot);
-
-        if (pickedSet.has(idx)) {
-          const xlbl = document.createElementNS(svgNS, 'text');
-          xlbl.setAttribute('x', c.x.toFixed(1));
-          xlbl.setAttribute('y', String(H - 10));
-          xlbl.setAttribute('text-anchor', 'middle');
-          xlbl.setAttribute('fill', 'var(--muted)');
-          xlbl.setAttribute('font-size', '12');
-          xlbl.textContent = c.p.date.slice(5);
-          svg.appendChild(xlbl);
-        }
-      });
-
-      chartBox.appendChild(svg);
-      summaryEl.textContent =
-        '宿舍 ' + trend.roomName +
-        ' · 采集 ' + trend.sampleCount + ' 次' +
-        ' · 日均消耗 ' + (trend.avgDailyEnergyKwh != null ? (trend.avgDailyEnergyKwh + ' 度') : '待多日数据') +
-        ' · 预计可用 ' + (trend.estimatedDaysRemaining != null ? (trend.estimatedDaysRemaining + ' 天') : '待估算');
+    function currentTrend() {
+      const trend = state.powerTrend;
+      return room && trend?.roomName && trend.roomName!==room ? null : trend;
     }
-
-    // Ecard detail
-    const ecBox = document.getElementById('ecardDetailList');
-    clear(ecBox);
-    const ec = state.brief && state.brief.ecard;
-    if (!ec) {
-      ecBox.appendChild(el('div', { className: 'empty', text: '暂未获取到一卡通信息。' }));
-    } else {
-      const pairs = [
-        ['当前余额', ec.balanceCny !== undefined ? ('¥ ' + ec.balanceCny.toFixed(2)) : '-'],
-        ['卡状态', ec.statusText || '-'],
-        ['卡号', ec.cardNo || '—'],
-        ['有效期', ec.validUntil || '-'],
-      ];
-      for (const [k, v] of pairs) {
-        ecBox.appendChild(el('div', { className: 'row' }, [
-          el('span', { className: 'meta', text: k }),
-          el('span', { className: 'row-title num', text: v }),
-        ]));
+    function balances(power, card) {
+      const meter = $('energyReadout'), wallet = $('ecardDetailList');
+      if (power) {
+        const available = power.estimatedDaysRemaining ?? currentTrend()?.estimatedDaysRemaining;
+        const label = el('div',{className:'utility-key'},['剩余电量']);
+        if (power.live === false) label.append(text('utility-state','上次记录'));
+        meter.replaceChildren(label,number(power.remainingEnergyKwh?.toFixed(1) ?? '—','度','kwh'),
+          el('div',{className:'utility-facts'},[
+            part('电费余额',money(power.remainingMoneyCny)),
+            part('预计可用',available == null ? '待估算' : available+' 天')
+          ]));
+      } else {
+        meter.replaceChildren(named('strong','utility-missing','暂无电量数据'),
+          text('utility-key',state.isStatic ? '快照中没有电费记录' : '点击「查询电费」获取读数'));
+      }
+      if (card) {
+        const status = text('utility-state',card.statusText || '状态未知');
+        if (card.statusText === '正常') status.classList.add('good');
+        if (Number(card.statusCode) === 2 || /挂失|冻结|停用/.test(card.statusText)) status.classList.add('warn');
+        wallet.replaceChildren(el('div',{className:'utility-key'},['当前余额',status]),
+          number(money(card.balanceCny),'','balance'),
+          el('div',{className:'utility-facts'},[
+            part('卡号',card.cardNo || '—'),part('有效期',displayDate(card.validUntil))
+          ]));
+      } else {
+        wallet.replaceChildren(named('strong','utility-missing','暂未获取一卡通信息'),
+          text('utility-key',state.isStatic ? '快照中没有校园卡记录' : '请检查登录状态后刷新数据'));
       }
     }
 
-    // Power history table
-    const histBox = document.getElementById('powerHistoryTable');
-    clear(histBox);
-    const snaps = (state.powerHistory || []).slice(-8).reverse();
-    if (snaps.length === 0) {
-      histBox.appendChild(el('div', { className: 'empty', text: '暂无历史记录。' }));
-    } else {
-      const tbl = el('table', { className: 'data-table num' });
-      tbl.appendChild(el('thead', null, [
-        el('tr', null, [el('th', { text: '日期' }), el('th', { text: '剩余电量' }), el('th', { text: '余额' })]),
-      ]));
-      const tb = el('tbody');
-      for (const s of snaps) {
-        tb.appendChild(el('tr', null, [
-          el('td', { text: s.date }),
-          el('td', { text: s.remainingEnergy.toFixed(2) + ' 度' }),
-          el('td', { text: '¥ ' + s.remainingMoney.toFixed(2) }),
-        ]));
+    function history() {
+      const container = $('powerHistoryTable');
+      const pages = Math.ceil(records.length/size);
+      page = Math.max(0,Math.min(page,pages-1));
+      const total = currentTrend()?.sampleCount;
+      $('powerCount').textContent = total>records.length && records.length
+        ? '最近 '+records.length+' 次 · 累计 '+total+' 次'
+        : records.length ? '共 '+records.length+' 次采样' : '';
+      const prev = $('powerPrev'), next = $('powerNext');
+      prev.parentElement.hidden = pages<=1;
+      if (!pages) return empty(container,'history','暂无电量记录');
+      const head = el('thead',{},[el('tr',{},['采样时间','剩余电量','电费余额'].map(v=>el('th',{scope:'col',text:v})))]);
+      const body = el('tbody');
+      for (const row of records.slice(page*size,(page+1)*size)) {
+        const time = el('time',{dateTime:row.stamp || row.date},[
+          text('',row.date),row.stamp ? text('utility-hour',row.stamp.slice(11,19)) : null
+        ]);
+        body.append(el('tr',{},[el('td',{},[time]),
+          el('td',{},[row.remainingEnergy.toFixed(2),text('',' 度')]),
+          el('td',{text:money(row.remainingMoney)})]));
       }
-      tbl.appendChild(tb);
-      histBox.appendChild(tbl);
+      container.replaceChildren(el('table',{'aria-label':'宿舍电量采样记录（北京时间）'},[head,body]));
+      prev.disabled = page === 0;
+      next.disabled = page+1 === pages;
+      $('powerPage').textContent = (page+1)+' / '+pages;
     }
-  }
+    $('powerPrev').onclick = ()=>{page--;history();};
+    $('powerNext').onclick = ()=>{page++;history();};
+
+    ${powerPlot}
+
+    function showPeriod(n) {
+      period = n;
+      for (const button of days) button.setAttribute('aria-pressed',String(Number(button.dataset.windowDays)===n));
+      $('view-power').querySelector('.utility-period').classList.toggle('short',n===7);
+      drawChart();
+    }
+    for (const button of days) button.onclick = ()=> showPeriod(Number(button.dataset.windowDays));
+
+    return function renderPowerView() {
+      const {power,ecard,principal} = state.brief || {};
+      const trend = state.powerTrend;
+      const nextRoom = power?.roomName || trend?.roomName;
+      if (principal !== owner || nextRoom !== room) {
+        owner = principal;
+        room = nextRoom;
+        page = 0;
+        period = 30;
+      }
+      balances(power,ecard);
+      // Some older snapshots have just the Beijing date. Never invent a time for them.
+      records = (state.powerHistory || [])
+        .filter(s=>(!room || !s.roomName || s.roomName===room) && Number.isFinite(s.remainingEnergy))
+        .map(s=>{
+          const local = new Date(s.ts+28800000);
+          const stamp = Number.isFinite(s.ts) && Number.isFinite(local.getTime()) ? local.toISOString().slice(0,19)+'+08:00' : '';
+          return {...s,stamp,date:stamp.slice(0,10) || s.date};
+        }).filter(s=>s.date).sort((a,b)=>(b.stamp || b.date).localeCompare(a.stamp || a.date));
+      history();
+      // A demo or an older local cache may have individual readings but no trend report.
+      const byDay = new Map();
+      for (const s of records) {
+        if (!byDay.has(s.date)) byDay.set(s.date,{date:s.date,
+          remainingEnergyKwh:s.remainingEnergy,remainingMoneyCny:s.remainingMoney});
+      }
+      for (const p of currentTrend()?.dailyPoints || []) {
+        if (Number.isFinite(p.remainingEnergyKwh)) byDay.set(p.date,p);
+      }
+      points = [...byDay.values()].sort((a,b)=>a.date.localeCompare(b.date));
+      showPeriod(period);
+    };
+  })();
 `;
