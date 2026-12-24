@@ -26,58 +26,43 @@ export const academicHub = String.raw`
       .map((r) => ({ r, impact: total / weight - (total - r.credit * r.gpa) / (weight - r.credit) }))
       .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
   }
+  function gradeChartTitle(name, glyph) {
+    const heading = node('h3',name,'gd-title');
+    heading.prepend(icon(glyph));
+    return heading;
+  }
+  function gradeReadout() {
+    return el('output',{className:'gd-readout','aria-live':'polite'});
+  }
   function radar(values) {
-    const canvas = el('canvas', {
-      className: 'score-radar',
-      width: 720,
-      height: 530,
-      role: 'img',
-      'aria-label': subjects.map((v, i) => v + ' ' + values[i]).join('，'),
-    });
-    const ctx = canvas.getContext('2d');
-    const theme = getComputedStyle(document.documentElement);
-    ctx.translate(360, 265);
-    const point = (i, r) => [Math.sin((i * Math.PI) / 3) * r, -Math.cos((i * Math.PI) / 3) * r];
-    const path = (vs) => {
-      ctx.beginPath();
-      vs.forEach((v, i) => ctx.lineTo(...point(i, v)));
-      ctx.closePath();
-      ctx.stroke();
-    };
-    ctx.strokeStyle = theme.getPropertyValue('--border').trim() || '#ced1de';
-    ctx.lineWidth = 2;
-    for (let i = 1; i <= 5; i++) path(subjects.map(() => i * 36));
-    ctx.font = 'bold 24px "Microsoft YaHei",sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    subjects.forEach((k, i) => {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(...point(i, 180));
-      ctx.stroke();
-      ctx.fillStyle = theme.getPropertyValue('--text').trim() || '#56569c';
-      ctx.fillText(k + ' ' + values[i], ...point(i, 222));
-    });
-    const points = values
-      .map((v, i) => (v === '—' ? null : { i, r: Math.max(0, Math.min(100, +v)) * 1.8 }))
-      .filter(Boolean);
-    ctx.strokeStyle = '#8977ed';
-    ctx.lineWidth = 5;
-    if (points.length >= 3) {
-      ctx.beginPath();
-      for (const p of points) ctx.lineTo(...point(p.i, p.r));
-      ctx.closePath();
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(132,123,246,.21)';
-      ctx.fill();
+    // SVG keeps the chart crisp under Windows scaling and follows theme changes in place.
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('class','score-radar');
+    svg.setAttribute('viewBox','-180 -146 360 292');
+    svg.setAttribute('role','img');
+    svg.setAttribute('aria-label',subjects.map((v,i) => v + ' ' + values[i]).join('，'));
+    function shape(tag, attrs) {
+      const part = document.createElementNS(svg.namespaceURI,tag);
+      for (const [key,value] of Object.entries(attrs)) part.setAttribute(key,String(value));
+      svg.append(part);
+      return part;
     }
-    ctx.fillStyle = '#8276ed';
-    for (const p of points) {
-      ctx.beginPath();
-      ctx.arc(...point(p.i, p.r), 8, 0, 2 * Math.PI);
-      ctx.fill();
+    const point = (i,r) => [Math.sin(i*Math.PI/3)*r,-Math.cos(i*Math.PI/3)*r];
+    for (let i=5;i>0;i--) {
+      shape('polygon',{points:subjects.map((_,j)=>point(j,i*20)).join(' '),class:'gd-ring'});
     }
-    return canvas;
+    const points = [];
+    subjects.forEach((k,i) => {
+      const [x2,y2] = point(i,100);
+      shape('line',{x1:0,y1:0,x2,y2});
+      const [x,y] = point(i,i%3 ? 146 : 123);
+      shape('text',{x,y:y-4}).textContent=k;
+      shape('text',{x,y:y+13,class:'gd-value'}).textContent=values[i];
+      if (values[i] !== '—') points.push(point(i,Math.max(0,Math.min(100,+values[i]))));
+    });
+    if (points.length>=3) shape('polygon',{points:points.join(' '),class:'gd-trace'});
+    for (const [cx,cy] of points) shape('circle',{cx,cy,r:4});
+    return svg;
   }
   function flagsFor(rows){
     const codes = new Map();
@@ -95,14 +80,15 @@ export const academicHub = String.raw`
     });
   }
   function scenarioPanel(rows,summary){
-    const panel=el('details',{className:'desk-box desk-sensitive'},[node('summary','学业分析 · 目标反推、情景预测与课程对比')]);
+    const panel=el('details',{className:'desk-box desk-sensitive grade-deep'},[node('summary','学业分析 · 目标反推、情景预测与课程对比')]);
     panel.ontoggle=()=>{
       if(!panel.open||panel.children.length>1)return;
       const total=summary.find(r=>r.isTotal);
       const number=(v,min,max)=>inp('number',v??'',{min,max,step:'any'});
       const start=number(total?.gpa,0,10), weight=number(total?.totalCredits,0,600),
         goal=number('',0,10), extra=number('',0.1,120), expected=number('',0,10), scale=number(4,1,10);
-      const result=help('');
+      const result=gradeReadout();
+      result.textContent='填写目标绩点、新增学分和预计学期绩点，查看预测结果。';
       function calculate(){
         const [g,w,t,c,a,m]=[start,weight,goal,extra,expected,scale].map(x=>x.valueAsNumber);
         if(![start,weight,goal,extra,expected,scale].every(x=>x.value&&x.validity.valid)||Math.max(g,t,a)>m)
@@ -115,27 +101,43 @@ export const academicHub = String.raw`
       const tests=flagsFor(rows);
       const options=rows.map((r,i)=>[String(i),r.courseName+' · '+r.semester]);
       const left=select(options,'0','第一门课'),right=select(options,rows.length>1?'1':'0','第二门课');
-      const comparison=box('');
+      const comparison=box('gd-comparison');
       left.onchange=right.onchange=()=>{
         const selected=[rows[+left.value],rows[+right.value]];
-        const points=selected.map(r=>[r.courseName,numeric(mark(r))]).filter(a=>a[1]!==null);
         comparison.replaceChildren(table(['课程','学分','分数','绩点'],selected.map(r=>[r.courseName,r.credit,mark(r),r.gpa])));
-        if(points.length===2)comparison.append(plot(points,'bar'));
+        if (selected.every(r=>numeric(mark(r))!==null)) {
+          comparison.querySelectorAll('tbody tr').forEach((row,i)=>{
+            const bar = node('i','','gd-bar');
+            bar.setAttribute('aria-hidden','true');
+            bar.style.width = Math.min(100,Number(mark(selected[i]))) + '%';
+            row.cells[0].append(bar);
+          });
+        }
       };
       left.onchange();
-      const score=number('',0,100),portion=number('',0,99.9),desired=number('',0,100),lineText=help('');
+      const score=number('',0,100),portion=number('',0,99.9),desired=number('',0,100),lineText=gradeReadout();
+      lineText.textContent='填写已有成绩、考核占比和目标总评，计算剩余考核分数。';
       score.oninput=portion.oninput=desired.oninput=()=>{
         if(![score,portion,desired].every(x=>x.value&&x.validity.valid))return lineText.textContent='请核对百分制分数与占比。';
         const n=(100*desired.value-score.value*portion.value)/(100-portion.value);
         lineText.textContent=n>100?'当前权重下无法达到目标':'剩余考核至少需 '+(Math.ceil(Math.max(0,n)*100-1e-9)/100).toFixed(2)+' 分';
       };
-      panel.append(help('仅做情景估算，请按培养方案核对计入学分和绩点上限。未自动换算学校绩点规则。'),
-        flex(label('累计绩点',start),label('已计学分',weight),label('目标绩点',goal),label('绩点上限',scale),
-          label('新增学分',extra),label('预计学期绩点',expected)),result,
-        node('h3','按课程权重反推分数'),flex(label('已有成绩',score),label('占比 %',portion),label('目标总评',desired)),lineText,
-        node('h3','对比课程'),flex(left,right),comparison,
-        node('h3','未通过、补考与重修核对'),tests.length?table(['课程','学期','需核对'],tests):help('当前明细未发现相关标记。'),
-        btn('打印学业分析 / 保存 PDF',()=>gradeReport(rows)));
+      panel.append(
+        box('gd-grid',
+          box('gd-section',gradeChartTitle('学期绩点预测','sparkle'),
+            box('gd-form',label('累计绩点',start),label('已计学分',weight),label('目标绩点',goal),
+              label('绩点上限',scale),label('新增学分',extra),label('预计学期绩点',expected)),
+            result,help('请按培养方案核对计绩学分和绩点上限。预测值仅供参考。')),
+          box('gd-section',gradeChartTitle('按课程权重反推分数','sliders'),
+            box('gd-form',label('已有成绩',score),label('占比 %',portion),label('目标总评',desired)),
+            lineText, help('按百分制计算，剩余考核占比等于 100% 减去已有考核的占比。')),
+          box('gd-section',gradeChartTitle('对比课程','layers'),box('gd-choices',left,right),comparison),
+          box('gd-section',gradeChartTitle('未通过、补考与重修核对','tasks'),
+            tests.length ? table(['课程','学期','需核对'],tests) :
+              box('gd-checked',icon('check'),'当前明细未发现相关标记。'))
+        ),
+        btn('打印学业分析 / 保存 PDF',()=>gradeReport(rows),'gd-print')
+      );
     };
     return panel;
   }
@@ -164,7 +166,7 @@ export const academicHub = String.raw`
     }
   }
   function advancedGrades(rows, summary) {
-    const panel = el('details', { className: 'desk-box deep-grades' }, [
+    const panel = el('details', { className: 'desk-box deep-grades grade-deep' }, [
       node('summary', '学科雷达、学期对比与毕业规划'),
     ]);
     const populate = () => {
@@ -180,7 +182,7 @@ export const academicHub = String.raw`
     const sum = (list) => list.reduce((n, r) => n + (numeric(r.credit) || 0), 0);
     const columns = subjects.map((k) => rows.filter((r) => subject(r) === k));
     const means = columns.map(group);
-    const list = box('');
+    const list = box('gd-credits');
     const choose = select(
       rows.map((r, i) => [String(i), r.courseName + ' · ' + r.semester]),
       '0',
@@ -219,16 +221,18 @@ export const academicHub = String.raw`
         placeholder: '已认定',
         'aria-label': k + '认定学分',
       });
-      const rest = node('small', '');
+      const rest = node('small','','gd-remaining');
       const calc = () =>
         (rest.textContent =
           +target.value>0 && done.value ? Math.min(100,100*done.value/target.value).toFixed(1)+'% · 还差 '+Math.max(0,target.value-done.value)+' 学分':'待填写');
       target.oninput = done.oninput = calc;
       calc();
-      list.append(line(k, '筛选内及格记录 ' + sum(accepted).toFixed(1) + ' 学分', target, done, rest));
+      list.append(box('gd-credit',
+        box('gd-credit-head',node('b',k),node('span','筛选内及格 ' + sum(accepted).toFixed(1) + ' 学分')),
+        box('gd-choices',label('要求学分',target),label('认定学分',done)),rest));
       inputs.push([k, target, done]);
     });
-    const report = btn('打印 / 保存 PDF', () => gradeReport(rows), 'primary');
+    const report = btn('打印 / 保存 PDF', () => gradeReport(rows), 'gd-print');
     const byTerm = Array.from(new Set(rows.map((r) => termKey(r.semester))))
       .sort()
       .reverse()
@@ -249,35 +253,9 @@ export const academicHub = String.raw`
         ];
       });
     const impact = weightedImpact(rows);
-    panel.append(
-      flex(report),
-      box(
-        'desk-pair',
-        box(
-          '',
-          radar(means),
-          help('按筛选结果和学分加权。未出分或无数值的类别不计入。'),
-          flex(choose, category, reclass)
-        ),
-        box(
-          '',
-          node('h3', '对比学期'),
-          table(['学期', '门数', '学分', '均分', 'GPA'], byTerm),
-          help('学期 GPA 优先采用教务汇总，无汇总时按当前明细估算。'),
-          node('h3', '对绩点影响最大的课程'),
-          impact.length
-            ? table(
-                ['课程', '单科绩点', '对均值的影响'],
-                impact
-                  .slice(0, 6)
-                  .map(({ r, impact }) => [r.courseName, r.gpa, (impact >= 0 ? '+' : '') + impact.toFixed(3)])
-              )
-            : help('至少需要两门已提供绩点与学分的课程。'),
-          help('用当前加权绩点减去不计该课时的加权绩点，含重修记录。')
-        )
-      ),
-      node('h3', '毕业要求 · 按培养方案填写'),
-      help('学科由课程名初分，可手动修改。及格记录可能含重修，仅供参考，剩余学分按你填写的已认定值计算。'),
+    const creditsPanel = el('details',{className:'gd-goals'},[
+      el('summary',{},[icon('cap'),'毕业要求 · 按培养方案填写',icon('chevron')]),
+      help('课程按名称初分，可在雷达图下方调整。及格记录可能含重修，剩余学分按手动填写的认定学分计算。'),
       list,
       btn('保存分类学分', () => {
         if (inputs.some(([, t, d]) => !t.validity.valid || !d.validity.valid))
@@ -285,11 +263,11 @@ export const academicHub = String.raw`
         prefs.creditPlan = Object.fromEntries(inputs.map(([k, t, d]) => [k, { target: t.value, done: d.value }]));
         save();
         notifyUI('学分规划已保存');
-      })
-    );
+      },'primary')
+    ]);
     const target = inp('number', 85, { min: 0, max: 100, step: 0.1 }),
       future = inp('number', 12, { min: 0.5, max: 500, step: 0.5 }),
-      answer = help('');
+      answer = gradeReadout();
     const valid = rows.filter((r) => numeric(mark(r)) !== null && numeric(r.credit) > 0);
     const calc = () => {
       const required =
@@ -305,7 +283,24 @@ export const academicHub = String.raw`
     };
     target.oninput = future.oninput = calc;
     calc();
-    panel.append(node('h3', '目标均分反推'), flex(label('目标总均分', target), label('待修学分', future)), answer);
+    panel.append(
+      box('gd-grid',
+        box('gd-section',gradeChartTitle('学科雷达','layers'),radar(means),
+          help('按当前筛选课程的学分加权，未出分和非数字成绩不参与计算。'),
+          box('gd-choices gd-subject',choose,category,reclass)),
+        box('gd-section',gradeChartTitle('对比学期','calendar'),
+          table(['学期','门数','学分','均分','GPA'],byTerm),
+          help('学期 GPA 优先采用教务汇总，无汇总时按当前明细估算。')),
+        box('gd-section',gradeChartTitle('对绩点影响最大的课程','book'),
+          impact.length ? table(['课程','单科绩点','对均值的影响'],
+            impact.slice(0,6).map(({r,impact})=>[r.courseName,r.gpa,(impact>=0?'+':'')+impact.toFixed(3)]))
+            : help('至少需要两门已提供绩点与学分的课程。'),
+          help('影响值为当前加权绩点减去不计该课时的加权绩点，含重修记录。')),
+        box('gd-section',gradeChartTitle('目标均分反推','sliders'),
+          box('gd-choices',label('目标总均分',target),label('待修学分',future)),answer)
+      ),
+      creditsPanel,report
+    );
   }
   panels.grad = () => {
     const term = inp('text', '', { placeholder: '学期编号或名称（可选）', maxLength: 40 });

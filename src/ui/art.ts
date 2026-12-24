@@ -166,6 +166,41 @@ export const campus = `<svg aria-hidden="true" class="campus" viewBox="0 0 850 2
 </svg>`;
 
 const art = {
+  honors: [
+    '#baafff', '#8070ec', '#4839a7', `
+    <g transform="rotate(-9 52 51)">
+      <path d="M24 40h56v26q-28 24-56 0z" fill="#6551ca"/>
+      <path d="M26 43h49v21Q52 80 26 65z" fill="url(#fhonors)"/>
+      <path d="M9 42v-5l43-16 43 16v5L52 61Z" fill="#6852c8"/>
+      <path d="M9 37 52 16l43 21-43 19Z" fill="url(#fhonors)"/>
+      <path d="m52 37 31 13v15" stroke="#ffe49a" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <circle cx="52" cy="37" r="4" fill="white"/>
+      <path d="m83 61-5 14q5 4 10 0z" fill="#ffb441"/><circle cx="83" cy="62" r="3.5" fill="#ffda78"/>
+    </g>`,
+  ],
+  credits: [
+    '#96d6ff','#5c95f6','#3262aa',`
+    <g transform="rotate(-8 52 51)">
+      <rect x="23" y="17" width="58" height="67" rx="9" fill="#5286de"/>
+      <rect x="23" y="13" width="55" height="67" rx="9" fill="white"/>
+      <rect x="21" y="11" width="55" height="66" rx="9" fill="url(#fcredits)"/>
+      <path d="M32 12v64" stroke="#e6f7ff" opacity=".58" stroke-width="3"/>
+      <path d="M57 11v21l6-5 6 5V11" fill="#ffdf85"/>
+      <path d="M41 42h25M41 51h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+    </g>`,
+  ],
+  courses: [
+    '#8fe9d1','#2cb89b','#137d69',`
+    <g transform="rotate(9 52 51)">
+      <rect x="23" y="16" width="60" height="66" rx="10" fill="#1e9f86"/>
+      <rect x="20" y="13" width="60" height="66" rx="10" fill="url(#fcourses)"/>
+      <rect x="26" y="19" width="48" height="53" rx="6" fill="white"/>
+      <rect x="38" y="9" width="24" height="15" rx="5" fill="#249e87"/>
+      <path d="M35 35h29M35 44h15" stroke="#93d8c9" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="66" cy="63" r="18" fill="url(#fcourses)"/>
+      <path d="m57 63 6 6 11-13" stroke="white" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+    </g>`,
+  ],
   power: [
     '#d0c7ff',
     '#7b68ee',

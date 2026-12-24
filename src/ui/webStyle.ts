@@ -1,6 +1,9 @@
 import { shuttleStyle } from './shuttleStyle.js';
 import { datePickerStyle } from './datePickerStyle.js';
 import { tripStyle } from './tripStyle.js';
+import { gradeStyle } from './gradeStyle.js';
+import { gradeVisualStyle } from './gradeVisualStyle.js';
+import { gradeDeepStyle } from './gradeDeepStyle.js';
 import { degreeStyle } from './degreeStyle.js';
 import { campusStyle } from './campusStyle.js';
 import { assistantStyle } from './assistantStyle.js';
@@ -175,6 +178,9 @@ ${shuttleStyle}
 ${tripStyle}
 ${datePickerStyle}
 ${degreeStyle}
+${gradeStyle}
+${gradeVisualStyle}
+${gradeDeepStyle}
 .query-tray:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; z-index:60;
   bottom:calc(25px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); position:fixed; padding:9px;
   background:var(--surface); border:1px solid var(--border); box-shadow:0 8px 30px #243a6326; border-radius:16px; width:max-content; max-width:90vw }

@@ -151,12 +151,11 @@ export const study = String.raw`
     );
     let targets = Array.isArray(initial) ? new Set(initial) : null;
     const query = inp('search', targets ? '' : initial, {
-      placeholder: '搜索课程名称、代码或课程序号',
+      placeholder: '搜索课程名、代码或课序号',
       'aria-label': '搜索课程成绩',
       autocomplete: 'off',
     });
-    const results = box('desk-sensitive'),
-      tip = el('div', { className: 'desk-help', role: 'status' }),
+    const tip = el('div', { className: 'desk-help', role: 'status' }),
       action = btn(
         '刷新成绩',
         () => {
@@ -166,7 +165,6 @@ export const study = String.raw`
         'primary'
       ),
       excel = btn('导出 Excel', download);
-    main.append(flex(btn('学业规划中心', () => open('degree'), 'primary'), btn('研究生教务', () => open('grad'))));
     const search = box('grade-search', icon('search'), query);
     action.prepend(icon('refresh'));
     excel.prepend(icon('download'));
@@ -178,14 +176,15 @@ export const study = String.raw`
       ready = false,
       fetchingTerms = false,
       widgets, lastArgs;
-    const calculator = box('desk-box desk-sensitive');
+    const calculator = box('marks-calc');
     const g = inp('number', '', { min: 0, max: 10, step: 0.01 }),
       done = inp('number', '', { min: 0, step: 0.5 }),
-      goal = inp('number', '', { min: 0, max: 10, step: 0.01 }),
-      left = inp('number', '', { min: 0.1, step: 0.5 });
+      goal = inp('number', '', { min: 0, max: 10, step: 0.01, placeholder:'目标绩点' }),
+      left = inp('number', '', { min: 0.1, step: 0.1, placeholder:'待修学分' });
     const output = help('按学分加权估算，实际绩点以教务系统为准。');
+    output.setAttribute('role','status');
     calculator.append(
-      node('strong', '目标绩点计算器'),
+      box('marks-calc-title',icon('sparkle'),node('strong', '目标绩点计算器')),
       flex(label('已有绩点', g), label('已修学分', done), label('目标绩点', goal), label('待修学分', left)),
       output
     );
@@ -196,7 +195,8 @@ export const study = String.raw`
       output.textContent =
         '剩余课程需要的加权平均绩点约为 ' + Math.max(0, need).toFixed(2) + '，请同时核对本专业最高绩点。';
     };
-    main.append(controls, tip, results, calculator);
+    const layoutView = gradeWorkspace(controls, tip, calculator);
+    const {work:results, actions, analysis, simulations} = layoutView;
     function setTerms(list) {
       for (const s of list) terms.append(el('option', { value: s.id, text: termTitle(s.label) }));
     }
@@ -256,14 +256,14 @@ export const study = String.raw`
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(r);
       }
-      results.replaceChildren();
+      layoutView.reset();
       const info = [
         keyword ? '匹配 ' + filtered.length + ' / ' + rows.length + ' 门' : '共 ' + rows.length + ' 门',
         fmt(stamp) + ' 更新',
       ];
       if (fetchingTerms) info.push('正在加载学期列表…');
       else if (!termList.length) info.push('学期列表暂不可用，可刷新重试');
-      if (keyword) info.push('Excel 含全部课程，PDF 仅含当前筛选结果');
+      if (keyword) info.push(args.mode === 'usual' ? 'Excel 含全部课程' : 'Excel 含全部课程，PDF 仅含当前筛选结果');
       tip.textContent = info.join(' · ');
       if (!filtered.length) {
         const empty = box(
@@ -291,32 +291,24 @@ export const study = String.raw`
               'selected'
             )
           );
-        results.append(empty);
+        layoutView.emptyView(empty);
         return;
       }
-      const total = summary.find((s) => s.isTotal);
-      if (args.mode === 'all' && !keyword && total) {
-        results.append(
-          stats([
-            ['在校平均绩点', total.gpa || '—'],
-            ['总学分', total.totalCredits || '—'],
-            ['课程门数', total.courseCount || rows.length],
-            ['学期数', groups.size],
-          ])
-        );
-      }
+      layoutView.summaryCards(summary, filtered, groups.size, args.mode === 'all' && !keyword);
+      const trends = widgets.gradeAnalysis(filtered, summary);
+      trends.open = true;
+      analysis.append(trends);
       if (args.mode !== 'usual') {
         const report = btn('导出学业分析 PDF',()=>saveGradePdf(filtered,summary));
-        const block=el('details',{className:'desk-box'},[node('summary','按学期查看绩点与课程')]);
-        block.ontoggle=()=>{
-          if(block.open && block.childElementCount===1)block.append(linkedGrades(groups,summary,!!keyword));
+        report.prepend(icon('download'));
+        const block = el('details',{className:'marks-linked'},[node('summary','按学期查看绩点与课程')]);
+        block.ontoggle = () => {
+          if (block.open && block.childElementCount === 1) block.append(linkedGrades(groups,summary,!!keyword));
         };
-        results.append(flex(report,btn('查看培养方案',()=>open('degree'))),block);
-      }
-      if (args.mode !== 'usual') results.append(widgets.gradeCenter(filtered, summary), advancedGrades(filtered, summary));
-      if(args.mode!=='usual'){
-        results.append(scenarioPanel(filtered,summary));
-        if(!keyword && args.mode==='all' && !state.mode && owner)results.append(btn('加密归档各学期成绩',async()=>{
+        actions.append(report);
+        analysis.append(block,advancedGrades(filtered,summary));
+        simulations.append(widgets.gradeCenter(filtered,summary),scenarioPanel(filtered,summary));
+        if(!keyword && args.mode==='all' && !state.mode && owner)actions.append(btn('加密归档各学期成绩',async()=>{
           if(layout.private||!confirm('将本次全部成绩按学期加密保存到本机？同学期旧版会被替换。'))return;
           try{
             const save=[...groups].map(([term,items])=>({term,rows:items.map(r=>
@@ -326,34 +318,11 @@ export const study = String.raw`
         }));
       }
       const sorted = [...groups.keys()].sort((a, b) => b.localeCompare(a, 'zh-CN', { numeric: true }));
-      for (const key of sorted) {
-        const list = groups.get(key),
-          title = termTitle(key);
-        const term = termList.find((s) => termKey(s.label) === key);
-        const totals = summary.find((s) => !s.isTotal && termKey(s.schoolYear + ' ' + s.semester) === key);
-        const meta = [list.length + ' 门'];
-        if (totals && !keyword && args.mode !== 'usual') {
-          if (totals.totalCredits) meta.push(totals.totalCredits + ' 学分');
-          if (totals.gpa) meta.push('平均绩点 ' + totals.gpa);
-        }
-        const head = box('grade-heading', node('strong', title), node('span', meta.join(' · ')));
-        if (args.mode === 'all' && term) {
-          const details = btn(
-            '学期明细',
-            () => {
-              terms.value = term.id;
-              load();
-              terms.focus();
-            },
-            'selected'
-          );
-          details.setAttribute('aria-label', title + ' 学期明细');
-          details.append(icon('right'));
-          head.append(details);
-        }
-        results.append(el('section', { className: 'grade-term' }, [head, gradeTable(title, list, args.mode)]));
-      }
-      results.append(widgets.gradeAnalysis(filtered, summary));
+      layoutView.groupTerms(sorted, groups, termList, args, summary, keyword, id => {
+        terms.value = id;
+        load();
+        (controls.querySelector('.cselect-trigger') || terms).focus();
+      });
     }
     async function load() {
       const seq = ++fetchId,
@@ -365,11 +334,12 @@ export const study = String.raw`
       main.scrollTop = 0;
       action.disabled = excel.disabled = true;
       results.setAttribute('aria-busy','true');
+      layoutView.busy(true);
       tip.textContent = '正在查询教务系统…';
       try {
         const [result, module] = await Promise.all([get('grades', args), feature('degree')]);
         if (seq !== fetchId || account !== owner) return;
-        widgets = module.createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp, flex, label, btn, help, select, line, box, stats, plot, save, notifyUI});
+        widgets = module.createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp, flex, label, btn, help, select, box, plot, save, notifyUI});
         rows = result.items;
         if (targets && all && !query.value) {
           const keys=await Promise.all(rows.map(async r=>{
@@ -397,6 +367,7 @@ export const study = String.raw`
           if (total) {
             g.value = total.gpa;
             done.value = total.totalCredits;
+            if (goal.value || left.value) calculator.oninput();
           }
         }
         lastArgs = args;
@@ -422,6 +393,7 @@ export const study = String.raw`
         if (seq === fetchId) {
           action.disabled = false;
           results.removeAttribute('aria-busy');
+          layoutView.busy(false);
         }
       }
     }
