@@ -240,10 +240,19 @@ async function openDetailPreview(container: HTMLElement, item: NoticeRow): Promi
   const old = container.querySelector('.desk-detail-box');
   if (old) old.remove();
   const box = el('div', 'desk-detail-box');
-  box.appendChild(el('strong', '', item.title));
+  const back = el('button', 'desk-btn', '收起正文');
+  const origin = document.activeElement;
+  back.type = 'button';
+  back.addEventListener('click', () => {
+    box.remove();
+    if (origin instanceof HTMLElement && origin.isConnected) origin.focus();
+  });
+  box.append(back, el('strong', '', item.title));
   const status = el('p', 'muted', '正在读取正文...');
   box.appendChild(status);
   container.prepend(box);
+  back.focus({ preventScroll: true });
+  box.scrollIntoView({ block: 'nearest' });
   try {
     const res = await bridge.api(`/api/notice/detail?id=${encodeURIComponent(item.id)}`);
     status.remove();
@@ -1055,7 +1064,7 @@ export function initCampusExtensions(): void {
   if (inboxView && !inboxView.dataset.extMounted) {
     inboxView.dataset.extMounted = '1';
     renderNoticeFeedCard(
-      inboxView,
+      document.getElementById('feedGraduate')!,
       '研究生院官网公告',
       'gr.uestc.edu.cn 免认证公开同步（重要公告 / 教学管理 / 招生）',
       '/api/campus/grad-notices',
@@ -1063,7 +1072,7 @@ export function initCampusExtensions(): void {
       '暂无研究生院公告'
     );
     renderNoticeFeedCard(
-      inboxView,
+      document.getElementById('feedLectures')!,
       '成电学术讲座与信息公告',
       'news.uestc.edu.cn 科研学术讲座与全校信息公告',
       '/api/campus/lectures',
@@ -1107,7 +1116,6 @@ export function initCampusExtensions(): void {
       }
     });
     hotCard.card.dataset.jumpLabel = '七日热文';
-    inboxView.appendChild(hotCard.card);
-    mountGuide(inboxView);
+    document.getElementById('feedPopular')!.appendChild(hotCard.card);
   }
 }

@@ -15,9 +15,10 @@ export const messageViews = `
     pendingNotice?.abort();
     pendingNotice = null;
     const embedded = noticeDialog.parentElement === $('feedReader');
+    const readerFocused = noticeDialog.matches(':focus-within');
     noticeDialog.close();
-    desk?.leaveFeed();
-    if (activeMessage && !embedded) focusMessage(activeMessage.index);
+    desk?.leaveFeed(readerFocused);
+    if (activeMessage && !embedded && !$('campusInbox').hidden) focusMessage(activeMessage.index);
     activeMessage = null;
     desk?.closeMailReader();
     clear($('noticeBody'));

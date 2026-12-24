@@ -50,13 +50,18 @@ export const inboxTools = String.raw`
       searchAll.textContent = '检索正文';
     }
   });
-  filters.append(
-    term,
-    origin,
-    department,
-    label('从', since),
-    label('到', until),
-    orderNews,
+  const noticeMore = box('feed-advanced', department, label('从', since), label('到', until));
+  noticeMore.id = 'noticeMore';
+  noticeMore.hidden = true;
+  const moreLabel = node('span','更多筛选');
+  const toggleMore = btn('', () => {
+    noticeMore.hidden = !noticeMore.hidden;
+    toggleMore.setAttribute('aria-expanded', String(!noticeMore.hidden));
+  });
+  toggleMore.append(icon('sliders'),moreLabel);
+  toggleMore.setAttribute('aria-controls',noticeMore.id);
+  toggleMore.setAttribute('aria-expanded','false');
+  const noticeTools = box('feed-notice-tools',
     moreButton,
     searchAll,
     btn('附件中心', () => open('attachments')),
@@ -71,9 +76,9 @@ export const inboxTools = String.raw`
       noticeSource = '';
       noticePage = 1;
       renderNoticePanels();
-    }),
-    indexTip
+    })
   );
+  filters.append(term, origin, orderNews, toggleMore, noticeMore, noticeTools, indexTip);
   filters.oninput = () => {
     noticePage = 1;
     if (origin.value !== 'all') noticeSource = '';
@@ -86,6 +91,8 @@ export const inboxTools = String.raw`
       .includes(q.trim().toLowerCase());
   const flagged = (n, type) => !!prefs[type]?.some((item) => item.key === n.key);
   function filterNews(list) {
+    const active = [department.value, since.value, until.value].filter(Boolean).length;
+    moreLabel.textContent = active ? '更多筛选 (' + active + ')' : '更多筛选';
     const v = origin.value;
     if (v === 'saved' || v === 'pinned') {
       const map = new Map(list.map((n) => [n.key, n]));

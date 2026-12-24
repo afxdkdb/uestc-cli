@@ -493,7 +493,7 @@ export const syncTools = String.raw`
   }
   appearance();
   return {
-    syncNavigation, loaded, showFeedReader, leaveFeed, paintFeed, closeEmbedded, messageDates, previousAcademics, compareAcademics, dayGuide, routeKey, routeTo, saveWorkspace, centerToday, drawTime, expandWeek, syncFeedback, markTile,
+    syncNavigation, loaded, showFeedChannel, showFeedReader, leaveFeed, paintFeed, closeEmbedded, messageDates, previousAcademics, compareAcademics, dayGuide, routeKey, routeTo, saveWorkspace, centerToday, drawTime, expandWeek, syncFeedback, markTile,
     manualTheme,
     toolPage,
     calendarTasks,

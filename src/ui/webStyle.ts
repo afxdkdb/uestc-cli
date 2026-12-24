@@ -1,3 +1,4 @@
+import { messageStyle } from './messageStyle.js';
 import { shuttleStyle } from './shuttleStyle.js';
 import { datePickerStyle } from './datePickerStyle.js';
 import { tripStyle } from './tripStyle.js';
@@ -134,47 +135,9 @@ html.week-only { overflow:hidden }
 #dayGuide strong { font-size:14px; color:var(--text) }
 #dayGuide .desk-btn { color:var(--accent-text); background:var(--surface); font-size:13px; padding:7px 10px }
 #dayGuide .desk-flex { margin-top:3px }
-#campusFeed { margin-bottom:var(--gap) }
-#campusFeed > .desk-flex { align-items:center; gap:10px }
-#campusFeed h2 { margin-right:auto }
-#campusFeed input,#campusFeed select { padding:8px 12px; border-radius:11px; border:1px solid var(--border);
-  font:inherit; font-size:14px; background:var(--surface-alt); color:var(--text); min-width:0; max-width:100% }
-#campusFeed > p { font-size:13px; margin:10px 0 14px }
-.feed-columns { display:grid; grid-template-columns:minmax(320px,38%) minmax(0,1fr); border-radius:16px;
-  border:1px solid var(--border); overflow:hidden; min-height:300px }
-.feed-left { min-width:0; background:var(--surface-alt) }
-.feed-left > .desk-flex { padding:8px; justify-content:center }
-.feed-left > .desk-flex .desk-btn { background:var(--surface) }
-.feed-row { display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--border); padding:0 10px 0 0 }
-.feed-row:has([aria-current]),.feed-row:hover { background:var(--accent-soft); box-shadow:inset 3px 0 var(--accent) }
-#campusFeed .feed-open { display:grid; justify-content:stretch; min-width:0; width:100%; gap:5px;
-  padding:13px 8px 13px 16px; text-align:left; font-size:14px; white-space:normal; line-height:1.5;
-  background:transparent; color:var(--text); border:0; overflow-wrap:anywhere }
-.feed-open small { color:var(--muted); font-size:12px; font-weight:normal }
-.feed-flag { color:var(--warn); background:var(--sun); font-size:12px; padding:3px 6px; border-radius:6px; margin-right:6px }
-.feed-open .notice-dot { display:inline-block; margin-right:6px }
-#campusFeed .feed-later { flex-shrink:0; font-size:12px; padding:8px; color:var(--accent-text); background:var(--surface) }
-.feed-list > p { padding:20px }
-.feed-pane { min-width:0; display:grid; align-items:stretch }
-.feed-empty { display:grid; padding:26px; justify-items:center; align-content:center; gap:9px; text-align:center }
-.feed-empty .ic { color:var(--accent); width:34px; height:34px }
-.feed-empty .desk-help { font-size:13px; max-width:26em }
-#campusFeed #feedReader #noticeDialog[open] { display:flex; position:static; margin:0; inset:auto; max-width:100%; width:100%;
-  min-width:0; min-height:300px; max-height:min(590px,74vh); height:100%; border:0; box-shadow:none; border-radius:0 }
-#feedReader #readerList { display:none!important }
-#feedReader #noticeArticle { padding:18px 24px; overflow:auto; min-height:0 }
-#feedReader #noticeTitle { font-size:19px; line-height:1.55 }
 .journal .desk-line { align-items:start; padding-left:18px; border-left:3px solid var(--accent-soft) }
 .journal h3 { margin:15px 0 8px }
 .journal small { line-height:1.7; overflow-wrap:anywhere }
-@media(max-width:919px) {
-  .feed-columns { display:block; min-height:0 }
-  .feed-pane { display:none }
-  #campusFeed input { flex-basis:100%; order:1 }
-  #campusFeed > .desk-flex { gap:6px }
-  #campusFeed .feed-open { padding:11px 0 11px 10px }
-  #campusFeed .feed-later { padding:8px 5px; min-height:40px }
-}
 ${shuttleStyle}
 ${tripStyle}
 ${datePickerStyle}
@@ -221,15 +184,8 @@ ${assistantStyle}
 .review-ring { --done:0%; display:grid; place-items:center; border-radius:50%; min-width:54px; height:54px;
   font-size:12px; font-weight:700; color:var(--ok);
   background:radial-gradient(circle,var(--surface) 55%,transparent 57%),conic-gradient(var(--ok) var(--done),var(--mint) 0) }
-.feed-list .feed-row {display:grid;gap:0;padding:4px 10px 9px}
-.feed-list .feed-organize {padding:4px 8px;gap:5px}
-.feed-list .feed-row .feed-open {padding:6px 8px}
-.feed-list > .feed-organize {padding-block:10px}
-#campusFeed .feed-organize input[type=checkbox] {width:16px;height:16px;padding:0}
 .desk-sensitive :is(select,input[type=number]) {max-width:100%; min-width:0}
 .desk-sensitive .desk-flex label {min-width:0}
-.feed-organize {display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-.feed-organize .desk-btn {padding:4px 8px;font-size:12px;min-height:30px}
 @media(prefers-reduced-motion:no-preference){
   .exam-track,.desk-box[open]>:not(summary) {animation:campus-enter var(--t-switch) var(--ease-out)}
   @keyframes campus-enter {from{opacity:.35;translate:0 5px}to{opacity:1;translate:0 0}}
@@ -265,4 +221,5 @@ html[data-theme=dark] :is(.grade-focus,.transfer-preview,.sync-steps>div){border
 }
 
 ${campusStyle}
+${messageStyle}
 `;
