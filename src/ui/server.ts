@@ -1,9 +1,11 @@
 import { planCourses } from '../modules/course-planner.js';
 import { createSchoolSync } from './schoolSync.js';
 import { createAcademicSync } from './academicSync.js';
+import { desktopChannel } from './desktopService.js';
+import { createAssistant } from './assistant.js';
 import { beginDesktopChecks } from './desktopSync.js';
 import { demoQuery } from './demo.js';
-import { trayPayload, type TraySink } from './tray.js';
+import { academicQueue, trayPayload, type TraySink } from './tray.js';
 import { currentAcademic, calendarEntry, labelOf } from '../modules/terms.js';
 import { studentMailSession } from './mail-session.js';
 import { academicService, createAcademicAccess } from './academicAccess.js';
@@ -332,7 +334,7 @@ export function openUrlInDefaultBrowser(url: string): void {
 
 export async function startUiServer(
   deps: UiServerDeps,
-  options: { port?: number; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean } = {}
+  options: { port?: number; desktop?: ReturnType<typeof desktopChannel>; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean } = {}
 ): Promise<StartedUiServer> {
   let syncInFlight = false;
   let backgroundBusy = false;
@@ -342,6 +344,7 @@ export async function startUiServer(
   const academicAccess = createAcademicAccess(deps, !mobile);
   deps = { ...deps, academicAccess };
   const login = dashboardLogin(deps);
+  const assistant = createAssistant();
   let selectionEpoch = crypto.randomUUID();
   const selectionKey = (principal: string) =>
     crypto.createHmac('sha256', selectionEpoch).update(principal).digest('hex');
@@ -352,7 +355,11 @@ export async function startUiServer(
   const storageError = () => new AppError('config', '未能确认本机已保存本次登录，已暂停同步。请检查磁盘空间、写入权限和其他窗口的登录状态，再重试。');
   const idle = () => !unconfirmedLogin && !requests && !syncInFlight && !login.busy();
   const setBackgroundBusy = (busy: boolean) => { backgroundBusy = syncInFlight = busy; };
-  const academicSync = createAcademicSync(deps, idle, setBackgroundBusy);
+  let backgroundRevision = 0;
+  const academicSync = createAcademicSync(deps, idle, setBackgroundBusy, (before, after, start, tables) => {
+    backgroundRevision++;
+    if (options.tray) options.tray(academicQueue(before, after, start, tables));
+  });
   const schoolSync = mobile && !options.mode ? createSchoolSync(deps) : null;
   // Different messages may be read in parallel, but a bulk update must run alone.
   const inboxWrites = new Set<string>();
@@ -382,7 +389,7 @@ export async function startUiServer(
     }
 
     const token = readSessionToken(req.headers.cookie);
-    const client = sessions.authenticate(token);
+    const client = sessions.authenticate(token, url.pathname !== '/api/desktop/poll');
     if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
       const cookie = sessions.exchange(url.searchParams.getAll('token'), client);
       if (!cookie) {
@@ -431,7 +438,7 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, (options.desktop && url.pathname === '/api/desktop/vault') || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     try {
@@ -498,6 +505,7 @@ export async function startUiServer(
         return;
       }
       if (isLogin) {
+        assistant.clear();
         schoolSync?.cancel();
         selectionEpoch = crypto.randomUUID();
         options.tray?.({reset:true});
@@ -588,6 +596,51 @@ export async function startUiServer(
       }
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/assistant' && postBody) {
+      const principal = deps.auth.getPrincipal();
+      const owner = principal ? 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64') : '';
+      const data = await assistant.request(client,owner,postBody);
+      if (principal !== deps.auth.getPrincipal()) throw new AppError('security','账号已切换');
+      sendJson(res,200,{ok:true,data},extraSecrets());
+      return;
+    }
+    if (options.desktop && req.method === 'GET' && ['/api/desktop/poll','/api/desktop/about'].includes(url.pathname)) {
+      sendJson(res, 200, {ok:true,data:url.pathname.endsWith('/poll') ? {...options.desktop.poll(),backgroundRevision} : options.desktop.about()},extraSecrets());
+      return;
+    }
+    if (options.desktop && req.method === 'POST' && url.pathname === '/api/desktop/vault' && postBody) {
+      const data = options.desktop.vault(deps.auth.store, deps.auth.getPrincipal() || '', postBody);
+      sendJson(res,200,{ok:true,data},extraSecrets());
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/archive' && postBody) {
+      const principal = deps.auth.getPrincipal();
+      let request;
+      try { request = JSON.parse(postBody.toString()); } catch { throw new AppError('input','请求格式有误'); }
+      if (!principal || request?.owner !== 'uestc-campus-v1-'+crypto.createHash('sha256').update(principal).digest('base64'))
+        throw new AppError('security','请先确认当前账号');
+      const grades: Array<{term:string;at:number;rows:string[][]}> = deps.auth.store.desktopRecord(principal,'history') || [];
+      if (request.save) {
+        if (!Array.isArray(request.save) || request.save.length > 60) throw new AppError('input','学期数据有误');
+        for (const term of request.save) {
+          if (typeof term?.term !== 'string' || !term.term || term.term.length > 60 || !Array.isArray(term.rows) ||
+            !term.rows.length || term.rows.length > 500 || term.rows.some((r:unknown)=> !Array.isArray(r) || r.length!==4 ||
+            r.some(s=>typeof s!=='string'||s.length>150))) throw new AppError('input','成绩格式有误');
+          const i=grades.findIndex(g=>g.term===term.term);
+          if(i>=0) grades.splice(i,1);
+          grades.push({term:term.term,at:Date.now(),rows:term.rows});
+        }
+        deps.auth.store.desktopRecord(principal,'history',grades.slice(-60));
+        sendJson(res,200,{ok:true,data:{saved:true}},extraSecrets());
+        return;
+      }
+      const raw = deps.auth.store.loadAcademicCache();
+      const mine = raw.principal === principal ? raw : undefined;
+      const schedules = [mine?.schedule,...(mine?.schedules || [])].filter(Boolean);
+      const exams = [mine?.exams,...(mine?.papers || [])].filter(Boolean);
+      sendJson(res,200,{ok:true,data:{schedules,exams,grades}},extraSecrets());
+      return;
+    }
     if(req.method==='POST' && url.pathname==='/api/tray' && postBody && options.tray){
       const principal=deps.auth.getPrincipal();
       const owner=principal?'uestc-campus-v1-'+crypto.createHash('sha256').update(principal).digest('base64'):'';
@@ -656,7 +709,7 @@ export async function startUiServer(
           data: {
             health: await sessionHealth(deps),
             brief: { ...brief, displayName },
-            ...(mobile ? { academic: academicSync.info() } : {}),
+            ...(mobile || options.tray ? { academic: academicSync.info() } : {}),
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
             examScope: cache.exams ? { term: cache.exams.semesterId, type: cache.exams.examType } : null,
@@ -918,6 +971,7 @@ export async function startUiServer(
     close: () =>
       new Promise<void>((resolve) => {
         sessions.clear();
+        assistant.clear();
         academicSync.stop();
         stopChecks?.();
         mailbox.close();
@@ -946,7 +1000,9 @@ export async function runUiCommand(
         }
         process.stderr.write('[campus-tray]' + JSON.stringify(payload) + '\n');
       } : undefined;
+  const desktop = tray ? desktopChannel() : undefined;
   const started = await startUiServer(deps, {
+    ...(desktop ? {desktop} : {}),
     ...(tray?{tray}:{}),
     ...(mode ? { mode } : {}),
     ...(options.port !== undefined ? { port: options.port } : {}),
@@ -979,6 +1035,7 @@ export async function runUiCommand(
     };
     input?.on('line', (line) => {
       if (line.trim() === 'open') open(started.renewLaunchUrl());
+      else desktop?.receive(line);
     });
     input?.once('close', shutdown);
     process.on('SIGINT', shutdown);

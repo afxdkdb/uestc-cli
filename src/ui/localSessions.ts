@@ -42,7 +42,7 @@ export function localSessions(native = false, now: () => number = Date.now) {
     return COOKIE + '=' + token + '; HttpOnly; SameSite=Strict; Path=/';
   }
 
-  function authenticate(token: string | undefined) {
+  function authenticate(token: string | undefined, touch = true) {
     if (!token) return;
     const key = digest(token).toString('hex');
     const record = clients.get(key);
@@ -53,7 +53,7 @@ export function localSessions(native = false, now: () => number = Date.now) {
       clients.delete(key);
       return;
     }
-    record.seen = time;
+    if (touch) record.seen = time;
     return key;
   }
 

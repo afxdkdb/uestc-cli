@@ -20,7 +20,7 @@ function setup() {
       assert.deepEqual(options, { refresh: true, preview: true, requireResults: true, semesterId: label });
       if (state.problem === 'captcha') throw new AppError('captcha', '202', {details:{status:202}});
       if (state.problem === 'pending') throw new AppError('service', '202', {details:{status:202}});
-      return { semesterId: '42', fromCache: false, courses: [{ courseName: 'example' }] };
+      return { semesterId: '42', fromCache: false, courses: [{ courseName: state.problem === 'newCourse' ? 'updated' : 'example' }] };
     },
     getExams: async (options: Record<string, unknown>) => {
       state.reads++;
@@ -38,7 +38,7 @@ function setup() {
       return {
         semesterId: state.problem === 'term' ? '1' : '42',
         fromCache: state.problem === 'cache',
-        exams: state.problem === 'empty' ? [] : [{ courseName: 'example' }],
+        exams: ['empty','newCourse'].includes(state.problem) ? [] : [{ courseName: 'example' }],
       };
     },
   };
@@ -201,6 +201,26 @@ it('saves the authenticated dashboard preference and reloads it in another serve
       await ui.close();
     }
   }
+});
+
+it('keeps the last exam while saving a changed schedule and retries an offline preflight', async () => {
+  const { create, state, cache, deps } = setup();
+  const app = create();
+  app.configure('direct', true, owner);
+  const original = deps.auth.http.clone;
+  deps.auth.http.clone = () => { throw new TypeError('offline'); };
+  const at = Date.now();
+  await app.check(at);
+  assert.equal(app.info().nextAt, at + 120000);
+  deps.auth.http.clone = original;
+  await app.check(at + 120000);
+  const last = cache().exams;
+  assert.ok(last);
+  state.problem = 'newCourse';
+  await app.check(app.info().nextAt);
+  assert.deepEqual(cache().exams, last);
+  assert.equal(cache().schedule?.courses[0]?.courseName, 'updated');
+  assert.match(app.info().message, /考表未取得/);
 });
 
 const pair = {

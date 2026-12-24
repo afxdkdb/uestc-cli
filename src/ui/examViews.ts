@@ -32,6 +32,7 @@ export const examViews = `
     termToday = today;
     termSource = exams;
     termRows = rows;
+    desk?.renderExamTrack();
     const done = termRows.filter(ex => ex.finished).length;
     $('examTotal').textContent = termRows.length;
     $('examFinished').textContent = done;

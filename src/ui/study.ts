@@ -96,27 +96,36 @@ export const study = String.raw`
     ]);
     const original = Array.from(body.rows);
     const headers = Array.from(grid.tHead.rows[0].cells);
+    const sortFields=[];
     headers.forEach((th, i) => {
       const [field, text] = cols[i];
       if (i === 1) return;
-      const toggle = btn(text + ' ↕', () => {
+      const toggle = btn(text + ' ↕', (ev) => {
         const up = th.getAttribute('aria-sort') === 'descending';
-        headers.forEach((h) => h.removeAttribute('aria-sort'));
-        grid.querySelectorAll('button').forEach((b) => (b.textContent = b.dataset.caption + ' ↕'));
-        th.setAttribute('aria-sort', up ? 'ascending' : 'descending');
-        toggle.textContent = text + (up ? ' ↑' : ' ↓');
-        const order = rows
-          .map((r, id) => ({ id, v: r[field] }))
-          .sort((a, b) => {
-            const na = numeric(a.v),
-              nb = numeric(b.v);
-            if ((na === null) !== (nb === null)) return na === null ? 1 : -1;
-            return (
-              (up ? 1 : -1) * (na === null ? String(a.v || '').localeCompare(String(b.v || ''), 'zh-CN') : na - nb)
-            );
-          });
-        body.replaceChildren(...order.map((x) => original[x.id]));
+        if(!ev.shiftKey) sortFields.length=0;
+        const old = sortFields.findIndex(x=>x.field===field);
+        if(old>=0)sortFields.splice(old,1);
+        sortFields.push({field,up});
+        headers.forEach((h,j) => {
+          const button=h.querySelector('button');
+          if(!button)return;
+          h.removeAttribute('aria-sort');
+          const n=sortFields.findIndex(x=>x.field===cols[j][0]);
+          if(n>=0)h.setAttribute('aria-sort',sortFields[n].up?'ascending':'descending');
+          button.textContent=button.dataset.caption+(n<0?' ↕':(sortFields[n].up?' ↑':' ↓')+(sortFields.length>1?n+1:''));
+        });
+        const order=rows.map((r,id)=>({id,r})).sort((a,b)=>{
+          for(const k of sortFields){
+            const av=a.r[k.field],bv=b.r[k.field],na=numeric(av),nb=numeric(bv);
+            if ((na===null)!==(nb===null))return na===null?1:-1;
+            const delta=na===null?String(av||'').localeCompare(String(bv||''),'zh-CN'):na-nb;
+            if(delta)return k.up?delta:-delta;
+          }
+          return a.id-b.id;
+        });
+        body.replaceChildren(...order.map(x=>original[x.id]));
       });
+      toggle.title='按住 Shift 点击以增加排序列';
       toggle.dataset.caption = text;
       th.replaceChildren(toggle);
     });
@@ -295,6 +304,17 @@ export const study = String.raw`
         );
       }
       if (args.mode !== 'usual') results.append(widgets.gradeCenter(filtered, summary), advancedGrades(filtered, summary));
+      if(args.mode!=='usual'){
+        results.append(scenarioPanel(filtered,summary));
+        if(!keyword && args.mode==='all' && !state.mode && owner)results.append(btn('加密归档各学期成绩',async()=>{
+          if(layout.private||!confirm('将本次全部成绩按学期加密保存到本机？同学期旧版会被替换。'))return;
+          try{
+            const save=[...groups].map(([term,items])=>({term,rows:items.map(r=>
+              [r.courseName,r.credit,mark(r),r.gpa].map(v=>String(v??'—')))}));
+            await apiPost('/api/archive',{owner,save});notifyUI('已归档，可在偏好中按学期查看。');
+          }catch(e){notifyUI(e.message);}
+        }));
+      }
       const sorted = [...groups.keys()].sort((a, b) => b.localeCompare(a, 'zh-CN', { numeric: true }));
       for (const key of sorted) {
         const list = groups.get(key),

@@ -1,7 +1,7 @@
 export const feed = String.raw`
   const feed = $('campusFeed'), feedArea = box('feed-list'), feedPageBar = flex();
   const feedFilter = select([['all','全部来源'],['notice','校园通知'],['broadcast','群发消息'],
-    ['mail','学生邮箱'],['change','教务变更'],['later','稍后提醒']], 'all','消息来源');
+    ['mail','学生邮箱'],['change','教务变更'],['later','稍后提醒'],['stars','星标'],['archive','已归档'],['keywords','关键词订阅']], 'all','消息来源');
   feedFilter.id = 'feedFilter';
   const feedSort = select([['time','最新优先'],['priority','重要优先'],['deadline','截止时间优先']], 'time','消息排序');
   feedSort.id = 'feedSort';
@@ -90,7 +90,7 @@ export const feed = String.raw`
     if (item.snooze?.until > Date.now()) showToast('已取消稍后提醒');
     else {
       list.unshift({key:item.key,until:Date.now()+3600000,source:item.source});
-      showToast('将在一小时后提醒，需保留页面。');
+      showToast(prefs.background && state.hasTray?'一小时后由托盘提醒。':'将在一小时后提醒，需保留页面。');
     }
     prefs.snoozed = list.slice(0,50);
     save();
@@ -125,8 +125,14 @@ export const feed = String.raw`
     if (!state.brief || !feed.isConnected) return;
     const kind = feedFilter.value;
     const all = feedRows();
+    const marked=(field,r)=>prefs[field]?.includes(r.key);
+    const words=String(prefs.words||'').toLowerCase().split(/[,，、\s]+/).filter(Boolean);
     const rows = all.filter(r => {
       if (!match([r.title,r.detail,r.source].join(' '),feedQuery.value)) return false;
+      if (kind==='archive') return marked('feedArchived',r);
+      if (kind==='stars') return marked('feedStars',r);
+      if (marked('feedArchived',r)) return false;
+      if (kind==='keywords')return words.some(word=>r.title.toLowerCase().includes(word));
       if (kind === 'later') return !!r.snooze;
       return (kind === 'all' || r.group === kind) && !(r.snooze?.until > Date.now());
     });
@@ -136,7 +142,21 @@ export const feed = String.raw`
     const pages = Math.max(1,Math.ceil(rows.length/6));
     feedPage = Math.min(pages,feedPage);
     feedArea.replaceChildren();
-    for (const row of rows.slice((feedPage-1)*6,feedPage*6)) {
+    const picked=new Set();
+    const update=(field,keys,remove=false)=>{
+      const old = new Set(prefs[field] || []);
+      for (const key of keys) if (remove) old.delete(key); else old.add(key);
+      prefs[field]=[...old].slice(-500);
+      save();paintFeed();
+    };
+    const pageItems=rows.slice((feedPage-1)*6,feedPage*6);
+    const selectAll=inp('checkbox','',{'aria-label':'选择本页消息'});
+    const tools=box('feed-organize',label('本页',selectAll),
+      btn('批量星标',()=>update('feedStars',picked)),
+      btn(kind==='archive'?'取消归档':'批量归档',()=>update('feedArchived',picked,kind==='archive')));
+    if(pageItems.length)feedArea.append(tools);
+    selectAll.onchange=()=>feedArea.querySelectorAll('.feed-check').forEach(c=>{c.checked=selectAll.checked;c.onchange();});
+    for (const row of pageItems) {
       const sub = [[...row.sources].join(' / '), row.date, row.count>1 ? '合并 ' + row.count + ' 条' : '',
         row.due ? '截止 ' + row.due.date + ' ' + row.due.from : '',
         row.snooze?.until > Date.now() ? fmt(row.snooze.until) + ' 提醒' : ''].filter(Boolean).join(' · ');
@@ -148,7 +168,11 @@ export const feed = String.raw`
       button.append(label,node('small',sub));
       const later = btn(row.snooze?.until > Date.now() ? '取消提醒' : '稍后提醒', () => snooze(row),'feed-later');
       later.title = '一小时后在本机提醒';
-      feedArea.append(box('feed-row',button,later));
+      const check=inp('checkbox','',{'aria-label':'选择 '+row.title,class:'feed-check'});
+      check.onchange=()=>{if(check.checked)picked.add(row.key);else picked.delete(row.key);selectAll.checked=picked.size===pageItems.length;};
+      const star=btn(marked('feedStars',row)?'★ 已星标':'☆ 星标',()=>update('feedStars',[row.key],marked('feedStars',row)));
+      const hide=btn(marked('feedArchived',row)?'取消归档':'归档',()=>update('feedArchived',[row.key],marked('feedArchived',row)));
+      feedArea.append(box('feed-row',button,box('feed-organize',check,star,hide,later)));
     }
     if (!rows.length) feedArea.append(help(kind === 'mail' && !mailData ? '连接下方的学生邮箱后显示未读邮件。' : '当前范围内没有消息。'));
     const prev = btn('上一页', () => { feedPage--; paintFeed(); });
@@ -160,8 +184,14 @@ export const feed = String.raw`
     feedCount.textContent = '已加载 ' + rows.length + ' 条 · 每页 6 条。更多历史消息可在下方各来源中翻页。';
   }
   feedPane.id = 'feedReader';
+  const feedWords = inp('text','',{placeholder:'例如 奖学金 竞赛',maxlength:160,'aria-label':'订阅关键词'});
+  const subscription = el('details',{className:'desk-box'},[node('summary','关键词订阅'),
+    flex(feedWords,btn('保存订阅',()=>{
+      prefs.words=feedWords.value.trim();save();feedFilter.value=prefs.words?'keywords':'all';feedPage=1;paintFeed();
+    })),help('空格分隔，筛选已加载消息。开启校园通知提醒后也会使用这些关键词。星标和归档仅保存在本机，不会修改学校已读状态。')]);
+  subscription.ontoggle=()=>{if(subscription.open)feedWords.value=prefs.words||'';};
   feed.append(flex(node('h2','消息中心'),feedQuery,feedFilter,feedSort,btn('变更时间线',()=>open('timeline'))),
-    feedCount,box('feed-columns',box('feed-left',feedArea,feedPageBar),feedPane));
+    subscription,feedCount,box('feed-columns',box('feed-left',feedArea,feedPageBar),feedPane));
   feed.classList.add('desk-sensitive');
   for (const input of [feedFilter,feedQuery,feedSort]) input.oninput = () => {
     feedPage = 1;
@@ -171,6 +201,7 @@ export const feed = String.raw`
   function resetFeed() {
     feedPage = 1;
     feedQuery.value = '';
+    feedWords.value='';subscription.open=false;
     feedSort.value = 'time';
     feedFilter.value = 'all';
     feedSelection = '';

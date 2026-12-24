@@ -1,0 +1,140 @@
+import { AppError } from '../core/errors.js';
+
+// No credentials or conversation history in the browser's persistent storage.
+// Isolate the optional API key by authenticated local session AND campus account.
+export function createAssistant(call: typeof fetch = fetch) {
+  type Config = {
+    owner: string;
+    key: string;
+    enabled: boolean;
+    model: string;
+    until: number;
+    timer: NodeJS.Timeout;
+    busy?: AbortController;
+  };
+  const configs = new Map<string, Config>();
+  const drop = (client: string) => {
+    clearTimeout(configs.get(client)?.timer);
+    configs.get(client)?.busy?.abort();
+    configs.delete(client);
+  };
+  const state = (c?: Config) => ({
+    configured: !!c?.key,
+    enabled: !!c?.enabled,
+    model: c?.model || 'deepseek-flash',
+  });
+  return {
+    clear() {
+      for (const id of configs.keys()) drop(id);
+    },
+    async request(client: string, owner: string, body: Buffer) {
+      const invalid = new AppError('input', '请检查问答设置和问题长度');
+      let req;
+      try {
+        req = JSON.parse(body.toString());
+      } catch {
+        throw invalid;
+      }
+      if (!client || !owner || owner !== req?.owner) throw new AppError('security', '请先确认当前校园账号');
+      for (const [id, c] of configs) if (c.until < Date.now() || c.owner !== owner) drop(id);
+      const old = configs.get(client);
+      if (req.op === 'status') return state(old);
+      if (req.op === 'forget') {
+        drop(client);
+        return state();
+      }
+      if (req.op === 'set') {
+        if (
+          typeof req.key !== 'string' ||
+          typeof req.enabled !== 'boolean' ||
+          !['deepseek-flash', 'deepseek-v4-pro'].includes(req.model)
+        )
+          throw invalid;
+        const key = req.key.trim() || old?.key || '';
+        if (key && !/^sk-[A-Za-z0-9_-]{12,240}$/.test(key))
+          throw new AppError('input', '请检查 DeepSeek API 密钥格式');
+        if (req.enabled && !key) throw new AppError('input', '启用前请先填写 API 密钥');
+        drop(client);
+        if (configs.size >= 8) drop(configs.keys().next().value!);
+        if (!key) return state();
+        const ttl = 2 * 3600000;
+        const cfg = {
+          owner,
+          key,
+          enabled: req.enabled,
+          model: req.model,
+          until: Date.now() + ttl,
+          timer: setTimeout(() => drop(client), ttl).unref(),
+        };
+        configs.set(client, cfg);
+        return state(cfg);
+      }
+      if (
+        req.op !== 'ask' ||
+        typeof req.question !== 'string' ||
+        !req.question.trim() ||
+        req.question.length > 1200
+      )
+        throw invalid;
+      const fallback = (reason: string, insufficientBalance = false) => ({
+        ...state(old), reason, insufficientBalance,
+      });
+      if (!old?.enabled || !old.key) return fallback('当前使用本地问答');
+      if (old.busy) return fallback('上一条问题还在处理中');
+      if (
+        /(?:sk-[\w-]{8,}|密码[是为：:=]|验证码[是为：:=]|cookie\s*[:=]|bearer\s+|[?&]token=)/i.test(
+          req.question
+        )
+      )
+        return fallback('疑似含敏感信息，未发送');
+      const ctrl = (old.busy = new AbortController());
+      const timer = setTimeout(() => ctrl.abort(), 18000);
+      try {
+        const res = await call('https://api.deepseek.com/chat/completions', {
+          method: 'POST',
+          redirect: 'error',
+          signal: ctrl.signal,
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + old.key },
+          body: JSON.stringify({
+            model: old.model,
+            stream: false,
+            max_tokens: 750,
+            thinking: { type: 'disabled' },
+            messages: [
+              {
+                role: 'system',
+                content:
+                  '你是成电校园学习助手。用中文简明回答。你无法访问个人数据或代办校务，遇到学校时效信息提醒到官方渠道核实。不要索要密码、验证码或密钥。',
+              },
+              { role: 'user', content: req.question.trim() },
+            ],
+          }),
+        });
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          if ([401, 402, 403].includes(res.status)) old.enabled = false;
+          return fallback(
+            res.status === 402
+              ? 'DeepSeek 余额不足，已暂停云端问答'
+              : [401, 403].includes(res.status)
+                ? '密钥或权限无效，已暂停云端问答'
+                : res.status === 429
+                  ? 'DeepSeek 请求过于频繁'
+                  : 'DeepSeek 暂时不可用',
+            res.status === 402
+          );
+        }
+        const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
+        const text = data?.choices?.[0]?.message?.content;
+        if (old !== configs.get(client) || typeof text !== 'string' || !text.trim())
+          return fallback('未收到有效回答');
+        return { ...state(old), answer: text.trim().slice(0, 6000).replaceAll(old.key, '[已隐藏]') };
+      } catch {
+        return fallback(ctrl.signal.aborted ? 'DeepSeek 等待超时或已取消' : 'DeepSeek 连接失败');
+      } finally {
+        clearTimeout(timer);
+        delete old.busy;
+      }
+    },
+  };
+}

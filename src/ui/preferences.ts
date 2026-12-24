@@ -47,6 +47,8 @@ export const preferences = String.raw`
   }
   function reminders(departures) {
     if (!prefs.reminders) return;
+    if(state.brief.power?.live && energyUsage([...state.powerHistory].sort((a,b)=>a.ts-b.ts)).spike)
+      alertOnce('usage','宿舍用电偏高','最近采样日用电超过此前均值两倍，请核对电量记录。');
     if (prefs.background && state.hasTray && trayOnline) {
       if (state.brief.power?.live && state.brief.power.remainingEnergyKwh < (prefs.lowPower ?? 10))
         alertOnce('power', '宿舍余电不足', '请及时查看宿舍电量');
@@ -143,6 +145,11 @@ export const preferences = String.raw`
         (owner ? '设置已按账号保存在本机。' : '登录后可保存设置。')) +
         (data.schoolWeb ? '教务网页同步已开启。' + (schoolPause()?.verify ? '请重新验证。' : '') : '') +
         (data.autoSync ? data.running ? '正在同步…' : data.message || (data.completedAt ? '上次自动同步 ' + fmt(data.completedAt) : '将在服务空闲时首次同步。') : '');
+      if (data.autoSync && !data.schoolWeb) {
+        status.textContent += ' · ' + [data.step, data.attemptedAt && '尝试 ' + fmt(data.attemptedAt),
+          '课表保存 ' + fmt(data.scheduleAt), '考表保存 ' + fmt(data.examsAt),
+          data.nextAt && '下次检查 ' + fmt(data.nextAt)].filter(Boolean).join(' · ');
+      }
       showUpdates();
     };
     choice.disabled = automatic.disabled = true;
@@ -267,6 +274,7 @@ export const preferences = String.raw`
       ),
       ...(!state.mode ? [academicConnection()] : []),
       uiOptions(),
+      templateControls(),
       node('h3', '首页摘要卡片'),
       help('可直接拖动首页卡片，或使用下方按钮排序。'),
       layoutEditor(),
@@ -277,12 +285,14 @@ export const preferences = String.raw`
       node('h3', '数据更新'),
       updateList(),
       btn('校园服务诊断', () => open('diagnostics')),
+      machineCenter(),
+      ...(!state.mode && owner ? [archiveCenter()] : []),
       vaultControls(),
       calendarSettings(),
       dataSettings(),
       help($('phoneLogin')
         ? '日程、收藏和偏好保存在本机。卸载或清除应用数据前请先备份。隐私模式不会加密导出的文件。'
-        : '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
+        : vault ? '本机偏好使用设备加密，隐私模式不会加密导出的文件。' : '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
       )
     );
   };

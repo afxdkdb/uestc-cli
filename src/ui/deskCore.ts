@@ -77,6 +77,10 @@ const desk = (() => {
   };
   function store(k, v) {
     try {
+      if(k && k===owner && (vault || read(owner+'-protected',false))){
+        if(!vault || vault.failed) {notifyUI('设备记录已锁定，未保存。');return false;}
+        void writeProtected(v);return true;
+      }
       localStorage.setItem(k, JSON.stringify(v));
       return true;
     } catch {
@@ -118,6 +122,8 @@ const desk = (() => {
     sizeWorkspace();
     applyQuick();
     drawDeck();
+    renderSide();
+    if (layout.private) helper.reset();
     automaticTheme();
     const html = document.documentElement;
     html.dataset.accent = layout.accent || 'purple';

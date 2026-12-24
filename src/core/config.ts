@@ -508,6 +508,28 @@ export class ConfigStore {
     atomicWritePrivateFile(this.academicCachePath, `${JSON.stringify(blob, null, 2)}\n`);
   }
 
+  // One authenticated envelope per profile, principal and purpose. Never fall
+  // back to a different key or overwrite unreadable backups.
+  desktopRecord(principal: string, purpose: 'watch' | 'vault' | 'history', value?: unknown, deviceKey?: string) {
+    if (!principal) throw new AppError('unauthenticated', '请先登录');
+    const id = crypto.createHash('sha256').update(principal).digest('hex');
+    const file = path.join(this.dir, purpose + '-' + id + '.enc.json');
+    const secret = deviceKey || this.resolveSecret();
+    if (value === undefined) {
+      if (!fs.existsSync(file)) return null;
+      try {
+        if (fs.statSync(file).size > 24 * 1024 * 1024) throw Error();
+        const saved = JSON.parse(decryptLocalBlob(JSON.parse(fs.readFileSync(file, 'utf8')), secret));
+        if (saved.id !== id || saved.purpose !== purpose) throw Error();
+        return saved.value;
+      } catch { throw new AppError('config', '无法打开本机加密记录，请检查当前设备和 Windows 用户'); }
+    }
+    const raw = JSON.stringify({ id, purpose, value });
+    if (Buffer.byteLength(raw) > 16 * 1024 * 1024) throw new AppError('input', '记录过大，请先导出备份');
+    ensurePrivateDir(this.dir);
+    atomicWritePrivateFile(file, JSON.stringify(encryptLocalBlob(raw, secret)) + '\n');
+  }
+
   localPlanner(action: string, name: string, passphrase: string, draft?: unknown): unknown {
     if (typeof name !== 'string' || !name.trim() || name.length > 80 ||
         typeof passphrase !== 'string' || passphrase.trim().length < 8 || passphrase.length > 512)
