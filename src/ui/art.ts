@@ -264,6 +264,54 @@ export const dashboardTemplates = [
       <path d="m244 59 3 8 8 3-8 3-3 8-3-8-8-3 8-3ZM42 100l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#f7bb5f"/>
     </svg>
   </template>`,
+  `<template id="degreeArt">
+    <svg viewBox="0 0 270 144" aria-hidden="true" class="degree-art">
+      <defs>
+        <linearGradient id="degCover" x2=".9" y2=".4">
+          <stop stop-color="#aa9bfd"/><stop offset="1" stop-color="#6653d6"/>
+        </linearGradient>
+        <linearGradient id="degCoverEdge" x2="1" y2=".2">
+          <stop stop-color="#5947be"/><stop offset="1" stop-color="#8875ee"/>
+        </linearGradient>
+        <linearGradient id="degSea" x2=".2" y2="1">
+          <stop stop-color="#7cdcc3"/><stop offset="1" stop-color="#1ca889"/>
+        </linearGradient>
+        <linearGradient id="degSky" x2=".3" y2="1">
+          <stop stop-color="#99d6ff"/><stop offset="1" stop-color="#5590e6"/>
+        </linearGradient>
+        <linearGradient id="degSheet" x2=".1" y2="1">
+          <stop stop-color="#d2dbf8"/><stop offset=".6" stop-color="white"/><stop offset="1" stop-color="#edf3ff"/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="145" cy="128" rx="91" ry="9" fill="#446abf" opacity=".11"/>
+      <path d="M37 104q-29-18-9-38t57-6q67 36 123-8q28-21 44-3t-4 28" fill="none" stroke="#7998e6" stroke-width="1.5" stroke-dasharray="4 6" opacity=".65"/>
+      <g fill="url(#degSea)">
+        <path d="M82 122Q32 92 43 83Q59 71 82 122M68 121Q24 92 23 109T68 121"/>
+        <path d="M195 121Q202 68 223 65T195 121M206 119Q241 72 249 91T206 119"/>
+      </g>
+      <path d="M188 44q12-18 35-19m-6 80 19-10m-28 5 10-19M70 113 52 93" fill="none" stroke="#fff" opacity=".65" stroke-width="2"/>
+      <g transform="rotate(-3 137 96)">
+        <rect x="73" y="100" width="136" height="27" rx="9" fill="url(#degSky)"/>
+        <path d="M204 105H103a8 8 0 0 0 0 17h101q-6-7 0-17" fill="url(#degSheet)"/>
+        <path d="M171 112h13v21l-7-5-6 5z" fill="#ffb545"/>
+        <rect x="86" y="80" width="113" height="22" rx="7" fill="url(#degSea)"/>
+        <path d="M91 84h72a7 7 0 0 1 0 14H91q5-6 0-14" fill="url(#degSheet)"/>
+        <path d="M178 86v10m6-10v10" stroke="#a7fae0" stroke-width="2.5"/>
+      </g>
+      <g class="degree-cap">
+        <path d="M94 38v27q44 27 91-1V38" fill="url(#degCoverEdge)"/>
+        <path d="m61 37 76-25 82 18v6l-77 30-81-23Z" fill="#5345b9"/>
+        <path d="m61 37 76-29 82 22-77 29Z" fill="url(#degCover)"/>
+        <path d="m69 35 68-25 75 20" fill="none" stroke="#c0bafa" stroke-width="2"/>
+        <path d="m139 32 52 9 1 27" fill="none" stroke="#ffce5b" stroke-width="3" stroke-linecap="round"/>
+        <ellipse cx="139" cy="32" rx="7" ry="4" fill="#ffe28b"/>
+        <circle cx="192" cy="63" r="4" fill="#f09c38"/>
+        <path d="M192 65q-6 3-5 18l11-1q-1-13-6-17" fill="#ffbd45"/>
+      </g>
+      <path d="m53 34 3 8 8 3-8 3-3 8-3-8-8-3 8-3Zm174 5 4 10 9 3-9 4-4 9-3-9-10-4 10-3Z" fill="#ffbe47"/>
+      <path d="m79 9 2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm151 104 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#9184ef"/>
+    </svg>
+  </template>`,
   ...Object.entries(tiles).map(([key, svg]) => '<template id="art-' + key + '">' + svg + '</template>'),
   ...(Object.keys(strokes) as Array<keyof typeof strokes>).map(
     (key) => '<template id="icon-' + key + '">' + icon(key) + '</template>'

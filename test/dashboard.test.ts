@@ -681,7 +681,8 @@ it('opens the selected inbox message and marks only that ID after portal confirm
             !find('#messageOriginal').hidden || !find('#messageStatus').textContent.includes('未确认'))
           throw Error('lost body or stale result');
         close();
-        if (rows().length !== 1 || count() !== '1条' || document.activeElement !== rows()[0] ||
+        if (rows().length !== 1 || window.__uestcState.brief.inbox.unreadMessages !== 1 ||
+            count() !== '1条' || document.activeElement !== rows()[0] ||
             calls.join() !== '/api/inbox/read?id=12,/api/inbox/read?id=13') throw Error('incorrect read state');
         find('[data-filter=all]').click();
         if (!rows()[1].textContent.includes('已读')) throw Error('incorrect badge');
@@ -690,6 +691,8 @@ it('opens the selected inbox message and marks only that ID after portal confirm
     });
   </script>`;
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'messages passed', [
+    // Assert the confirmed count, not an intermediate frame of the 500 ms KPI animation.
+    '--force-prefers-reduced-motion',
     '--virtual-time-budget=2000',
   ]);
 });
@@ -2123,12 +2126,60 @@ it('retains previous grades after cancellation and opens a degree gap in the pla
     await delay(1100);
     expect(q('.grade-term') && field('deskContent').textContent.includes('保留上次成功结果'),'late result replaced grades');
     button('学业规划中心').click();
-    await ready(()=>q('.degree-row'),'degree list');
+    await ready(()=>q('.degree-switch'),'degree switch');
+    button('未修清单').click();
+    await ready(()=>q('.degree-row')?.offsetWidth,'degree list');
     expect(q('.degree-row').textContent.includes('已满足先修'),'known prerequisite');
     button('去选课规划',q('.degree-row')).click();
     await ready(()=>q('dialog[open]')?.textContent.includes('演示专业'),'degree transfer to planner');
     const panel = q('dialog[open]');
     expect([...panel.querySelectorAll('input')].some(i=>i.value==='微积分（示例开课）'),'prefilled course');
+  `);
+});
+
+it('separates degree credit progress from audit, filters gaps and updates GPA estimates', {skip:!browser},()=>{
+  exerciseWorkspace(`
+    q('[data-view=grade]').click();
+    await ready(()=>button('学业规划中心'),'grade actions');
+    button('学业规划中心').click();
+    await ready(()=>q('.degree-info'),'degree data');
+    const enter = (selector, value) => {
+      const el=q(selector);
+      el.value=value;
+      el.dispatchEvent(new Event('input'));
+    };
+    const visible = () => [...document.querySelectorAll('.degree-module:not([hidden])')];
+    expect(q('.degree-ring').textContent.includes('75%') && q('.degree-audit').textContent.includes('未通过'),'audit');
+    expect(visible().length===4 && !q('.degree-module:last-child [role=progressbar]'),'unknown requirement');
+    q('.degree-gap').click();
+    expect(visible().length===2 && visible().some(row=>row.textContent.includes('缺1门')),'missing courses');
+    enter('.degree-search input','基础');
+    expect(visible().length===1 && visible()[0].textContent.includes('0 / 8'),'zero earned');
+    enter('[aria-label="目标绩点"]','3.6');
+    expect(q('.degree-result').textContent==='3.900','target GPA');
+    enter('[aria-label="剩余计绩学分"]','0');
+    expect(q('.degree-result').textContent==='—' && q('.degree-forecast').textContent.includes('大于零'),'zero left');
+    button('未修清单').click();
+    expect(q('.degree-modules').hidden && !q('.degree-courses').hidden,'course panel');
+    q('.degree-filter [data-filter=ready]').click();
+    expect(document.querySelectorAll('.degree-row').length===1,'prerequisite filter');
+    enter('.degree-course-search input','no match');
+    expect(q('.degree-course-empty'),'no matches');
+    button('重置筛选').click();
+    expect(document.querySelectorAll('.degree-row').length===3,'reset course filter');
+    button('各模块完成度').click();
+    expect(visible().length===1 && q('.degree-search input').value==='基础','preserve filters');
+    document.documentElement.classList.add('private');
+    expect(!q('.degree-info').offsetWidth && q('.degree-private').offsetWidth,'private degree');
+  `,390,`
+    const plan = pages['/api/campus/plan'];
+    Object.assign(plan.summary,{earnedCredits:90,requiredCredits:120,gpa:'3.5',auditResult:'未通过'});
+    plan.groups = [
+      {title:'一 通识',earnedCredits:'12',requiredCredits:'12',gapNote:'是'},
+      {title:'(一) 公共课',earnedCredits:'8',requiredCredits:'8',gapNote:'缺1门'},
+      {title:'1 专业基础',earnedCredits:'0',requiredCredits:'8',gapNote:'缺8分'},
+      {title:'1.1 待核对',earnedCredits:'',requiredCredits:'',gapNote:''},
+    ];
   `);
 });
 

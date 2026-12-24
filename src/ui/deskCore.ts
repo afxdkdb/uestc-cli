@@ -114,8 +114,9 @@ const desk = (() => {
   const bodies = new Map();
   function save() {
     scheduleTray();
-    if (owner) store(owner, prefs);
-    else notifyUI('当前没有可核验账号，设置只在本页有效');
+    if (owner) return store(owner, prefs);
+    notifyUI('当前没有可核验账号，设置只在本页有效');
+    return false;
   }
   function appearance() {
     scheduleTray();
@@ -184,8 +185,9 @@ const desk = (() => {
     $('deskLive').textContent = '';
     main.replaceChildren(node('h2', titles[key]));
     for (const b of modal.querySelectorAll('[data-desk]')) {
-      b.classList.toggle('desk-selected', b.dataset.desk === key);
-      b.setAttribute('aria-pressed', String(b.dataset.desk === key));
+      const selected = b.dataset.desk === (key === 'degree' ? 'grade' : key);
+      b.classList.toggle('desk-selected', selected);
+      b.setAttribute('aria-pressed', String(selected));
     }
     if (!modal.open) {
       modal.showModal();
