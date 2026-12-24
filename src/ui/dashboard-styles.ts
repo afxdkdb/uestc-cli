@@ -1,3 +1,5 @@
+import { utilityStyle } from './utilityStyle.js';
+
 // The same nonce-protected stylesheet serves the live UI and single-file exports.
 export const dashboardStyles = `
 #loginBar:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--sun); color:var(--warn); padding:12px 18px; border-radius:16px; margin:0 0 16px }
@@ -164,7 +166,6 @@ h2,
 .switch,
 .weeks,
 .row,
-.chart-label,
 .meta-line,
 .kpi-label,
 .route-line,
@@ -619,7 +620,6 @@ h1 {
 .campus-sites a:is(:hover, :focus-visible) .i-arrow { transform: translate(2px, -2px) rotate(-45deg); }
 .section-head,
 .row,
-.chart-label,
 .route-line,
 .footline { justify-content: space-between; gap: 12px; }
 .section-head { flex-wrap: wrap; min-height: 38px; margin-bottom: 9px; }
@@ -1043,34 +1043,7 @@ th.tt-period { z-index: 3; }
 .data-table :is(th, td) { padding: 11px 9px; }
 .data-table :is(th, td):not(:first-child) { text-align: right; }
 .data-table tr + tr td { border-top: 1px solid var(--border); }
-#energyReadout {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  background: linear-gradient(120deg, var(--mint), var(--sky));
-  padding: 20px 25px;
-  margin: 18px 0 26px;
-  border-radius: 16px;
-}
-#energyReadout .large-num { margin: 5px 0 0; font-size: 28px; }
-#energyReadout .meta { color: var(--sub); }
-#energyReadout:empty { display: none; }
-.svg-wrap { margin: 10px auto; }
-.svg-wrap svg { display: block; width: 100%; overflow: visible; font-family: inherit; }
-.svg-wrap circle:hover { stroke: var(--accent); stroke-width: 6; stroke-opacity: 0.2; cursor: crosshair; }
-#ecardDetailList .row:first-child {
-  background: linear-gradient(120deg, var(--sky), var(--accent-soft));
-  border-radius: 14px;
-  margin: 14px 0 4px;
-  padding: 18px 20px;
-}
-#ecardDetailList .row:first-child .row-title { font-size: 26px; letter-spacing: -0.02em; }
-#ecardDetailList .row:nth-child(2) { border: 0; }
-#ecardDetailList .row:not(:first-child) { padding: 11px 2px; }
-#ecardDetailList .row-title { font-size: 15px; }
-#ecardDetailList .meta { color: var(--sub); }
+${utilityStyle}
 button.inbox-message { width: 100%; text-align: left; }
 .inbox-message .message-info { min-width: 0; margin-right: auto; }
 .inbox-message .row-title, .inbox-message .row-sub { display: block; overflow-wrap: anywhere; }
@@ -1343,8 +1316,6 @@ input::placeholder { color: var(--muted); font-size: 14px; }
   .route-time { font-size: 18px; }
   .switch button { padding: 0 11px; }
   .footline { margin: 0 0 -8px; padding-top: 4px; }
-  #energyReadout { padding: 15px; gap: 10px; }
-  #energyReadout .large-num { font-size: 22px; }
   .data-table { font-size: 13px; }
   .search-bar input { padding-left: 35px; }
   .search-bar .ic { left: 10px; }

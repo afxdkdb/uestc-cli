@@ -2719,6 +2719,43 @@ it('links spending charts to local transaction filters, keeping power and budget
   `);
 });
 
+it('explores electricity history by Beijing day and keeps the campus card private', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=power]').click();
+    await ready(()=>q('.utility-plot')?.clientWidth,'missing electricity chart');
+    const value = () => field('powerPoint').textContent;
+    const firstRow = () => q('#powerHistoryTable tbody tr').textContent;
+    const pick = key => q('.utility-plot').dispatchEvent(new KeyboardEvent('keydown',{key}));
+    expect(value().includes('73.00 度') && value().includes('2026-12-23'),'last reading on Beijing day');
+    expect(q('.utility-gap') && q('.utility-plot').getAttribute('aria-valuemax')==='9','missing day and repeated samples');
+    expect(field('powerCount').textContent.includes('10') && firstRow().includes('08:00:00'),'sort and isolate readings');
+    expect(field('powerPrev').disabled && !field('powerNext').disabled,'first page');
+    field('powerNext').click();
+    expect(field('powerNext').disabled && firstRow().includes('2026-12-19'),'second page');
+    field('powerPrev').click();
+    expect(firstRow().includes('73.00'),'return to most recent readings');
+    button('近 7 天').click();
+    pick('Home');
+    expect(value().includes('2026-12-17') && !q('.utility-gap'),'seven calendar days');
+    pick('ArrowRight');
+    expect(value().includes('2026-12-18'),'step through the chart');
+    button('近 30 天').click();
+    expect(q('.utility-gap') && value().includes('2026-12-23'),'restore full trend');
+    expect(field('wallet').textContent.includes('2028-07-10'),'formatted validity date');
+    field('deskPrivate').click();
+    expect(!q('.utility-grid').offsetWidth && q('.utility-private').offsetWidth,'hide chart details and history');
+    field('deskPrivate').click();
+    q('#wallet [data-desk=bill]').click();
+    expect(field('campusDesk').open,'open spending analysis');
+  `,390,`
+    dashboard.brief.ecard.validUntil='20280710';
+    const readings = dashboard.powerHistory;
+    readings.splice(1,1);
+    readings.push({...readings.at(-1),ts:Date.now()-3600000,remainingEnergy:74});
+    readings.push({...readings.at(-1),ts:Date.now()+60000,roomName:'另一宿舍'});
+  `);
+});
+
 it('separates dorm top-up estimates, the local payment book and holiday readings', {skip:!browser}, () => {
   exerciseWorkspace(`
     q('[data-view=bill]').click();

@@ -1,3 +1,4 @@
+import { powerView } from './powerView.js';
 import { planView } from './planView.js';
 import { learningView } from './learningView.js';
 import { campusNavigation, navigationRuntime } from './campusNavigation.js';
@@ -438,49 +439,7 @@ ${navigation.directory}
     </article>
   </section>
   ${staticSnapshot?'':'<section class="view tool-page card" id="view-grade"></section>' + planView + '<section class="view tool-page card" id="view-bill"></section>'}
-  <section class="view" id="view-power">
-    <div class="grid-2">
-      <div class="stack">
-        <article class="card">
-          <div class="section-head">
-            <h2>
-              <i class="tint green">${icon('bolt')}</i>
-              宿舍电量
-            </h2>
-            <button class="link" id="btnQueryPower">${icon('refresh')}查询电费</button>
-          </div>
-          <div id="energyReadout"></div>
-          <div class="chart-label">
-            <strong>近 30 天剩余电量</strong>
-            <span class="meta">单位 · 度</span>
-          </div>
-          <div class="svg-wrap" id="powerChartBox"></div>
-          <div class="meta" id="powerTrendSummary"></div>
-        </article>
-      </div>
-      <div class="stack">
-        <article class="card" id="wallet">
-          <div class="section-head">
-            <h2>
-              <i class="tint blue">${icon('card')}</i>
-              校园一卡通
-            </h2>
-          </div>
-          <div id="ecardDetailList"></div>
-          ${staticSnapshot ? '' : '<button class="desk-btn" data-desk="bill">查看消费分析</button>'}
-        </article>
-        <article class="card">
-          <div class="section-head">
-            <h2>
-              <i class="tint purple">${icon('history')}</i>
-              电量记录
-            </h2>
-          </div>
-          <div id="powerHistoryTable"></div>
-        </article>
-      </div>
-    </div>
-  </section>
+  ${powerView(Boolean(staticSnapshot))}
   <section class="view" id="view-search">
     ${learningView(Boolean(staticSnapshot))}
   </section>
