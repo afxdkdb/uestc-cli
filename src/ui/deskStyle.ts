@@ -1,3 +1,4 @@
+import { searchStyle } from './searchStyle.js';
 import { plannerStyle } from './plannerStyle.js';
 
 export const deskStyle = String.raw`
@@ -1369,4 +1370,5 @@ html.private :is(#wallet, #energyReadout, .desk-sensitive, #kpiStrip .tile:nth-c
   }
 }
 ${plannerStyle}
+${searchStyle}
 `;
