@@ -4,7 +4,9 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
-### 2.0.0
+## [2.0.0] - 2026-12-24
+
+- Ship the Windows installer, signed Android APK and unsigned iOS IPA together on GitHub. No npm publication for this version.
 
 - Recover scheduled academic checks on network reconnection, verify the desktop runtime before launch and adapt floating widgets to monitor scaling.
 - Link grade notifications to courses, link semester trends to results and export filtered academic reports as PDF on desktop and mobile.

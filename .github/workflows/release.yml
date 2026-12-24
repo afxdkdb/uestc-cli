@@ -117,7 +117,9 @@ jobs:
     timeout-minutes: 15
     needs: [pack-cli, build-windows, macos, ios]
     env:
-      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+      # v2.0.0 ships on GitHub only. Its signed Android APK is added to the draft
+      # outside Actions before the maintainer publishes the complete release.
+      PUBLISH_TO_NPM: ${{ github.ref_name != 'v2.0.0' && secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -144,8 +146,8 @@ jobs:
           sha256sum -c *.sha256
           sha256sum *.exe *.zip *.tgz *.dmg *.ipa > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - name: Publish to npm (if NPM_TOKEN is configured)
-        if: env.HAS_NPM_TOKEN == 'true'
+      - name: Publish to npm when enabled
+        if: env.PUBLISH_TO_NPM == 'true'
         run: |
           mkdir npm-stage
           tar xzf release-assets/*.tgz -C npm-stage
@@ -158,7 +160,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          make_latest: 'true'
+          draft: ${{ github.ref_name == 'v2.0.0' }}
+          make_latest: ${{ github.ref_name != 'v2.0.0' }}
           body: |
             课表、成绩等本科教务查询在桌面自动模式下优先使用学校 WebVPN。电费和一卡通沿用原连接。学校要求额外验证时请按提示完成。
             macOS 请下载 universal.dmg。iOS 的 Campus-unsigned.ipa 需要自行签名。
