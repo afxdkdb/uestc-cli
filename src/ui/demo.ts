@@ -1,3 +1,4 @@
+import { electionResults } from '../modules/elect-results.js';
 import { AppError } from '../core/errors.js';
 import { CHARGER_CENTERS, parseChargerCampus } from '../modules/charger.js';
 import type { UiServerDeps } from './server.js';
@@ -403,6 +404,25 @@ export function demoQuery(url: URL, deps: UiServerDeps, now = new Date()): unkno
           { uuid: 'demo-2', kindId: 102, kindName: '多人研讨室（示例）', kindClass: 1, kindProp: 2 },
         ],
       };
+    case '/api/campus/elect-results': {
+      const id = url.searchParams.get('term') || '1';
+      const demoNames = id === '1' ? names : ['大学物理', '学术写作', '高等数学', '大学英语', '线性代数', '体育'];
+      const sections = demoNames.map((name, i) => ({
+        courseId: 'DEMO' + id + '0' + i + '.01', courseName: name,
+        room: '示例教学楼 A' + (301+i), teacher: '示例教师 ' + (i+1),
+      }));
+      const logs = sections.flatMap(({courseId, courseName}, i) => {
+        const first = {courseNo: courseId, courseName, round:'1', action:'选课', actor:'self' as const,
+          mode:'自选', studyType:'正常', operatedAt:shift(-3)+' 10:20'};
+        if (i === 1 || i === 3 || i === 4) {
+          const drop = {...first, action:'退课', actor:i === 3 ? 'self' as const : 'system' as const,
+            operatedAt:shift(-2)+' 14:30'};
+          return i === 4 ? [first, drop, {...first, round:'2', operatedAt:shift(-1)+' 08:30'}] : [first, drop];
+        }
+        return [first];
+      });
+      return electionResults(id, logs, [sections[0]!, sections[5]!]);
+    }
     case '/api/campus/elect-log':
       return {
         semesterId: '1',

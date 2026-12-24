@@ -193,6 +193,7 @@ const desk = (() => {
     todos: '待办中心',
     diagnostics: '校园服务诊断',
     lessons: '管理课表',
+    elections: '选课结果',
     attachments: '通知附件',
     plan: '我的日程',
     collections: '通知收藏与标签',

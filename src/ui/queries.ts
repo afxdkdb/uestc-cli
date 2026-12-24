@@ -222,6 +222,10 @@ export async function campusQuery(deps: UiServerDeps, url: URL, signal?: AbortSi
       return getReserveLibService(deps).getStudyRoomMenu();
     case '/api/campus/elect-log':
       return (await academicService(deps)).getElectLogs(semesterId ? { semesterId } : {});
+    case '/api/campus/elect-results':
+      return (await academicService(deps)).getElectResults({
+        ...(semesterId ? { semesterId } : {}), ...(signal ? { signal } : {}),
+      });
     case '/api/campus/restudy':
       return (await academicService(deps)).getRestudyApplies(semesterId ? { semesterId } : {});
     case '/api/campus/payment':

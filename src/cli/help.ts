@@ -101,6 +101,7 @@ export function renderGroupHelp(group: string): string {
   uestc eams eval [--semester <id>]                  （学期教学评教状态检测）
   uestc eams textbooks                               （学期教材订购清单与开放状态）
   uestc eams elect-log [--semester <id>]             （本人选课操作日志）
+  uestc eams elect-results [--semester <id>]         （核对本人选课日志与实时课表）
   uestc eams restudy [--semester <id>]               （重修申请记录）
   uestc eams payment                                 （学费欠费与资助明细）
 `;

@@ -1079,6 +1079,47 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'tools passed',['--virtual-time-budget=4000']);
 });
 
+it('checks personal election results, filters sections and refreshes the selected semester', { skip: !browser }, () => {
+  const html = renderDashboardHtml({nonce});
+  const fixture = demoQuery(new URL('https://example.org/api/campus/elect-results'), {} as UiServerDeps);
+  const mock = `<script nonce="${nonce}">
+    let lastTerm = '';
+    window.fetch = async path => {
+      const url = new URL(path,'https://example.org');
+      let data = {};
+      if (url.pathname === '/api/dashboard') data={brief:{...${JSON.stringify(snapshot.brief)},principal:'demo'},courses:[]};
+      if (url.pathname === '/api/campus/terms') data=[{id:'1',label:'2026-2027-1'},{id:'2',label:'2026-2027-2'}];
+      if (url.pathname === '/api/campus/elect-results') {
+        data = ${JSON.stringify(fixture)};
+        data.semesterId = url.searchParams.get('term') || '1';
+        if (lastTerm === '2' && data.semesterId === '2') data.items[2].status='selected';
+        lastTerm = data.semesterId;
+      }
+      return {ok:true, json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const wait = () => new Promise(resolve => setTimeout(resolve,120));
+      const pick = selector => document.querySelector(selector);
+      try {
+        await wait(); pick('#electResults').click(); await wait();
+        pick('[data-status=dropped]').click();
+        if(document.querySelectorAll('.election-row').length!==1) throw Error('filter');
+        pick('.election-row summary').click();
+        if(!pick('.election-event').textContent.includes('系统')) throw Error('history');
+        const term=pick('.election-bar select'); term.value='2'; term.dispatchEvent(new Event('change')); await wait();
+        pick('.election-refresh').click(); await wait();
+        if(lastTerm!=='2'||!pick('.election-changed'))throw Error('refresh');
+        const box=pick('.election-bar input'); box.value='DEMO104'; box.dispatchEvent(new Event('input'));
+        if(document.querySelectorAll('.election-row').length!==1)throw Error('course number');
+        document.body.textContent='election checks passed';
+      } catch(e) { document.body.textContent=e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'election checks passed',['--virtual-time-budget=3000']);
+});
+
 it('renders live planner meetings on add, repair, week change and removal', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

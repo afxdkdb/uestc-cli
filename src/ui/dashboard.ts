@@ -9,6 +9,7 @@ import type { TodayBriefReport } from '../modules/today.js';
 import { campus, campusEmblem, dashboardTemplates, icon } from './art.js';
 import { gradeAnalytics } from './gradeAnalytics.js';
 import { examFocus } from './examFocus.js';
+import { electResultsView } from './electResultsView.js';
 import { coursePlan } from './coursePlan.js';
 import { noticeExtras } from './noticeExtras.js';
 import { finance } from './finance.js';
@@ -292,6 +293,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
       <div class="actions">
         <button class="btn btn-primary" id="btnSync" ${options.offlinePlanner ? 'hidden' : ''} title="同步本学期课表与考表，可在偏好中选择教务连接">${icon('cloud')}同步教务</button>
         ${staticSnapshot ? '' : '<button class="btn glass" id="openSelection" type="button" title="选课规划">' + icon('list') + (options.offlinePlanner ? '本地选课规划' : '选课规划') + '</button>'}
+        ${staticSnapshot || options.offlinePlanner ? '' : '<button type="button" class="btn glass" id="electResults" data-desk="elections">选课结果</button>'}
         <button class="btn glass" id="btnRefresh" title="刷新校园数据，课表和考表使用已有记录">${icon('refresh')}刷新数据</button>
         <span id="status" role="status"></span>
       </div>
@@ -395,7 +397,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
         </div>
         <button class="link" data-export="schedule">${icon('download')}导出课表</button>
       </div>
-      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="focusWeek" aria-pressed="false">全屏课表</button><button class="link" id="btnCoursePlan">管理课表</button><button class="link" id="importSchedule" hidden>导入课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
+      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="focusWeek" aria-pressed="false">全屏课表</button><button class="link" id="btnCoursePlan">管理课表</button><button class="link" data-desk="elections">选课结果</button><button class="link" id="importSchedule" hidden>导入课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
       <div class="drawer" id="courseDrawer"></div>
       <div class="tt-wrap" id="ttContainer" role="region" aria-label="每周课程，左右滚动查看各天" tabindex="0"></div>
     </article>
@@ -2105,7 +2107,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;

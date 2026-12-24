@@ -1,3 +1,5 @@
+import { electionResults, type EamsElectLogItem } from './elect-results.js';
+export type { EamsElectLogItem } from './elect-results.js';
 import type { UestcAuth } from '../auth/idas.js';
 import {
   assertNotAntiBotChallenge,
@@ -871,6 +873,7 @@ export class EamsService {
 
   async getSchedule(options: {
     preview?: boolean;
+    signal?: AbortSignal;
     requireResults?: boolean;
     activate?: boolean;
     semesterId?: string;
@@ -935,8 +938,9 @@ export class EamsService {
         syncedAt = cache.schedule.syncedAt;
       } else {
         courses = await this.read(async () => {
+          options.signal?.throwIfAborted();
           const entry = await this.http.get(`${this.eamsBase}/courseTableForStd.action`, {
-            channel: 'campus',
+            channel: 'campus', ...(options.signal ? { signal: options.signal } : {}),
           });
           checkEamsResponse(entry);
           const ids = extractEamsStdIds(entry.body);
@@ -961,7 +965,7 @@ export class EamsService {
               'semester.id': semesterId!,
               ids,
             },
-            { channel: 'campus' }
+            { channel: 'campus', ...(options.signal ? { signal: options.signal } : {}) }
           );
           checkEamsResponse(resp);
           return parseEamsSchedule(resp.body);
@@ -1601,25 +1605,75 @@ export class EamsService {
     });
   }
 
-  async getElectLogs(options: { semesterId?: string } = {}): Promise<{
-    semesterId: string;
-    count: number;
-    items: EamsElectLogItem[];
-  }> {
+  private async electLogPage(semesterId: string, page: number, signal?: AbortSignal) {
+    return this.read(async () => {
+      signal?.throwIfAborted();
+      const resp = await this.http.postForm(
+        `${this.eamsBase}/stdElectLog!search.action`,
+        { 'semester.id': semesterId, pageNo: String(page), pageSize: '50' },
+        { channel: 'campus', ...(signal ? { signal } : {}) }
+      );
+      checkEamsResponse(resp);
+      const items = parseEamsElectLogs(resp.body, this.auth.getPrincipal());
+      const info = /\.pageInfo\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(resp.body);
+      const range = info ? null : /(\d+)\s*[-–]\s*(\d+)\s+of\s+(\d+)/i.exec(stripHtmlTags(resp.body));
+      const start = info ? (Number(info[1]) - 1) * Number(info[2]) : range ? Number(range[1]) - 1 : 0;
+      const total = info ? Number(info[3]) : range ? Number(range[3]) : items.length;
+      return { items, start, total };
+    });
+  }
+
+  async getElectLogs(options: { semesterId?: string } = {}) {
     if (options.semesterId && !/^\d{1,10}$/.test(options.semesterId)) {
       throw new AppError('input', 'semesterId 必须为纯数字编号');
     }
-    return this.read(async () => {
-      const semesterId = await this.resolveSemesterId(options.semesterId);
-      const resp = await this.http.postForm(
-        `${this.eamsBase}/stdElectLog!search.action`,
-        { 'semester.id': semesterId },
-        { channel: 'campus' }
-      );
-      checkEamsResponse(resp);
-      const items = parseEamsElectLogs(resp.body);
-      return { semesterId, count: items.length, items };
-    });
+    const semesterId = await this.resolveSemesterId(options.semesterId);
+    const { items } = await this.electLogPage(semesterId, 1);
+    return { semesterId, count: items.length, items };
+  }
+
+  async getElectResults(options: { semesterId?: string; signal?: AbortSignal } = {}) {
+    const owner = this.auth.getPrincipal();
+    const check = () => {
+      options.signal?.throwIfAborted();
+      if (!owner || owner !== this.auth.getPrincipal()) throw new AppError('unauthenticated', '请登录同一校园账号后查询');
+    };
+    check();
+    const semesterId = await this.resolveSemesterId(options.semesterId);
+    if (!/^\d{1,10}$/.test(semesterId)) throw new AppError('input', '学期编号无效');
+    const history: EamsElectLogItem[] = [];
+    let complete = false, expected: number | undefined;
+    try {
+      // A changed total or repeated page can mean a new round arrived mid-query.
+      const pages = new Set<string>();
+      for (let page = 1; page <= 20; page++) {
+        check();
+        const {items, start, total} = await this.electLogPage(semesterId, page, options.signal);
+        check();
+        expected ??= total;
+        const signature = JSON.stringify(items);
+        if (total !== expected || (total && start !== history.length) || pages.has(signature)) break;
+        pages.add(signature);
+        history.push(...items);
+        if (history.length === total) { complete = true; break; }
+        if (!items.length || history.length > total) break;
+      }
+    } catch (error) {
+      check();
+      if (stopsAcademicBatch(error)) throw error;
+    }
+    check();
+    let courses: CourseItem[] | null = null;
+    try {
+      const table = await this.getSchedule({ semesterId, preview: true, refresh: true,
+        ...(options.signal ? { signal: options.signal } : {}) });
+      if (table.semesterId === semesterId && !table.fromCache) courses = table.courses;
+    } catch (error) {
+      check();
+      if (stopsAcademicBatch(error) || expected === undefined) throw error;
+    }
+    check();
+    return electionResults(semesterId, expected === undefined ? null : history, courses, complete);
   }
 
   async getRestudyApplies(options: { semesterId?: string } = {}): Promise<{
@@ -1915,16 +1969,6 @@ export function parseEamsTextbooks(html: string): {
   };
 }
 
-export interface EamsElectLogItem {
-  courseNo: string;
-  courseName: string;
-  round: string;
-  action: string;
-  mode: string;
-  studyType: string;
-  operatedAt: string;
-}
-
 export interface EamsRestudyApplyItem {
   semester: string;
   courseCode: string;
@@ -1941,22 +1985,29 @@ export interface EamsPaymentStatus {
   rows: Array<Record<string, string>>;
 }
 
-export function parseEamsElectLogs(html: string): EamsElectLogItem[] {
+export function parseEamsElectLogs(html: string, principal?: string): EamsElectLogItem[] {
   const table = extractHtmlTables(html).find((t) => t.headers.includes('课程名称') && t.headers.includes('选课时间'));
   if (!table) {
+    if (/\.fillEmpty\([^)]*没有查询结果/.test(html)) return [];
     throw new AppError('schema_changed', '未能解析选课日志表格结构');
   }
   const idx = (name: string) => table.headers.findIndex((h) => h.includes(name));
-  const noIdx = idx('课程序号');
+  const noIdx = idx('课程序号') >= 0 ? idx('课程序号') : idx('课序号');
   const nameIdx = idx('课程名称');
   const roundIdx = idx('选课轮次');
   const actionIdx = idx('操作类别');
   const modeIdx = idx('选课方式');
   const studyIdx = idx('修读类别');
   const timeIdx = idx('选课时间');
-  // 隐私约束：显式跳过 Operator IP 与操作者账号列
+  // Keep only the role. Neither the operator's account nor their IP leaves this parser.
+  const actorIdx = table.headers.findIndex(h => /操作(?:者|人)?[账帐][号户]/.test(h));
+  const actor = (raw = ''): EamsElectLogItem['actor'] => {
+    const value = raw.trim();
+    return /^system$/i.test(value) ? 'system' : value && value === principal ? 'self' : 'unknown';
+  };
   return table.rows
     .map((row) => ({
+      actor: actor(row[actorIdx]),
       courseNo: noIdx >= 0 ? row[noIdx] ?? '' : '',
       courseName: nameIdx >= 0 ? row[nameIdx] ?? '' : '',
       round: roundIdx >= 0 ? row[roundIdx] ?? '' : '',
