@@ -129,12 +129,14 @@ const desk = (() => {
     html.dataset.accent = layout.accent || 'purple';
     html.dataset.paper = layout.paper || 'default';
     html.dataset.font = layout.font || 'normal';
+    const privacyChanged = html.classList.contains('private') !== !!layout.private;
     html.classList.toggle('private', !!layout.private);
     $('deskPrivate').setAttribute('aria-pressed', String(!!layout.private));
-    $('deskPrivate').textContent = layout.private ? '退出隐私' : '隐私模式';
+    $('deskPrivate').replaceChildren(icon('privacy'), layout.private ? '退出隐私' : '隐私模式');
     if (state.brief) {
       updateHero();
-      tiles();
+      if (privacyChanged && $('kpiStrip').childElementCount) renderKpis();
+      else tiles();
       fitTimetable();
     }
   }
@@ -151,8 +153,7 @@ const desk = (() => {
       n.hidden = !!layout.hidden?.includes(i);
       n.classList.toggle('wide', layout.sizes?.[i] === 'wide');
       n.classList.toggle('compact', layout.sizes?.[i] === 'compact');
-      n.title = layout.private && i < 2 ? '隐私模式' : n.dataset.originalTitle || n.title;
-      if (layout.private && i < 2) n.setAttribute('aria-label', '隐私模式，金额已隐藏');
+      if (layout.private && i < 2) n.setAttribute('aria-label', n.title);
       else n.removeAttribute('aria-label');
       n.draggable = true;
       n.ondragstart = (e) => e.dataTransfer.setData('application/x-uestc-tile', String(i));

@@ -288,15 +288,8 @@ export const desktopView = String.raw`
         })
       );
       if (info.platform === 'desktop') {
-        body.append(
-          help(
-            '托盘账号配置 · ' +
-              [1, 2, 3]
-                .map((n) => (n === 1 ? '主账号' : '账号 ' + n) + (n === info.profile ? '（当前）' : ''))
-                .join(' / ') +
-              '。可从右键托盘菜单切换。'
-          )
-        );
+        const current = info.profile === 1 ? '主账号' : '账号 ' + info.profile;
+        body.append(help('当前配置为' + current + '。右键托盘校徽，点右上角账号可切换、添加、查重或删除账号。'));
       }
       if (!info.protected || !owner) return;
       if (vault?.failed) {

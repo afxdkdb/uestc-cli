@@ -19,7 +19,7 @@ export async function handleAuthCommand(
 ): Promise<unknown> {
   const action = subArgs[0];
   if (!action) {
-    throw new AppError('input', '缺少 auth 子命令（login / login-wechat / mfa / whoami / logout / doctor）');
+    throw new AppError('input', '缺少 auth 子命令（login / login-wechat / mfa / whoami / logout / forget-local / doctor）');
   }
 
   if (action === 'login') {
@@ -173,6 +173,12 @@ export async function handleAuthCommand(
       configDir: deps.auth.store.dir,
       ...(onlineActive !== undefined ? { onlineActive } : {}),
     };
+  }
+
+  if (action === 'forget-local') {
+    // Desktop account removal is local. Signing out at the IdP could affect other devices.
+    deps.auth.store.clearSession(false);
+    return { cleared: true };
   }
 
   if (action === 'logout') {

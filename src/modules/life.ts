@@ -363,7 +363,7 @@ export class CampusLifeService {
   }
 
   // A greeting must never switch the signed-in account or invalidate its local caches.
-  async getPortalDisplayName(): Promise<string | undefined> {
+  async getPortalDisplayName(onIdentity?: (number: string, name: string) => void): Promise<string | undefined> {
     if (!this.auth.cookies.hasCookie('CASTGC')) return;
     const current = this.auth.getPrincipal();
     const { payload, principal } = await this.readPortalUserInfo();
@@ -371,6 +371,11 @@ export class CampusLifeService {
     if (typeof payload.user_name !== 'string') return;
     const name = sanitizeExternalText(payload.user_name, 64);
     if (!name || name === principal || /^\d+$/.test(name)) return;
+    if (current === principal && onIdentity) {
+      const number = typeof payload.user_number === 'string' && payload.user_number.trim()
+        ? payload.user_number : principal;
+      onIdentity(number, name);
+    }
     return name;
   }
 

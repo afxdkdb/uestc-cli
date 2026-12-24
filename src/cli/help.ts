@@ -18,7 +18,7 @@ export function renderMainHelp(): string {
 命令组（所有业务命令 stdout 恒输出单 JSON 包层）：
   today     成电今日一屏简报（课表/考表倒计时/电费/一卡通/收件箱/下班校车）
   ui        启动本地可视化校园控制台（仅监听 127.0.0.1，支持 --export-html 静态导出）
-  auth      统一身份认证（login / login-wechat / mfa / whoami / logout / doctor）
+  auth      统一身份认证（login / login-wechat / mfa / whoami / logout / forget-local / doctor）
   eams      本科教务（sync / semesters / schedule / grades / gpa / exams / profile / classroom / plan / courses / eval / textbooks）
   grad      研究生培养（profile / schedule / grades / exams）
   mooc      成电学堂（semesters / courses / todos / course <id>）
@@ -62,6 +62,7 @@ export function renderGroupHelp(group: string): string {
   uestc auth mfa verify [--type <id> [--code-stdin] | --wechat] [--trust-device]
   uestc auth whoami [--online]
   uestc auth logout [--forget-device]
+  uestc auth forget-local [--profile <name>]  仅清除所选配置的本机登录状态和设备指纹
   uestc auth doctor                                  （免认证探测校内各系统可达性）
 `;
     case 'today':
