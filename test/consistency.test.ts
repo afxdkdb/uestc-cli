@@ -13,6 +13,7 @@ import { coursePlan } from '../src/ui/coursePlan.js';
 import { deskCore } from '../src/ui/deskCore.js';
 import { desktopView } from '../src/ui/desktopView.js';
 import { examViews } from '../src/ui/examViews.js';
+import { importPanel } from '../src/ui/importPanel.js';
 import { spending } from '../src/ui/spending.js';
 import { study } from '../src/ui/study.js';
 import { syncTools } from '../src/ui/syncTools.js';
@@ -71,6 +72,29 @@ it('keeps existing tables on HTTP 200 maintenance, malformed rows and empty cate
   exam = table(headers, record);
   await assert.rejects(service.getExams({ semesterId, examType: 'all', refresh: true, requireResults: true }), /已保留/);
   assert.equal(saves, 0);
+});
+
+it('reads EAMS 考试安排 in nine-column tables with td headers, including empty categories', () => {
+  const labels = ['课程序号', '课程名称', '考试日期', '考试安排', '考试地点', '座位号', '考试情况', '考试类型', '备注'];
+  const values = ['A101', '示例课', day, '第17周 星期四(' + day + ') 09:00-11:00', '教室甲', '3', '正常', '期末', ''];
+  const page = (...rows: string[][]) => table(labels, ...rows).replaceAll('<th>', '<td>').replaceAll('</th>', '</td>');
+  const [exam] = parseEamsExams(page(values), 1, true);
+  assert.ok(exam);
+  assert.equal(exam.timeRange, '第17周 星期四 09:00-11:00');
+  assert.equal(exam.date, day);
+  assert.equal(exam.address, '教室甲');
+  assert.equal(exam.seat, '3');
+  assert.equal(exam.status, '正常');
+  const [event] = buildExamIcsEvents([exam]).events;
+  assert.equal(event?.startTime, '0900');
+  assert.equal(event?.endTime, '1100');
+  const fragment = runInNewContext(part(importPanel, 'function tableFragment', 'function openAcademicImport') + ';tableFragment');
+  assert.deepEqual(examRows(fragment(page(values), false), 1, '2026-09-07', 20), [exam]);
+  for (const type of [2, 3, 4]) assert.deepEqual(parseEamsExams(page(), type, true), []);
+  assert.throws(() => parseEamsExams(page(values, ['坏行']), 1, true), /已保留/);
+  assert.throws(() => parseEamsExams(page(values).replace('考试安排', '考试安排说明'), 1, true), /已保留/);
+  const both = table([...labels, '考试时间'], [...values, '14:00-16:00']);
+  assert.equal(parseEamsExams(both, 1, true)[0]?.timeRange, '14:00-16:00');
 });
 
 it('reads short and reordered exam tables and interprets imported and cached dates alike', () => {

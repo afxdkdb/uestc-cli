@@ -21,9 +21,10 @@
         if (table.querySelector('table')) continue;
         const rows = Array.from(table.rows).filter(visible).map(row =>
           Array.from(row.cells).map(cell => visible(cell) ? cell.innerText.trim() : ''));
-        const index = rows.findIndex(row => ['课程名称','考试日期','考试时间'].every(name => row.some(s => s.includes(name))));
+        const index = rows.findIndex(row => ['课程名称','考试日期'].every(name => row.some(s => s.includes(name))) &&
+          row.some(s => /考试时间|^考试安排$/.test(s)));
         if (index < 0 || index + 1 >= rows.length) continue;
-        const keep = rows[index].map(name => /课程序号|课程代码|编号|课程名称|考试日期|考试时间|考试地点|考场|教室|座位|情况|状态/.test(name));
+        const keep = rows[index].map(name => /课程序号|课程代码|编号|课程名称|考试日期|考试时间|^考试安排$|考试地点|考场|教室|座位|情况|状态/.test(name));
         matches.push('<table>' + rows.slice(index).map((cells, n) => {
           const tag = n ? 'td' : 'th';
           return '<tr>' + cells.map((text, i) => '<' + tag + '>' + (keep[i] ? escape(text) : '') + '</' + tag + '>').join('') + '</tr>';

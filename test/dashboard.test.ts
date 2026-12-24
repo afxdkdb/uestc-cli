@@ -2945,6 +2945,10 @@ it('Android school reader accepts a single visible EAMS table and omits unrelate
   const exams = run(page([table]), false);
   assert.match(exams, /<td>课程甲<\/td>/);
   assert.doesNotMatch(exams, /discard|hidden/);
+  table.rows[0]!.cells[3]!.innerText = '考试安排';
+  assert.equal(run(page([table]), false), exams.replace('考试时间', '考试安排'));
+  table.rows[0]!.cells[3]!.innerText = '考试安排说明';
+  assert.equal(run(page([table]), false), '');
 });
 
 it('Android stops at the first verification page without requesting other tables', async () => {
@@ -2980,6 +2984,10 @@ it('Android uses an unambiguous EAMS account header and checks the live account 
   const header = '示例同学(100000000001) 本科 中文 切换 退出';
   const paths: string[] = [];
   const steps: number[] = [];
+  const examRows = [
+    ['课程名称', '考试日期', '考试安排', '备注'],
+    ['示例课', '2026-12-24', '09:00-11:00', 'discard'],
+  ].map(row => ({ cells: row.map(textContent => ({ textContent })) }));
   function run(before: string, after: string, challenge = false) {
     paths.length = steps.length = 0;
     return sync.runInNewContext({
@@ -2990,7 +2998,8 @@ it('Android uses an unambiguous EAMS account header and checks the live account 
       setTimeout: (fn: () => void) => fn(),
       DOMParser: class {
         parseFromString(text: string) {
-          return { body: { textContent: text }, querySelectorAll: () => [], querySelector: () => null };
+          return { body: { textContent: text }, querySelectorAll: (selector: string) =>
+            selector === 'tr' && text === '期末考表' ? examRows : [], querySelector: () => null };
         }
       },
       fetch: async (url: string) => {
@@ -3001,7 +3010,7 @@ it('Android uses an unambiguous EAMS account header and checks the live account 
           'dataQuery.action': "{id:123,schoolYear:'2026-2027',name:'1'}",
           'courseTableForStd.action': 'bg.form.addInput(form,"ids","1234")',
           'courseTableForStd!courseTable.action': 'activity = new TaskActivity("1","T","2","sample(C01)","3","R","01110"); index = 1 * unitCount + 1;',
-          'stdExamTable!examTable.action': '暂无数据',
+          'stdExamTable!examTable.action': new URL(url).searchParams.get('examType.id') === '1' ? '期末考表' : '暂无数据',
         };
         return { status: challenge || !bodies[path] ? 202 : 200, text: async () => challenge ? '请完成验证' : (bodies[path] || '') };
       },
@@ -3009,6 +3018,10 @@ it('Android uses an unambiguous EAMS account header and checks the live account 
   }
   const result = await run(header, header.replace('(', '（').replace(')', '）'));
   assert.equal(result.semesterId, '123');
+  assert.match(result.exams[0], /<th>考试安排<\/th>/);
+  assert.match(result.exams[0], /<td>09:00-11:00<\/td>/);
+  assert.doesNotMatch(result.exams[0], /discard/);
+  assert.ok(result.exams.length === 4 && result.exams.slice(1).every((exam: unknown) => exam === null));
   assert.deepEqual(steps, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(paths.includes('stdDetail.action'), false);
   assert.equal(paths.at(-1), 'home.action');

@@ -17,7 +17,7 @@ export const importPanel = String.raw`
       if (cells.length) return cells.join('\n');
     } else {
       const rows = (source.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi) || []).filter(
-        (s) => s.includes('课程名称') && s.includes('考试日期') && s.includes('考试时间')
+        (s) => s.includes('课程名称') && s.includes('考试日期') && (s.includes('考试时间') || s.includes('考试安排'))
       );
       if (rows.length) return rows.join('\n').replace(/<(?!\/?(?:table|tr|td|th)\b)[^>]*>/gi, ' ');
     }
