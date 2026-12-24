@@ -37,6 +37,8 @@ export const assistantView = String.raw`
     const note = help(
       '密钥只在本机服务内存保留，最长两小时。启用后每次仅发送当前问题，可能产生费用。请勿输入隐私或口令。'
     );
+    const checkBalance = btn('查询余额', queryBalance);
+    const balanceInfo = el('div', { className: 'helper-balance', role: 'status', 'aria-live': 'polite' });
     const settings = box(
       'helper-config',
       note,
@@ -44,7 +46,11 @@ export const assistantView = String.raw`
       flex(label('启用 DeepSeek', use), model),
       flex(
         btn('保存设置', () => configure('set'), 'primary'),
-        btn('清除密钥', () => configure('forget')),
+        checkBalance,
+        btn('清除密钥', () => configure('forget'))
+      ),
+      balanceInfo,
+      flex(
         el('a', {
           href: 'https://platform.deepseek.com/api_keys',
           target: '_blank',
@@ -96,14 +102,26 @@ export const assistantView = String.raw`
       if (showSettings) key.focus();
       else question.focus();
     }
-    const resume = btn('继续本地问答', () => dismissCredit(false), 'primary');
+    const resume = btn('继续本地问答', () => dismissCredit(false));
+    const recharge = el('a', {
+      className: 'desk-btn primary',
+      href: 'https://platform.deepseek.com/top_up',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      text: '前往充值',
+    });
+    const creditNote = el('p', { id: 'assistantCreditNote' });
+    function showCredit(fromQuery) {
+      if (creditDialog.open || layout.private) return;
+      creditNote.textContent = (fromQuery ? '当前余额不足以调用 API。' : '本次已使用本地问答。') +
+        'DeepSeek 已暂停。充值后，请在设置中重新启用。';
+      creditDialog.showModal();
+      resume.focus();
+    }
     creditDialog.append(
       el('h2', { id: 'assistantCreditTitle', text: 'DeepSeek 余额不足' }),
-      el('p', {
-        id: 'assistantCreditNote',
-        text: '本次已使用本地问答。DeepSeek 已暂停，充值或更换密钥后，可在设置里重新启用。',
-      }),
-      flex(btn('打开设置', () => dismissCredit(true)), resume)
+      creditNote,
+      flex(btn('打开设置', () => dismissCredit(true)), resume, recharge)
     );
     document.body.append(root, creditDialog);
     let remote = false,
@@ -158,7 +176,51 @@ export const assistantView = String.raw`
       key.placeholder = d.configured ? '已配置，留空则保留' : 'DeepSeek API 密钥';
       status.textContent = remote ? 'DeepSeek' : '本地问答';
     }
+    function clearBalance() {
+      balanceInfo.replaceChildren();
+      checkBalance.textContent = '查询余额';
+      checkBalance.disabled = false;
+    }
+    key.addEventListener('input', () => balanceInfo.replaceChildren());
+    async function queryBalance() {
+      if (checkBalance.disabled) return;
+      if (!remoteAllowed()) {
+        balanceInfo.textContent = '请在已登录的在线控制台查询。';
+        return;
+      }
+      if (key.value.trim()) {
+        balanceInfo.textContent = '请先保存新密钥，再查询该账号的余额。';
+        return;
+      }
+      const seq = configSeq;
+      checkBalance.disabled = true;
+      checkBalance.textContent = '查询中…';
+      balanceInfo.replaceChildren();
+      try {
+        const d = await apiPost('/api/assistant', { op: 'balance', owner });
+        if (seq !== configSeq || !remoteAllowed() || panel.hidden) return;
+        if (!d.enabled && remote) display(d);
+        if (key.value.trim()) return;
+        if (d.balances?.length) {
+          for (const b of d.balances) {
+            balanceInfo.append(box('helper-currency',
+              node('strong', '可用余额  ' + b.total + ' ' + b.currency),
+              node('span', '充值余额 ' + b.paid + '  ·  赠金 ' + b.granted)
+            ));
+          }
+        } else balanceInfo.textContent = d.reason || (d.insufficientBalance ? '余额不足' : '请重新查询余额');
+        if (d.insufficientBalance) showCredit(true);
+      } catch {
+        if (seq === configSeq) balanceInfo.textContent = '余额查询失败，请稍后重试。';
+      } finally {
+        if (seq === configSeq) {
+          checkBalance.disabled = false;
+          checkBalance.textContent = '查询余额';
+        }
+      }
+    }
     async function configure(op) {
+      clearBalance();
       const account = owner,
         seq = ++configSeq;
       key.disabled = use.disabled = model.disabled = !remoteAllowed();
@@ -198,7 +260,10 @@ export const assistantView = String.raw`
       if (!panel.hidden) {
         question.focus();
         configure('status');
-      } else bubble.focus();
+      } else {
+        clearBalance();
+        bubble.focus();
+      }
     }
     function say(who, text) {
       const row = box(who === '我' ? 'helper-me' : 'helper-answer', node('small', who), node('div', text));
@@ -321,9 +386,9 @@ export const assistantView = String.raw`
           }
         }
         if (seq === generation) say('本地问答', (reason ? reason + '，已切换到本地问答。\n' : '') + local(q));
-        if (seq === generation && insufficientBalance && !creditDialog.open && !layout.private) {
-          creditDialog.showModal();
-          resume.focus();
+        if (seq === generation && insufficientBalance) {
+          clearBalance();
+          showCredit(false);
         }
       } finally {
         pending.remove();
@@ -350,6 +415,7 @@ export const assistantView = String.raw`
       send.disabled = false;
       if (close) {
         configSeq++;
+        clearBalance();
         bubble.setAttribute('aria-expanded', 'false');
         panel.hidden = true;
         bubble.hidden = false;

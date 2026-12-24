@@ -2121,6 +2121,9 @@ it('falls back to local help on low balance and keeps API settings out of storag
     expect(panel.textContent.includes('Excel') && q('.helper-mode').textContent==='本地问答','local help');
     const dialog=field('assistantCredit');
     expect(dialog.open && dialog.textContent.includes('DeepSeek 余额不足'),'missing balance dialog');
+    const link=q('a',dialog);
+    expect(link.textContent==='前往充值' && link.href==='https://platform.deepseek.com/top_up' &&
+      link.target==='_blank' && link.relList.contains('noopener') && link.relList.contains('noreferrer'),'unsafe top up link');
     expect(document.activeElement===button('继续本地问答',dialog),'focus missing');
     button('继续本地问答',dialog).click();
     expect(!dialog.open && panel.textContent.includes('Excel') && document.activeElement===q('textarea',panel),'lost answer');
@@ -2146,6 +2149,49 @@ it('falls back to local help on low balance and keeps API settings out of storag
       const body=JSON.parse(opt.body);
       assistOps.push(body.op);
       return ok({enabled:body.op==='set',configured:true,insufficientBalance:body.op==='ask',reason:body.op==='ask'?'余额不足':''});
+    };
+  `);
+});
+
+it('queries the saved balance with chat disabled and distinguishes low funds from a failed lookup', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('.helper-bubble').click();
+    const panel=field('campusAssistant'), dialog=field('assistantCredit');
+    button('设置',panel).click();
+    await ready(()=>window.lookups.length===1,'settings missing');
+    const input=q('input[type=password]',panel);
+    const query=button('查询余额',panel);
+    const result=q('.helper-balance',panel);
+    input.value='sk-'+crypto.randomUUID();
+    query.click();
+    expect(result.textContent.includes('先保存') && lookups.length===1,'queried a different key');
+    input.value='';
+    query.click(); query.click();
+    await ready(()=>result.textContent.includes('10.234 CNY'),'balance missing');
+    expect(result.textContent.includes('赠金 0.234') && result.textContent.includes('充值余额 10.00'),'wrong details');
+    expect(!q('input[type=checkbox]',panel).checked && !JSON.stringify(localStorage).includes('10.234'),'balance persisted');
+    query.click();
+    await ready(()=>result.textContent.includes('连接失败'),'error missing');
+    expect(!dialog.open && !result.textContent.includes('10.234'),'stale or false alarm');
+    query.click();
+    await ready(()=>dialog.open,'balance alert missing');
+    expect(!dialog.textContent.includes('本次已使用') && dialog.textContent.includes('前往充值'),'wrong alert');
+    button('打开设置',dialog).click();
+    expect(lookups.join(',')==='status,balance,balance,balance','unexpected API calls');
+    button('清除密钥',panel).click();
+    expect(!result.textContent,'stale amount on forget');
+  `,390,`
+    delete dashboard.mode;
+    const mock=window.fetch;
+    window.lookups=[];
+    window.fetch=async(url,opt)=>{
+      if(url!=='/api/assistant')return mock(url,opt);
+      const body=JSON.parse(opt.body);
+      lookups.push(body.op);
+      if(body.op!=='balance')return ok({configured:body.op==='status',enabled:false});
+      if(lookups.length===3)return ok({reason:'DeepSeek 连接失败'});
+      return ok({configured:true,enabled:false,insufficientBalance:lookups.length===4,
+        balances:lookups.length===4?[]:[{currency:'CNY',total:'10.234',paid:'10.00',granted:'0.234'}]});
     };
   `);
 });

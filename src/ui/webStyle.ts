@@ -179,13 +179,19 @@ html.week-only { overflow:hidden }
 .query-tray .desk-btn { color:var(--danger); background:var(--danger-soft); min-height:36px }
 @media(max-width:860px) { body > .query-tray:not(:empty) { bottom:calc(84px + env(safe-area-inset-bottom)) } }
 
-#assistantCredit { width:min(388px,calc(100vw - 32px)); padding:24px; border:1px solid var(--border);
+#assistantCredit { width:min(420px,calc(100vw - 32px)); padding:24px; border:1px solid var(--border);
   border-radius:22px; background:var(--surface); color:var(--text); box-shadow:0 16px 60px #21245d35 }
 #assistantCredit::backdrop { background:rgba(22,27,56,.38) }
 #assistantCredit h2 { font-size:19px; margin:0; line-height:1.4 }
 #assistantCredit p { font-size:14px; line-height:1.75; margin:12px 0 20px; color:var(--muted) }
 #assistantCredit .desk-flex { justify-content:flex-end; gap:8px }
 #assistantCredit .desk-btn { font-size:14px; padding:9px 13px }
+#assistantCredit a.desk-btn { text-decoration:none; font-weight:650; text-align:center }
+@media(max-width:440px) {
+  #assistantCredit .desk-flex { display:grid; grid-template-columns:1fr 1fr; margin-bottom:0 }
+  #assistantCredit .desk-btn { padding-inline:6px }
+  #assistantCredit a.desk-btn { grid-column:1/-1 }
+}
 .campus-helper { position:fixed; z-index:24; right:20px; bottom:22px; width:max-content; height:max-content;
   color:var(--text); font-size:14px; max-width:calc(100vw - 18px) }
 .campus-helper [hidden],.helper-bubble[hidden] { display:none!important }
@@ -202,6 +208,13 @@ html.week-only { overflow:hidden }
 .helper-mode { color:var(--ok); background:var(--mint); font-size:12px; padding:3px 7px; border-radius:10px }
 .helper-config { background:var(--sky); padding:12px; border-radius:14px; display:grid; gap:9px }
 .helper-config a { color:var(--accent-text) }
+.helper-config .desk-flex { margin:0 }
+.helper-config .desk-btn:not(.primary) { background:var(--surface) }
+.helper-balance { padding:9px 12px; border-radius:10px; background:var(--surface);
+  color:var(--sub); font-size:13px; line-height:1.65; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.helper-balance:empty { display:none }
+.helper-currency strong { display:block; color:var(--accent-text); font-size:15px }
+.helper-currency + .helper-currency { border-top:1px solid var(--border); margin-top:6px; padding-top:6px }
 .helper-body :is(input[type=password],textarea,select) { border:1px solid var(--border); border-radius:12px;
   color:var(--text); font:inherit; background:var(--surface); padding:9px; min-width:0 }
 .helper-body input[type=password],.helper-body textarea { width:100% }
