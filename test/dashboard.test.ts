@@ -1154,6 +1154,46 @@ it('checks personal election results, filters sections and refreshes the selecte
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),'election checks passed',['--virtual-time-budget=3000']);
 });
 
+it('separates unassigned election logs, shows missing schedules and locates a section in another term', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    field('electResults').click();
+    await ready(()=>q('.election-groups button') && q('.election-row'),'elections loaded');
+    const scope = q('.election-bar select');
+    expect(q('.election-coverage summary').textContent.includes('2 / 3'),'coverage');
+    expect(q('[data-status=all] b').textContent==='1','unassigned records excluded');
+    q('.election-groups button:last-child').click();
+    q('[data-status=unavailable]').click();
+    expect(q('.election-row .election-status').textContent==='课表未获取','missing badge');
+    q('.election-groups button:first-child').click();
+    const search = q('.election-bar input');
+    search.value='DEMO.07'; search.dispatchEvent(new Event('input'));
+    expect(!q('.election-row') && q('.election-elsewhere button'),'no false pending status');
+    q('.election-elsewhere button').click();
+    await ready(()=>!scope.disabled && scope.value==='2','other term');
+    expect(search.value==='DEMO.07' && q('.election-status')?.textContent==='已选中','located section');
+    expect(window.electionRequest.searchParams.get('reuse')==='1','reused schedule checks');
+    q('.election-refresh').click();
+    await ready(()=>!scope.disabled,'manual refresh');
+    expect(!window.electionRequest.searchParams.has('reuse'),'refresh reads new schedules');
+  `,390,`
+    dashboard.brief.cacheStatus={...dashboard.brief.cacheStatus,semesterId:'1'};
+    const mockFetch=window.fetch;
+    const schedules=['1','2','3'].map((id,i)=>({semesterId:id,label:'202'+i+'-202'+(i+1)+'-1',read:i<2,count:1}));
+    window.fetch=async (path,options)=>{
+      const req=new URL(path,'http://localhost/');
+      if (req.pathname==='/api/campus/terms') return ok(schedules.map(t=>({id:t.semesterId,label:t.label})));
+      if (req.pathname!=='/api/campus/elect-results') return mockFetch(path,options);
+      window.electionRequest=req;
+      const semesterId=req.searchParams.get('term');
+      const row={courseNo:'DEMO.07',courseName:'测试班',teachers:[],rooms:[],history:[],status:'selected',reason:'已核对'};
+      return ok({semesterId,schedules,scheduleRead:true,logsComplete:true,logsRead:true,logCount:2,checkedAt:Date.now(),
+        items:[semesterId==='2'?row:{...row,courseNo:'DEMO.01'}],
+        unassigned:[{...row,courseNo:'EXAMPLE.02',status:'unavailable'}],
+        otherCourses:[{...row,semesterId:'2'}].filter(t=>t.semesterId!==semesterId)});
+    };
+  `);
+});
+
 it('renders live planner meetings on add, repair, week change and removal', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

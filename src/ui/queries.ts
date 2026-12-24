@@ -224,6 +224,7 @@ export async function campusQuery(deps: UiServerDeps, url: URL, signal?: AbortSi
       return (await academicService(deps)).getElectLogs(semesterId ? { semesterId } : {});
     case '/api/campus/elect-results':
       return (await academicService(deps)).getElectResults({
+        reuseSchedules: query.get('reuse') === '1',
         ...(semesterId ? { semesterId } : {}), ...(signal ? { signal } : {}),
       });
     case '/api/campus/restudy':
