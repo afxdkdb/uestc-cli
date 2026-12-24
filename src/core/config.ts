@@ -510,10 +510,19 @@ export class ConfigStore {
 
   // One authenticated envelope per profile, principal and purpose. Never fall
   // back to a different key or overwrite unreadable backups.
-  desktopRecord(principal: string, purpose: 'watch' | 'vault' | 'history', value?: unknown, deviceKey?: string) {
+  desktopRecord(principal: string, purpose: 'watch' | 'vault' | 'history' | 'assistant', value?: unknown, deviceKey?: string) {
     if (!principal) throw new AppError('unauthenticated', '请先登录');
     const id = crypto.createHash('sha256').update(principal).digest('hex');
     const file = path.join(this.dir, purpose + '-' + id + '.enc.json');
+    if (purpose === 'assistant') {
+      if (!deviceKey) throw new AppError('config', '无法使用设备加密，请从桌面重新打开控制台');
+      assertAncestorsNotSymlink(this.dir);
+      assertNotSymlink(file);
+      if (value === null) {
+        if (fs.existsSync(file)) fs.unlinkSync(file);
+        return;
+      }
+    }
     const secret = deviceKey || this.resolveSecret();
     if (value === undefined) {
       if (!fs.existsSync(file)) return null;

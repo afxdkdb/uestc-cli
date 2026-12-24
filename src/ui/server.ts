@@ -599,7 +599,8 @@ export async function startUiServer(
     if (req.method === 'POST' && url.pathname === '/api/assistant' && postBody) {
       const principal = deps.auth.getPrincipal();
       const owner = principal ? 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64') : '';
-      const data = await assistant.request(client,owner,postBody);
+      const storage = options.desktop?.assistantStorage(deps.auth.store, principal || '');
+      const data = await assistant.request(client, owner, postBody, storage);
       if (principal !== deps.auth.getPrincipal()) throw new AppError('security','账号已切换');
       sendJson(res,200,{ok:true,data},extraSecrets());
       return;

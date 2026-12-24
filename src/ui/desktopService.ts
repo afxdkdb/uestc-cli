@@ -34,6 +34,22 @@ export function desktopChannel() {
         channel: process.env.UESTC_DESKTOP_BUNDLE === '1' ? 'Windows 独立版' : 'Windows 托盘版',
       };
     },
+    assistantStorage(store: ConfigStore, principal: string) {
+      // Never use the ordinary CLI key or include credentials in preference snapshots.
+      const access = (value?: unknown) => {
+        if (!key || !principal) throw new AppError('config', '设备加密不可用，请从桌面重新打开控制台');
+        try {
+          return store.desktopRecord(principal, 'assistant', value, key);
+        } catch {
+          throw new AppError('config', '无法访问本机加密密钥，请核对 Windows 用户和设备');
+        }
+      };
+      return {
+        load: () => access(),
+        save: (record: { key: string; model: string; id: string }) => access(record),
+        forget: () => access(null),
+      };
+    },
     vault(store: ConfigStore, principal: string, body: Buffer) {
       // Narrow the IPC surface to one account. Never send keys or paths to the browser.
       let req;

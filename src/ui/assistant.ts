@@ -1,3 +1,4 @@
+import { generateKeyPair, privateDecrypt, randomUUID, type KeyObject } from 'node:crypto';
 import { AppError } from '../core/errors.js';
 
 // Keep the provider's decimal strings exact. Never pass through arbitrary response fields.
@@ -28,12 +29,76 @@ function parseBalance(data: unknown) {
   return { available: is_available, balances };
 }
 
+type Saved = { key: string; model: string; id: string };
+type Storage = { load(): Saved | null; save(record: Saved): void; forget(): void };
+const validKey = (value: unknown): value is string =>
+  typeof value === 'string' && /^sk-[A-Za-z0-9_-]{12,240}$/.test(value);
+const models = ['deepseek-flash', 'deepseek-v4-pro'];
+
+// Keep newly entered credentials out of plain loopback HTTP bodies. The RSA key is
+// ephemeral and the OAEP label is single-use, scoped to a client and campus account.
+function keyExchange() {
+  type Pair = { publicKey: KeyObject; privateKey: KeyObject };
+  let pair: Promise<Pair> | undefined;
+  const pending = new Map<string, { owner: string; label: string; until: number }>();
+  return {
+    clear() {
+      pending.clear();
+      pair = undefined;
+    },
+    forget(client: string) {
+      pending.delete(client);
+    },
+    async prepare(client: string, owner: string) {
+      pair ??= new Promise<Pair>((resolve, reject) => {
+        generateKeyPair('rsa', { modulusLength: 3072 }, (err, publicKey, privateKey) => {
+          if (err) reject(new AppError('service', '无法准备加密通道'));
+          else resolve({ publicKey, privateKey });
+        });
+      });
+      const { publicKey } = await pair;
+      const label = randomUUID();
+      if (pending.size >= 8) pending.delete(pending.keys().next().value!);
+      pending.set(client, { owner, label, until: Date.now() + 60000 });
+      return { label, spki: publicKey.export({ type: 'spki', format: 'der' }).toString('base64') };
+    },
+    async open(client: string, owner: string, sealed: unknown) {
+      const entry = pending.get(client);
+      pending.delete(client);
+      const error = new AppError('input', '密钥提交已失效，请重新输入并保存');
+      if (
+        !entry ||
+        entry.owner !== owner ||
+        entry.until <= Date.now() ||
+        !pair ||
+        typeof sealed !== 'string' ||
+        !/^[A-Za-z0-9+/]{512}$/.test(sealed)
+      )
+        throw error;
+      let plain;
+      try {
+        plain = privateDecrypt(
+          { key: (await pair).privateKey, oaepHash: 'sha256', oaepLabel: Buffer.from(entry.label) },
+          Buffer.from(sealed, 'base64')
+        );
+        return plain.toString('utf8');
+      } catch {
+        throw error;
+      } finally {
+        plain?.fill(0);
+      }
+    },
+  };
+}
+
 // No credentials or conversation history in the browser's persistent storage.
 // Isolate the optional API key by authenticated local session AND campus account.
 export function createAssistant(call: typeof fetch = fetch) {
   type Config = {
     owner: string;
-    key: string;
+    // Only clients without device protection keep a session-only key.
+    temporary: string;
+    id: string;
     enabled: boolean;
     model: string;
     until: number;
@@ -46,16 +111,35 @@ export function createAssistant(call: typeof fetch = fetch) {
     configs.get(client)?.busy?.abort();
     configs.delete(client);
   };
-  const state = (c?: Config) => ({
-    configured: !!c?.key,
-    enabled: !!c?.enabled,
-    model: c?.model || 'deepseek-flash',
-  });
+  const exchange = keyExchange();
+  function remember(client: string, owner: string, record: Saved, encrypted: boolean, enabled: boolean) {
+    drop(client);
+    if (configs.size >= 8) drop(configs.keys().next().value!);
+    const ttl = 2 * 3600000;
+    const cfg: Config = {
+      owner,
+      id: record.id,
+      model: record.model,
+      temporary: encrypted ? '' : record.key,
+      enabled,
+      until: Date.now() + ttl,
+      timer: setTimeout(() => drop(client), ttl).unref(),
+    };
+    configs.set(client, cfg);
+    return cfg;
+  }
   return {
     clear() {
+      exchange.clear();
       for (const id of configs.keys()) drop(id);
     },
-    async request(client: string, owner: string, body: Buffer) {
+    async request(client: string, owner: string, body: Buffer, storage?: Storage) {
+      const state = (c?: Config) => ({
+        configured: !!c,
+        encrypted: !!storage,
+        enabled: !!c?.enabled,
+        model: c?.model || 'deepseek-flash',
+      });
       const invalid = new AppError('input', '请检查问答设置和问题长度');
       let req;
       try {
@@ -65,37 +149,49 @@ export function createAssistant(call: typeof fetch = fetch) {
       }
       if (!client || !owner || owner !== req?.owner) throw new AppError('security', '请先确认当前校园账号');
       for (const [id, c] of configs) if (c.until < Date.now() || c.owner !== owner) drop(id);
-      const old = configs.get(client);
-      if (req.op === 'status') return state(old);
+      if (req.op === 'prepare') return { ...state(), ...(await exchange.prepare(client, owner)) };
+      const clearOwner = () => {
+        for (const [id, c] of configs)
+          if (c.owner === owner) {
+            exchange.forget(id);
+            drop(id);
+          }
+      };
       if (req.op === 'forget') {
-        drop(client);
+        exchange.forget(client);
+        if (storage) {
+          storage.forget();
+          clearOwner();
+        } else drop(client);
         return state();
       }
-      if (req.op === 'set') {
-        if (
-          typeof req.key !== 'string' ||
-          typeof req.enabled !== 'boolean' ||
-          !['deepseek-flash', 'deepseek-v4-pro'].includes(req.model)
-        )
-          throw invalid;
-        const key = req.key.trim() || old?.key || '';
-        if (key && !/^sk-[A-Za-z0-9_-]{12,240}$/.test(key))
-          throw new AppError('input', '请检查 DeepSeek API 密钥格式');
-        if (req.enabled && !key) throw new AppError('input', '启用前请先填写 API 密钥');
+      if (!['status', 'set', 'balance', 'ask'].includes(req.op) || 'key' in req) throw invalid;
+      const entered =
+        req.op === 'set' && req.sealed !== undefined
+          ? await exchange.open(client, owner, req.sealed)
+          : undefined;
+      if (entered !== undefined && !validKey(entered))
+        throw new AppError('input', '请检查 DeepSeek API 密钥格式');
+      // Read under the current identity before writing. A failed decryption must not replace the original.
+      const saved = storage?.load();
+      if (saved != null && (!validKey(saved.key) || !models.includes(saved.model) || !saved.id))
+        throw new AppError('config', '本机加密密钥格式有误');
+      let old = configs.get(client);
+      if (storage && old?.id !== saved?.id) {
         drop(client);
-        if (configs.size >= 8) drop(configs.keys().next().value!);
-        if (!key) return state();
-        const ttl = 2 * 3600000;
-        const cfg = {
-          owner,
-          key,
-          enabled: req.enabled,
-          model: req.model,
-          until: Date.now() + ttl,
-          timer: setTimeout(() => drop(client), ttl).unref(),
-        };
-        configs.set(client, cfg);
-        return state(cfg);
+        old = saved ? remember(client, owner, saved, true, false) : undefined;
+      }
+      if (req.op === 'status') return state(old);
+      const credential = entered ?? saved?.key ?? old?.temporary;
+      if (req.op === 'set') {
+        if (typeof req.enabled !== 'boolean' || !models.includes(req.model)) throw invalid;
+        if (!credential) throw new AppError('input', '请先填写 API 密钥');
+        const record = { key: credential, model: req.model, id: entered ? randomUUID() : old!.id };
+        if (storage && (entered || saved?.model !== req.model)) {
+          storage.save(record);
+          if (entered) clearOwner();
+        }
+        return state(remember(client, owner, record, !!storage, req.enabled));
       }
       const checking = req.op === 'balance';
       if (
@@ -111,7 +207,7 @@ export function createAssistant(call: typeof fetch = fetch) {
         reason,
         insufficientBalance,
       });
-      if (!old?.key) return fallback(checking ? '请先保存 DeepSeek API 密钥' : '当前使用本地问答');
+      if (!old || !credential) return fallback(checking ? '请先保存 DeepSeek API 密钥' : '当前使用本地问答');
       if (!checking && !old.enabled) return fallback('当前使用本地问答');
       if (old.busy) return fallback('上一条请求还在处理中，请稍后再试');
       if (
@@ -124,7 +220,7 @@ export function createAssistant(call: typeof fetch = fetch) {
       const ctrl = (old.busy = new AbortController());
       const timer = setTimeout(() => ctrl.abort(), 18000);
       try {
-        const authorization = 'Bearer ' + old.key;
+        const authorization = 'Bearer ' + credential;
         const res = checking
           ? await call('https://api.deepseek.com/user/balance', {
               method: 'GET',
@@ -182,7 +278,7 @@ export function createAssistant(call: typeof fetch = fetch) {
         const text = data?.choices?.[0]?.message?.content;
         if (old !== configs.get(client) || typeof text !== 'string' || !text.trim())
           return fallback('未收到有效回答');
-        return { ...state(old), answer: text.trim().slice(0, 6000).replaceAll(old.key, '[已隐藏]') };
+        return { ...state(old), answer: text.trim().slice(0, 6000).replaceAll(credential, '[已隐藏]') };
       } catch {
         return fallback(ctrl.signal.aborted ? 'DeepSeek 等待超时或已取消' : 'DeepSeek 连接失败');
       } finally {

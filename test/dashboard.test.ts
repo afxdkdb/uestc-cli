@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { promisify } from 'node:util';
 import { demoQuery } from '../src/ui/demo.js';
 import { startUiServer, type UiServerDeps } from '../src/ui/server.js';
@@ -2130,7 +2131,7 @@ it('falls back to local help on low balance and keeps API settings out of storag
     button('班车',panel).click();
     q('textarea',panel).value='如何导出课表';
     button('发送',panel).click();
-    expect(!dialog.open && assistOps.join(',')==='status,set,ask','unwanted API call or duplicate alert');
+    expect(!dialog.open && assistOps.join(',')==='status,prepare,set,ask','unwanted API call or duplicate alert');
     button('设置',panel).click();
     q('input[type=checkbox]',panel).checked=true;
     button('保存设置',panel).click();
@@ -2148,6 +2149,10 @@ it('falls back to local help on low balance and keeps API settings out of storag
       if(url!=='/api/assistant')return mock(url,opt);
       const body=JSON.parse(opt.body);
       assistOps.push(body.op);
+      if(body.op==='prepare')return ok({
+        spki:'${generateKeyPairSync('rsa',{modulusLength:2048}).publicKey.export({format:'der',type:'spki'}).toString('base64')}',label:'browser'
+      });
+      if(body.op==='set' && ('key' in body || (assistOps.length===3 && !body.sealed)))throw Error('plaintext submission');
       return ok({enabled:body.op==='set',configured:true,insufficientBalance:body.op==='ask',reason:body.op==='ask'?'余额不足':''});
     };
   `);
