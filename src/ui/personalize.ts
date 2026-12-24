@@ -375,8 +375,9 @@ export const personalize = String.raw`
         y = e.changedTouches[0].clientY - touch.clientY;
       touch = null;
       if (Math.abs(x) < 85 || Math.abs(y) * 2 > Math.abs(x)) return;
-      const i = navButtons.findIndex((n) => n.dataset.view === surface.dataset.page);
-      navButtons[i + (x < 0 ? 1 : -1)]?.click();
+      const visible = visibleTabs();
+      const i = visible.findIndex((n) => n.dataset.view === surface.dataset.page);
+      if (i >= 0) visible[i + (x < 0 ? 1 : -1)]?.click();
     },
     { passive: true }
   );

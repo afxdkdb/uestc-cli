@@ -1,3 +1,4 @@
+import { campusNavigation, navigationRuntime } from './campusNavigation.js';
 import { accountView } from './accountView.js';
 import { timetableView } from './timetableView.js';
 import { messageViews } from './messageViews.js';
@@ -134,6 +135,7 @@ export function renderDashboardHtml(options: {
     '__uestcClient.initSelection(' + (options.offlinePlanner ? 'true' : 'false') + ', downloadFile);',
   ].join('\n');
   const showCharger = !staticSnapshot && !options.offlinePlanner;
+  const navigation = campusNavigation(!!staticSnapshot, showCharger);
   if (!SAFE_NONCE_RE.test(nonce)) {
     throw new Error('Invalid CSP nonce format');
   }
@@ -145,7 +147,7 @@ export function renderDashboardHtml(options: {
     : '';
 
   return `<!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light"${staticSnapshot ? '' : ' class="campus-app" data-side="full"'}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -210,41 +212,11 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
         <small>UESTC CAMPUS</small>
       </span>
     </button>
-    <nav id="mainNav" class="nav" role="tablist" aria-label="校园服务">
-      <button role="tab" aria-selected="true" class="active" data-view="today">
-        ${icon('home')}
-        <span>今日总览</span>
-        <b>总览</b>
-      </button>
-      <button role="tab" data-view="schedule">
-        ${icon('calendar')}
-        <span>课表与考试</span>
-        <b>课表</b>
-      </button>
-      ${staticSnapshot ? '' : `<button role="tab" data-view="grade">${icon('exam')}<span>成绩</span><b>成绩</b></button>
-      <button role="tab" data-view="plan">${icon('calendar')}<span>日程</span><b>日程</b></button>
-      <button role="tab" data-view="bill">${icon('card')}<span>消费</span><b>消费</b></button>`}
-      <button role="tab" data-view="power">
-        ${icon('bolt')}
-        <span>电费与一卡通</span>
-        <b>生活</b>
-      </button>
-      <button role="tab" data-view="search">
-        ${icon('book')}
-        <span>图书与教师</span>
-        <b>检索</b>
-      </button>
-      <button role="tab" data-view="inbox">
-        ${icon('mail')}
-        <span>消息与校车</span>
-        <b>消息</b>
-      </button>
-      ${!showCharger ? '' : `<button role="tab" data-view="charger">
-        ${icon('charger')}
-        <span>充电桩查找</span>
-        <b>充电桩</b>
-      </button>`}
-    </nav>
+    <nav id="mainNav" class="nav" role="tablist" aria-label="校园服务">${navigation.tabs}</nav>
+    ${staticSnapshot ? '' : `<div class="page-path"><span id="pageGroup"></span>${icon('right')}<strong id="pageName"></strong></div>
+    <button type="button" id="allServices" aria-label="全部服务" data-directory aria-haspopup="dialog" aria-controls="serviceDirectory">
+      ${icon('services')}<span>全部服务</span><b>全部</b>
+    </button>`}
     <div class="tools">
       ${staticSnapshot ? '' : '<label class="top-query">' + icon('search') + '<input type="search" id="topQuery" autocomplete="off" placeholder="搜索" aria-label="搜索校园服务和课程"><kbd>Ctrl K</kbd></label>'}
       <button class="icon-btn" id="btnTheme" aria-label="切换深色模式" title="切换深色模式">${icon('moon')}</button>
@@ -284,8 +256,10 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
     </div>
   </div>
 </header>
+${navigation.directory}
 <main id="main" tabindex="-1" class="wrap" data-page="today">
   ${staticSnapshot ? '' : `<div id="pullRefresh" class="ptr" aria-hidden="true"><div class="ptr-pill"><svg class="ptr-ring" viewBox="0 0 22 22"><circle class="ptr-track" cx="11" cy="11" r="8"/><circle class="ptr-arc" cx="11" cy="11" r="8"/><path class="ptr-check" d="M7.2 11.4l2.4 2.4 5.2-5.4"/></svg><span class="ptr-text">下拉刷新校园数据</span></div></div>`}
+  ${staticSnapshot ? '' : '<div class="welcome-grid">'}
   <div class="hero">
     ${campus}
     ${staticSnapshot ? '' : '<button id="compactHero" type="button" aria-expanded="true">收起横幅</button>'}
@@ -301,6 +275,9 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
       </div>
     </div>
   </div>
+  ${staticSnapshot ? '' : `<aside class="quick-panel card">
+    <div class="quick-head"><h2>常用工具</h2><button type="button" class="link" data-directory aria-haspopup="dialog">全部服务 ${icon('right')}</button></div>
+    <div class="desk-bar">${deskLinks}</div></aside></div>`}
   ${staticSnapshot ? '' : `<div id="loginBar" role="status" hidden><span id="loginText"></span>
     <button type="button" id="loginButton" class="btn btn-primary">重新登录</button>
   </div>`}
@@ -313,9 +290,20 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
     <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   </div>
   <section class="view active" id="view-today">
-    ${staticSnapshot ? '' : '<div class="desk-bar">' + deskLinks + '</div><div id="examUpdate" hidden></div><div id="nowStrip"></div><div id="examFocus" class="desk-sensitive" hidden></div>'}
+    ${staticSnapshot ? '' : '<div id="examUpdate" hidden></div>'}
     <div class="kpis" id="kpiStrip"></div>
-    ${staticSnapshot ? '' : '<div class="desk-updates" id="deskUpdates" aria-label="点击单独刷新"></div>'}
+    ${staticSnapshot ? '' : `<div class="day-board">
+      <section class="card week-overview">
+        <div class="section-head">
+          <h2><i class="tint purple">${icon('calendar')}</i>本周日程</h2>
+          <button class="link" type="button" id="returnDay">回到今天</button>
+        </div>
+        <div class="day-rail" id="overviewWeek" role="group" aria-label="选择本周日期"></div>
+        <div id="dayPreview" aria-live="polite"></div>
+      </section>
+      <div class="card" id="nowStrip"></div>
+    </div>
+    <div id="examFocus" class="desk-sensitive" hidden></div>`}
     <div class="grid-2">
       <div class="stack">
         <article class="card">
@@ -360,7 +348,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
           <div id="todayBusList"></div>
           <div class="footline">
             <span class="meta" id="busDay"></span>
-            <button class="link" data-go="inbox" data-target="routes">查看班次 ${icon('right')}</button>
+            <button class="link" data-go="${staticSnapshot ? 'inbox' : 'bus'}" data-target="routes">查看班次 ${icon('right')}</button>
           </div>
         </article>
         <article class="card">
@@ -379,6 +367,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
         </article>
       </div>
     </div>
+    ${staticSnapshot ? '' : '<section class="card sync-panel"><h2>数据更新</h2><div class="desk-updates" id="deskUpdates" aria-label="点击单独刷新"></div></section>'}
     <nav class="card campus-links" aria-labelledby="campusLinksTitle">
       <h2 id="campusLinksTitle"><i class="tint purple">${icon('chain')}</i>友情链接</h2>
       <div class="campus-sites">${campusLinks}</div>
@@ -399,7 +388,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
         </div>
         <button class="link" data-export="schedule">${icon('download')}导出课表</button>
       </div>
-      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="focusWeek" aria-pressed="false">全屏课表</button><button class="link" id="btnCoursePlan">管理课表</button><button class="link" data-desk="elections">选课结果</button><button class="link" id="importSchedule" hidden>导入课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
+      ${staticSnapshot ? '' : '<div class="desk-flex plan-actions"><button class="link" id="focusWeek" aria-pressed="false">全屏课表</button><button class="link" id="jumpExams" data-go="schedule" data-target="termExams">查看考表</button><button class="link" id="btnCoursePlan">管理课表</button><button class="link" data-desk="elections">选课结果</button><button class="link" id="importSchedule" hidden>导入课表</button><button class="link" id="btnWeekPng">导出高清图片</button><button class="link" id="backCurrent" hidden>返回本学期</button><button class="link" id="lessonChanges" hidden></button></div>'}
       <div class="drawer" id="courseDrawer"></div>
       <div class="tt-wrap" id="ttContainer" role="region" aria-label="每周课程，左右滚动查看各天" tabindex="0"></div>
     </article>
@@ -488,7 +477,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
   </section>
   <section class="view" id="view-search">
     <div class="grid-2 equal">
-      <article class="card finder">
+      <article class="card finder" data-jump-label="图书馆藏">
         <div class="section-head">
           <h2>
             <i class="tint purple">${icon('book')}</i>
@@ -507,7 +496,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
         <div class="drawer" id="libDetailDrawer"></div>
         <div id="libResults" aria-live="polite"></div>
       </article>
-      <article class="card finder">
+      <article class="card finder" data-jump-label="教师主页">
         <div class="section-head">
           <h2>
             <i class="tint green">${icon('cap')}</i>
@@ -530,7 +519,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
     ${staticSnapshot ? '' : '<article class="card" id="campusFeed"></article>'}
     <div class="grid-2">
       <div class="stack">
-        <article class="card">
+        <article class="card" data-jump-label="校园收件箱">
           <div class="section-head inbox-head">
             <h2>
               <i class="tint purple">${icon('mail')}</i>
@@ -553,7 +542,8 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
           <div id="inboxMessagesList"></div>
           ${staticSnapshot ? '' : '<div id="messagePager"></div><div id="portalTasks"></div><div id="taskPager"></div>'}
         </article>
-        <article class="card" id="allNotices">
+        ${staticSnapshot ? '' : '</div><div class="stack">'}
+        <article class="card" id="allNotices" data-jump-label="校内通知">
           <div class="section-head">
             <h2>
               <i class="tint green">${icon('speaker')}</i>
@@ -567,6 +557,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
           ${staticSnapshot ? '' : '<div id="newsPager"></div>'}
         </article>
       </div>
+      ${staticSnapshot ? '' : '</div></section><section class="view" id="view-bus"><div class="bus-board">'}
       <article class="card" id="routes">
         <div class="section-head">
           <h2>
@@ -1638,6 +1629,7 @@ ${bootstrapCode}
     ],{duration:280,easing:'cubic-bezier(0.34, 1.56, 0.64, 1)'});
   }
   function navigate(key, anchor, scroll = true) {
+    if (anchor === 'routes' && $('view-bus')) key = 'bus';
     const tab = navButtons.find((b) => b.dataset.view === key);
     if (!tab) return;
     const nextIndex = navButtons.indexOf(tab);
@@ -1658,6 +1650,7 @@ ${bootstrapCode}
       if (on) v.dataset.dir = dir;
       v.classList.toggle('active', on);
     });
+    desk?.syncNavigation(key);
     moveInk(tab, inkStart);
     requestAnimationFrame(syncAllLeafGroups);
     pageFeatures(key);
@@ -1682,15 +1675,20 @@ ${bootstrapCode}
     panel.setAttribute('aria-labelledby', btn.id);
     panel.setAttribute('role', 'tabpanel');
   });
+  function visibleTabs() {
+    return navButtons.filter(b => b.offsetWidth)
+      .sort((a,b) => Number(getComputedStyle(a).order) - Number(getComputedStyle(b).order));
+  }
   $('mainNav').addEventListener('keydown', (e) => {
-    const i = navButtons.indexOf(e.target),
-      n = navButtons.length;
+    const visible = visibleTabs();
+    const i = visible.indexOf(e.target), n = visible.length;
+    if (i < 0) return;
     const vertical = getComputedStyle($('mainNav')).flexDirection === 'column';
     const idx = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n,
       ...(vertical ? { ArrowDown:(i+1)%n,ArrowUp:(i+n-1)%n } : {}), Home: 0, End: n - 1 }[e.key];
     if (idx == null) return;
     e.preventDefault();
-    const tab = navButtons[idx];
+    const tab = visible[idx];
     navigate(tab.dataset.view);
     tab.focus({ preventScroll: true });
   });
@@ -2174,7 +2172,7 @@ ${bootstrapCode}
     'green'
   );
   ${motionRuntime}
-  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
+  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;

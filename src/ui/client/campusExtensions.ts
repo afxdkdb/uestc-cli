@@ -194,9 +194,11 @@ function renderNoticeFeedCard(
   title: string,
   subtitle: string,
   endpoint: string,
+  label: string,
   emptyText: string
 ): void {
   const { card, btn, body } = createExtCard(title, subtitle, '刷新');
+  card.dataset.jumpLabel = label;
   setStatusText(body, '点击「刷新」加载最新校内公告');
 
   const load = async () => {
@@ -547,6 +549,7 @@ function mountLibraryCard(mount: HTMLElement): void {
     'reservelib.uestc.edu.cn 全校座位占用与研修室类型（校外自动走 WebVPN）',
     '查询余量'
   );
+  card.dataset.jumpLabel = '图书馆座位';
   setStatusText(body, '点击「查询余量」获取全校实时剩余座位与研修室类型');
 
   btn.addEventListener('click', async () => {
@@ -623,6 +626,7 @@ function mountResourcesCard(mount: HTMLElement): void {
     '从融合门户获取资源，点击名称在新标签页打开',
     '加载资源'
   );
+  card.dataset.jumpLabel = '学习资源';
   setStatusText(body, '点击「加载资源」获取校内正版软件与学习资源入口');
 
   btn.addEventListener('click', async () => {
@@ -660,6 +664,7 @@ function mountAcademicStatusCard(mount: HTMLElement): void {
     'EAMS 选课操作日志、重修申请与欠费核查（不展示操作 IP）',
     '查询状态'
   );
+  card.dataset.jumpLabel = '选课与重修';
   setStatusText(body, '点击「查询状态」读取选课日志、重修申请与欠费情况');
 
   btn.addEventListener('click', async () => {
@@ -704,6 +709,7 @@ function mountCalendarCard(mount: HTMLElement): void {
     '融合门户校历标注：近期假期与调休 / 休息说明',
     '查询校历'
   );
+  card.dataset.jumpLabel = '校历';
   setStatusText(body, '点击「查询校历」读取近期官方校历节假日与调休说明');
 
   btn.addEventListener('click', async () => {
@@ -738,6 +744,25 @@ function mountCalendarCard(mount: HTMLElement): void {
     }
   });
   mount.appendChild(card);
+}
+
+// Build the page guide once, after optional cards have mounted. Jumping does not fetch data.
+function mountGuide(view: HTMLElement): void {
+  const guide = el('nav', 'page-guide');
+  guide.setAttribute('aria-label', '本页直达');
+  for (const section of view.querySelectorAll<HTMLElement>('[data-jump-label]')) {
+    const button = el('button', '', section.dataset.jumpLabel);
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      section.tabIndex = -1;
+      section.focus({ preventScroll: true });
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      section.scrollIntoView({ block: 'start', behavior: reduce ? 'instant' : 'smooth' });
+      if (!reduce) section.animate?.([{ transform: 'translateY(4px)' }, { transform: 'none' }], { duration: 240 });
+    });
+    guide.appendChild(button);
+  }
+  if (guide.childElementCount) view.prepend(guide);
 }
 
 export function initCampusExtensions(): void {
@@ -782,6 +807,7 @@ export function initCampusExtensions(): void {
         moocCard.btn.disabled = false;
       }
     });
+    moocCard.card.dataset.jumpLabel = '成电学堂';
     planView.appendChild(moocCard.card);
 
     const flowCard = createExtCard('办事大厅我的流程', '融合门户已发起事项实时审批进度', '查询流程');
@@ -812,9 +838,11 @@ export function initCampusExtensions(): void {
         flowCard.btn.disabled = false;
       }
     });
+    flowCard.card.dataset.jumpLabel = '办事进度';
     planView.appendChild(flowCard.card);
 
     mountCalendarCard(planView);
+    mountGuide(planView);
   }
 
   if (gradeView && !gradeView.dataset.extMounted) {
@@ -860,6 +888,7 @@ export function initCampusExtensions(): void {
         planCard.btn.disabled = false;
       }
     });
+    planCard.card.dataset.jumpLabel = '培养方案';
     gradeView.appendChild(planCard.card);
 
     const evalCard = createExtCard('评教与教材状态', '检测是否遗漏学期教学评教及教材订购清单', '检测状态');
@@ -888,9 +917,11 @@ export function initCampusExtensions(): void {
         evalCard.btn.disabled = false;
       }
     });
+    evalCard.card.dataset.jumpLabel = '评教与教材';
     gradeView.appendChild(evalCard.card);
 
     mountAcademicStatusCard(gradeView);
+    mountGuide(gradeView);
   }
 
   if (searchView && !searchView.dataset.extMounted) {
@@ -959,6 +990,7 @@ export function initCampusExtensions(): void {
         if (courseRequest === request) setCourseRequest();
       }
     });
+    courseCard.card.dataset.jumpLabel = '全校开课';
     searchView.appendChild(courseCard.card);
 
     const appCard = createExtCard('融合门户服务应用检索', '搜索校内 100+ 官方业务系统直达入口', '检索应用');
@@ -991,10 +1023,12 @@ export function initCampusExtensions(): void {
         appCard.btn.disabled = false;
       }
     });
+    appCard.card.dataset.jumpLabel = '门户应用';
     searchView.appendChild(appCard.card);
 
     mountLibraryCard(searchView);
     mountResourcesCard(searchView);
+    mountGuide(searchView);
   }
 
   if (inboxView && !inboxView.dataset.extMounted) {
@@ -1004,6 +1038,7 @@ export function initCampusExtensions(): void {
       '研究生院官网公告',
       'gr.uestc.edu.cn 免认证公开同步（重要公告 / 教学管理 / 招生）',
       '/api/campus/grad-notices',
+      '研究生院',
       '暂无研究生院公告'
     );
     renderNoticeFeedCard(
@@ -1011,6 +1046,7 @@ export function initCampusExtensions(): void {
       '成电学术讲座与信息公告',
       'news.uestc.edu.cn 科研学术讲座与全校信息公告',
       '/api/campus/lectures',
+      '学术讲座',
       '暂无讲座与公告'
     );
 
@@ -1049,6 +1085,8 @@ export function initCampusExtensions(): void {
         hotCard.btn.disabled = false;
       }
     });
+    hotCard.card.dataset.jumpLabel = '七日热文';
     inboxView.appendChild(hotCard.card);
+    mountGuide(inboxView);
   }
 }

@@ -135,6 +135,7 @@ const desk = (() => {
     $('deskPrivate').replaceChildren(icon('privacy'), layout.private ? '退出隐私' : '隐私模式');
     if (state.brief) {
       updateHero();
+      if (privacyChanged && nowDay) todayStrip();
       if (privacyChanged && $('kpiStrip').childElementCount) renderKpis();
       else tiles();
       fitTimetable();
@@ -223,7 +224,6 @@ const desk = (() => {
   $('deskPrivate').onclick = () => {
     layout.private = !layout.private;
     saveAppearance();
-    if (state.brief) todayStrip();
   };
   window.addEventListener('keydown', (e) => {
     if (

@@ -170,7 +170,7 @@ export const desktopView = String.raw`
         ['icons', '图标侧栏'],
         ['full', '展开侧栏'],
       ],
-      layout.side || 'top',
+      layout.side || 'full',
       '导航位置'
     );
     side.onchange = () => {
@@ -203,7 +203,7 @@ export const desktopView = String.raw`
     );
   }
   function renderSide() {
-    document.documentElement.dataset.side = layout.side || 'top';
+    document.documentElement.dataset.side = layout.side || 'full';
     deck.classList.toggle('desk-three', layout.columns === 3);
     if (layout.columns === 3) deck.classList.add('custom-deck');
     const pinned = Array.isArray(layout.pinned) ? layout.pinned : [];
@@ -218,6 +218,7 @@ export const desktopView = String.raw`
       navButtons.splice(0, navButtons.length, ...order);
       $('mainNav').append(...order);
     }
+    groupNavigation(pinned);
     for (const tab of navButtons) {
       const name = tab.querySelector('span')?.textContent;
       if (name) {

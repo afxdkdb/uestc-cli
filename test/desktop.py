@@ -242,7 +242,7 @@ def check_tray_panel():
                              profiles=app['Profiles'](script/'mock'), busy_keys=lambda keys: {'T','E'},
                              agenda=app['Agenda'](), sync_label='sync', key_error='快捷键被占用 · Ctrl+Alt+T / E',
                              widget=None, checking=False, installing=False, release=None, release_label='检查更新',
-                             messages=queue.Queue(), sync_option=lambda: script)
+                             messages=queue.Queue(), sync_option=lambda: script/'mock-sync-option')
     campus.agenda.health = '校园账号已登录'
     campus.agenda.warning = 'private notice'
     status = app['tray_status']
@@ -279,7 +279,67 @@ def check_tray_panel():
                 return ' '.join(panel.canvas.itemcget(i, 'text') for i in panel.canvas.find_all()
                                 if panel.canvas.type(i) == 'text')
 
+            panel.draw('settings')
+            with patch.dict(panel.section.__globals__, HOME=script/'mock'):
+                activate(13)
+                assert panel.page == 'history' and '暂无本地更新记录' in page_text()
+            panel.key(SimpleNamespace(keysym='Left'))
+            assert panel.page == 'settings'
+            campus.check_release = lambda: None
+            panel.draw('home')
+            activate(5)
+            assert panel.page == 'updates' and '重新检查' in page_text()
+            campus.release = ('v3.0.0', '', '', '示例更新说明')
+            panel.draw('updates')
+            assert '示例更新说明' in page_text()
+            campus.release = None
+            for page, action, target in [('home', 12, 'enable'), ('accounts', 17, 'add')]:
+                panel.draw(page)
+                activate(action)
+                assert panel.page == target and campus.messages.empty()
+                panel.key(SimpleNamespace(keysym='Escape'))
+                assert panel.page == page and campus.messages.empty()
+                activate(action)
+                activate(('confirm-'+target, 0))
+                assert campus.messages.get_nowait() == ('tray', ('confirm-'+target, 0))
+                assert not panel.visible
+                panel.visible = True
+            # Stale confirmations cannot switch profiles or change another account's settings.
+            with patch.object(campus.profiles, 'add') as add:
+                for cmd in ('confirm-add', 'confirm-enable'):
+                    app['Campus'].command(campus, (cmd, 1))
+                    campus.locked = True
+                    app['Campus'].command(campus, (cmd, 0))
+                    campus.locked = False
+                add.assert_not_called()
+
+            # Use real Tk controls, never write to the current user's preferences.
+            with patch.dict(app['Timetable'].__init__.__globals__, save_options=lambda _: None):
+                campus.panel = panel
+                campus.widget = app['Timetable'](campus)
+                try:
+                    campus.widget.refresh(campus.agenda, 0)
+                    panel.draw('widget')
+                    for command in [('widget-part', '考试'), ('widget-opacity', 80)]:
+                        activate(command)
+                        assert campus.messages.get_nowait() == ('tray', command)
+                        app['Campus'].command(campus, command)
+                        assert panel.page == 'widget' and panel.items[panel.current][0] == command
+                    assert campus.options['alpha'] == .8 and campus.options['hidden'] == ['考试']
+                    campus.widget.refresh(campus.agenda, 0)
+                    activate('close')
+                    assert not panel.visible
+                finally:
+                    campus.widget.root.destroy()
+                    campus.widget = None
+                    panel.visible = True
+            panel.motion = True
+            panel.draw('home')
+            panel.highlight(0)
+            assert panel.transitions
             panel.draw('accounts')
+            assert not panel.transitions
+            panel.motion = False
             for cancel in ('Escape', 'Return', 'space', 'click'):
                 activate(11002)
                 assert panel.page == 'remove' and campus.messages.empty()
