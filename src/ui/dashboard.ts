@@ -70,8 +70,8 @@ const deskTabs = [
 const deskLinks = deskTabs.map(([id,label,symbol]) =>
   '<button type="button" data-desk="' + id + '">' + icon(symbol) + label + '</button>').join('');
 const deskModal = `<dialog id="campusDesk" aria-label="校园工具">
-  <div class="desk-head">${deskTabs.map(([id,label]) => '<button type="button" data-desk="' + id + '">' + label + '</button>').join('')}
-    <button type="button" id="deskClose" aria-label="关闭校园工具">关闭</button></div>
+  <div class="desk-head" role="group" aria-label="校园工具">${deskLinks}
+    <button type="button" id="deskClose" aria-label="关闭校园工具" title="关闭">${icon('close')}</button></div>
   <div id="deskLive" role="status"></div><div id="deskContent"></div></dialog>`;
 
 const campusSites = [

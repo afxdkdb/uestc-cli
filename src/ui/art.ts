@@ -233,6 +233,37 @@ const tiles = Object.fromEntries(
 
 // Keep templates local to the document so the exported page works without a server.
 export const dashboardTemplates = [
+  `<template id="agendaArt">
+    <svg viewBox="0 0 300 158" aria-hidden="true" class="agenda-art">
+      <defs>
+        <linearGradient id="agendaCover" x1="0" x2=".85" y1="0" y2="1">
+          <stop stop-color="#a69aff"/><stop offset="1" stop-color="#6455db"/>
+        </linearGradient>
+        <linearGradient id="agendaPaper" x1="0" x2=".2" y1="0" y2="1">
+          <stop stop-color="#fff"/><stop offset="1" stop-color="#e6eaff"/>
+        </linearGradient>
+      </defs>
+      <circle cx="192" cy="65" r="40" fill="#ffe398" opacity=".92"/>
+      <path d="M35 116C55 38 99 32 152 62S238 72 264 116Z" fill="#a1d6fa" opacity=".35"/>
+      <path d="M19 87q2-7 10-7q3-16 21-9q12-2 15 10q12-1 14 6zm171-36q3-9 15-7q9-18 25-3q10-3 16 10z" fill="var(--surface)" opacity=".95"/>
+      <ellipse cx="150" cy="137" rx="90" ry="6" fill="#9689ee" opacity=".2"/>
+      <path d="M207 123q17-56 38-42t-38 42M210 128q46-30 48-10t-48 10" fill="#89dcc1"/>
+      <path d="M99 127Q71 73 60 94t39 33" fill="#76cbbd"/>
+      <g transform="rotate(-7 147 88)">
+        <rect x="98" y="49" width="106" height="86" rx="15" fill="#877bdd"/>
+        <rect x="93" y="44" width="106" height="86" rx="14" fill="url(#agendaPaper)"/>
+        <path d="M93 71V58q0-14 14-14h78q14 0 14 14v13Z" fill="url(#agendaCover)"/>
+        <path d="M116 39v15m59-15v15" stroke="#675dbb" stroke-width="10" stroke-linecap="round"/>
+        <path d="M115 37v14m59-14v14" stroke="#dedcff" stroke-width="7" stroke-linecap="round"/>
+        <path d="M116 89h.1m19 0h.1m19 0h.1m19 0h.1M116 108h.1m19 0h.1m19 0h.1" stroke="#c2baf8" stroke-width="10" stroke-linecap="round"/>
+      </g>
+      <circle cx="196" cy="115" r="24" fill="#39bea0" stroke="var(--surface)" stroke-width="4"/>
+      <path d="m186 115 7 7 13-15" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+      <path d="M20 47Q50 60 66 38Q77 19 60 21T76 35L100 21" fill="none" stroke="#9e92f8" stroke-dasharray="3 5" stroke-linecap="round" stroke-width="2"/>
+      <g class="agenda-plane"><path d="M89 17 132 6 104 34l-1-11z" fill="#a79ff8"/><path d="M103 23 132 6l-20 17-8 11z" fill="#6252cf"/><path d="m109 24 23-18-10 25z" fill="#8476eb"/></g>
+      <path d="m244 59 3 8 8 3-8 3-3 8-3-8-8-3 8-3ZM42 100l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#f7bb5f"/>
+    </svg>
+  </template>`,
   ...Object.entries(tiles).map(([key, svg]) => '<template id="art-' + key + '">' + svg + '</template>'),
   ...(Object.keys(strokes) as Array<keyof typeof strokes>).map(
     (key) => '<template id="icon-' + key + '">' + icon(key) + '</template>'

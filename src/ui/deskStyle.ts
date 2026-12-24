@@ -1,3 +1,5 @@
+import { plannerStyle } from './plannerStyle.js';
+
 export const deskStyle = String.raw`
 .mail-panel {
   background: var(--surface);
@@ -738,42 +740,6 @@ body:has(#campusDesk[open]) {
   width: 100%;
   max-height: 200px;
 }
-.desk-month {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-  margin: 16px 0;
-}
-.desk-month > * {
-  text-align: center;
-  font-size: 13px;
-}
-.desk-month button {
-  min-height: 68px;
-  background: var(--surface-alt);
-  border: 2px solid transparent;
-  border-radius: 10px;
-  color: inherit;
-  padding: 6px;
-  overflow: hidden;
-}
-.desk-month button.current {
-  border-color: var(--accent);
-}
-.desk-month button.has {
-  background: var(--sky);
-  color: var(--sky-ink);
-}
-.desk-month button.conflict {
-  background: var(--sun);
-  color: var(--warn);
-}
-.desk-month small {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 #nowStrip {
   display: flex;
   align-items: center;
@@ -1060,13 +1026,6 @@ html.private :is(#wallet, #energyReadout, .desk-sensitive, #kpiStrip .tile:nth-c
     align-items: stretch;
     flex-direction: column;
     gap: 7px;
-  }
-  .desk-month button {
-    padding: 1px;
-    min-height: 46px;
-  }
-  .desk-month {
-    gap: 2px;
   }
   #kpiStrip .tile.wide {
     grid-column: span 2;
@@ -1382,4 +1341,5 @@ html.private :is(#wallet, #energyReadout, .desk-sensitive, #kpiStrip .tile:nth-c
     width: 100%;
   }
 }
+${plannerStyle}
 `;

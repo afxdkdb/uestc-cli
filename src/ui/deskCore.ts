@@ -183,8 +183,10 @@ const desk = (() => {
     closeMenus();
     $('deskLive').textContent = '';
     main.replaceChildren(node('h2', titles[key]));
-    for (const b of modal.querySelectorAll('[data-desk]'))
+    for (const b of modal.querySelectorAll('[data-desk]')) {
       b.classList.toggle('desk-selected', b.dataset.desk === key);
+      b.setAttribute('aria-pressed', String(b.dataset.desk === key));
+    }
     if (!modal.open) {
       modal.showModal();
       modal.querySelector('.desk-head .desk-selected')?.focus({ preventScroll: true });

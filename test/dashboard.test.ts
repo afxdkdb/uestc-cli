@@ -1048,6 +1048,16 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
         tab('plan');click('＋ 添加日程');
         find('#taskForm input').value='模拟作业';click('保存日程');check('模拟作业');
         click('完成');check('已完成');click('月');check('模拟作业');
+        const planDate=find('.agenda-picker input');
+        planDate.value='2028-02-29';planDate.dispatchEvent(new Event('change'));
+        if(!find('[data-plan-day="2028-02-29"][aria-pressed=true]')||!find('.agenda-empty')||
+          !find('.agenda-export').disabled)throw Error('empty leap day');
+        click('周');
+        if(find('#agendaRows').dataset.start!=='2028-02-28'||find('#agendaRows').dataset.end!=='2028-03-06'||
+          root.querySelectorAll('.agenda-week button').length!==7)throw Error('cross month week');
+        find('.agenda-week button:nth-child(3)').click();
+        if(find('#agendaRows').dataset.start!=='2028-03-01')throw Error('drill down');
+        click('今天');check('模拟作业');
         tab('grade');await wait();check('85.00');check('87.50');check('3.33');
         tab('room');click('查当前或下一节');await wait();check('A102');check('B103');check('请现场核实');
         if(root.querySelectorAll('.desk-room').length!==10||root.querySelector('.desk-room').textContent!=='未排课')
@@ -2976,6 +2986,19 @@ it('switches campus in the charger view and ignores late responses', { skip: !br
     await ready(()=>q('.chg-card'),'campus list');
     expect(q('.chg-error').hidden && !q('.chg-detail-head') && !q('.chg-station-grid').textContent.includes('沙河'),'stale details');
     expect(q('.chg-stat-n').textContent==='14','wrong total');
+    q('.chg-fbtn.free').click();
+    expect(q('.chg-fbtn.free[aria-pressed=true]') && !q('.chg-card .chg-capacity:not(.free)'),'free stations');
+    q('.chg-seg-btn:first-child').click();
+    await ready(()=>q('.chg-marker'), 'filtered map');
+    expect(q('.chg-fbtn.free[aria-pressed=true]') && !q('.chg-marker.full'),'map lost filters');
+    q('.chg-search').value='-no-such-station-';
+    q('.chg-search').dispatchEvent(new Event('input'));
+    expect(!q('.chg-marker') && q('.chg-side-count').textContent==='0','empty station filter');
+    q('.chg-search').value='';
+    q('.chg-search').dispatchEvent(new Event('input'));
+    q('.chg-locate').click();
+    await ready(()=>q('.chg-marker.selected'), 'selected marker');
+    expect(q('.chg-marker.selected').getAttribute('aria-pressed')==='true','selected marker state');
   `,390);
 });
 
