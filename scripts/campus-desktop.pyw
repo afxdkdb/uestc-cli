@@ -675,15 +675,16 @@ def key_problems(keys, busy):
 
 class TrayPanel:
     """DPI-aware tray flyout. All real actions go through Campus.command."""
+    profile_colors = (('purple', 'lilac'), ('blue', 'sky'), ('green', 'mint'))
     palettes = (
         dict(bg='#ffffff', wash='#efedff', text='#19213b', sub='#596580', rule='#e6e9f4', hover='#eef0fc',
              soft='#f5f6fc', action='#6253de', active='#5042c3', purple='#5949cb', lilac='#eeeaff',
              blue='#2966ba', sky='#e6f2ff', green='#137d69', mint='#dff7ef', amber='#99600c',
-             sun='#fff4d9', red='#bf4054', off='#bac3d5'),
+             sun='#fff4d9', red='#bf4054', off='#bac3d5', rose='#ffeaef', danger='#c83453', pressed='#ae2443'),
         dict(bg='#202336', wash='#353455', text='#f1f3ff', sub='#b4bedb', rule='#393f5a', hover='#373950',
              soft='#2b3046', action='#6855d9', active='#7867e5', purple='#c2b5ff', lilac='#393455',
              blue='#9fcaff', sky='#283c59', green='#72e2bd', mint='#1b413f', amber='#ffda87',
-             sun='#493a27', red='#ffacb7', off='#626e89')
+             sun='#493a27', red='#ffacb7', off='#626e89', rose='#502f43', danger='#c83453', pressed='#ae2443')
     )
     # Segoe Fluent Icons and its Windows 10 counterpart share these code points.
     icons = dict(calendar='\ue787', sync='\ue895', settings='\ue713', update='\ue72c',
@@ -698,6 +699,7 @@ class TrayPanel:
         from tkinter import font
         self.campus = campus
         self.visible = False
+        self.motion = False
         self.root = root = tk.Tk()
         root.withdraw()
         root.title(NAME + ' · 快捷菜单')
@@ -714,6 +716,8 @@ class TrayPanel:
         self.canvas.bind('<Motion>', lambda e: self.highlight(self.hit(e)))
         self.canvas.bind('<Leave>', lambda e: self.highlight(None))
         self.canvas.bind('<ButtonPress-1>', self.press)
+        # A second click on a list trash icon must not confirm a new page underneath.
+        self.canvas.bind('<Double-ButtonPress-1>', lambda e: self.press(e) if self.page != 'remove' else None)
         self.canvas.bind('<ButtonRelease-1>', self.release)
         self.canvas.bind('<MouseWheel>', self.scroll)
         root.bind('<KeyPress>', self.key)
@@ -844,7 +848,7 @@ class TrayPanel:
         for i in book.ids:
             current = i == c.profile
             y = self.y + 27
-            tone, tint = [('purple', 'lilac'), ('blue', 'sky'), ('green', 'mint')][i%3]
+            tone, tint = self.profile_colors[i % len(self.profile_colors)]
             self.button(profile_command(i), 10, self.y+1, 300 if current else 254, 51,
                         'soft' if current else 'bg')
             self.rect(19, y-16, 51, y+16, 10, tint)
@@ -868,6 +872,69 @@ class TrayPanel:
         self.line()
         self.row(10, '离线查看', 'offline', 'blue')
         self.row(11, '演示模式', 'demo', 'amber')
+
+    def remove_confirmation(self, index):
+        tone, tint = self.profile_colors[index % len(self.profile_colors)]
+
+        def dot(x, y, r, color):
+            return self.canvas.create_oval(*map(self.px, (x-r, y-r, x+r, y+r)),
+                                           fill=self.colors[color], outline='', tags='portrait')
+
+        # Keep the account colour from the list and animate only the illustration.
+        portrait = dot(160, 49, 34, 'bg')
+        dot(160, 49, 30, tint)
+        self.canvas.addtag_withtag('portrait', self.text(160, 48, 'account', 30, tone, 'center', icon=True))
+        dot(183, 69, 15, 'bg')
+        dot(183, 69, 12, 'danger')
+        self.canvas.addtag_withtag('portrait', self.text(183, 69, 'trash', 13, 'white', 'center', icon=True))
+        for x, y, r, color in [(110, 36, 4, 'off'), (101, 58, 2, 'purple'), (214, 53, 3, 'green')]:
+            dot(x, y, r, color)
+        self.canvas.create_polygon(*map(self.px, (204, 20, 206, 27, 213, 29, 206, 31,
+                                                  204, 38, 202, 31, 195, 29, 202, 27)),
+                                   fill='#f6b54b', outline='', tags='portrait')
+        if self.motion:
+            self.lift_portrait(portrait, time.monotonic(), 0)
+        self.text(160, 107, f'从本机删除「{profile_name(index)}」？', 18, 'text', 'center', True)
+        self.text(160, 134, '仅影响这台电脑，不会注销学校账号', 13, 'sub', 'center')
+        self.rect(16, 158, 304, 292, 16, 'soft')
+        self.rect(30, 224, 290, 225, 0, 'rule')
+        for y, icon, color, fill, title, detail in [
+                (191, 'trash', 'red', 'rose', '将清除', '登录、设备指纹、核验标记和桌面提醒'),
+                (258, 'lock', 'green', 'mint', '会保留', '历史缓存、加密备份和问答设置')]:
+            self.rect(28, y-17, 62, y+17, 10, fill)
+            self.glyph(45, y, icon, color, 17)
+            self.text(73, y-11, title, 14, color, bold=True)
+            self.text(73, y+12, detail, 12, 'sub')
+        self.y = 310
+        if index == 0:
+            self.rect(16, 304, 304, 346, 10, 'sun')
+            self.glyph(35, 325, 'info', 'amber')
+            self.text(51, 325, '主账号和命令行会同时退出登录', 12, 'amber')
+            self.y = 362
+        self.button('accounts', 16, self.y, 132, 42, 'soft', 'lilac')
+        self.text(82, self.y+21, '取消', 14, 'purple', 'center', True)
+        self.button(('delete-profile', index), 160, self.y, 144, 42, 'danger', 'pressed')
+        self.glyph(197, self.y+21, 'trash', 'white', 16)
+        self.text(213, self.y+21, '确认删除', 14, 'white', bold=True)
+        self.y += 48
+        self.focus_remove(0)
+
+    def lift_portrait(self, portrait, start, previous):
+        if not self.visible or not self.canvas.type(portrait):
+            return
+        offset = self.px(9 * max(0, 1 - (time.monotonic()-start)/0.18)**3)
+        self.canvas.move('portrait', 0, offset-previous)
+        if offset:
+            self.root.after(15, self.lift_portrait, portrait, start, offset)
+
+    def focus_remove(self, selected):
+        # Pointer hover must never turn Enter into confirmation.
+        self.remove_focus = selected
+        self.canvas.delete('remove-focus')
+        left, top, right, bottom = self.items[selected][1]
+        ring = self.rect(left-3, top-3, right+3, bottom+3, 13, 'bg')
+        color = self.colors['red' if selected else 'purple']
+        self.canvas.itemconfigure(ring, tags='remove-focus', fill='', outline=color, width=self.px(1.5))
 
     def duplicate_report(self):
         book = self.campus.profiles
@@ -979,6 +1046,7 @@ class TrayPanel:
         self.anchor = (cursor, work, dpi)
         self.scale = tray_geometry(*self.anchor, 1)[4]
         self.colors = self.palettes[int(dark)]
+        self.motion = motion
         self.visible = True
         self.root.attributes('-alpha', 0.25 if motion else 1.0)
         self.draw('home')
@@ -996,7 +1064,7 @@ class TrayPanel:
         self.root.attributes('-alpha', 1 - 0.75 * (1-progress)**3)
         self.fade = self.root.after(15, self.appear, start) if progress < 1 else None
 
-    def draw(self, page):
+    def draw(self, page, profile=None):
         self.page = page
         self.items = []
         self.current = self.pressed = None
@@ -1005,6 +1073,8 @@ class TrayPanel:
         self.wash()
         if page == 'home':
             self.home()
+        elif page == 'remove':
+            self.remove_confirmation(profile)
         else:
             self.section()
         x, y, w, h, _ = tray_geometry(*self.anchor, self.y+10)
@@ -1074,9 +1144,11 @@ class TrayPanel:
     def back_page(self):
         if self.page == 'keys':
             return self.previous_page
-        return 'accounts' if self.page == 'check' else 'home'
+        return 'accounts' if self.page in ('check', 'remove') else 'home'
 
     def activate(self, index):
+        if not self.visible:
+            return
         action = self.items[index][0]
         if action == 15:
             self.previous_page = self.page
@@ -1086,7 +1158,11 @@ class TrayPanel:
             self.draw('keys')
         elif action == 18:
             self.draw('check')
-        elif isinstance(action, tuple):
+        elif isinstance(action, int) and action >= 11000:
+            profile = action - 11000
+            if not self.campus.locked and profile in self.campus.profiles.ids and profile != self.campus.profile:
+                self.draw('remove', profile)
+        elif isinstance(action, tuple) and self.page == 'keys':
             self.edit_key(*action)
         elif isinstance(action, str):
             self.draw(action)
@@ -1110,6 +1186,16 @@ class TrayPanel:
 
     def key(self, event):
         key = event.keysym
+        if self.page == 'remove':
+            if key in ('Escape', 'BackSpace'):
+                self.draw('accounts')
+            elif key in ('Return', 'KP_Enter', 'space'):
+                self.activate(self.remove_focus)
+            elif key in ('Tab', 'Left', 'Right', 'Up', 'Down', 'Home', 'End'):
+                selected = 1-self.remove_focus if key == 'Tab' else int(key in ('Right', 'Down', 'End'))
+                self.focus_remove(selected)
+                self.ensure_visible(selected)
+            return
         if self.page == 'keys' and self.editing is not None:
             if re.fullmatch('[A-Za-z]', key):
                 self.edit_key(key.upper(), self.editing)
@@ -1793,6 +1879,11 @@ class Campus:
             return
         if isinstance(cmd, tuple) and cmd[0] == 'save-keys':
             self.apply_keys(cmd[1])
+            return
+        if isinstance(cmd, tuple) and cmd[0] == 'delete-profile':
+            index = cmd[1]
+            if not self.locked and index in self.profiles.ids and index != self.profile:
+                self.profiles.remove(index, self.profile)
             return
         if cmd in (17, 18) or cmd >= 11000:
             self.manage_profile(cmd)

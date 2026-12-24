@@ -4,6 +4,7 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+- Windows 托盘的删除账号确认页分别列出将清除和会保留的内容，默认选中「取消」，删除主账号时单独提醒命令行也会退出。
 - 新增「选课结果」。按学期核对本人选课日志和课表，支持分批刷新、查看多轮操作、筛选与本机粘贴核对。
 
 - 重做 Windows 托盘快捷面板，支持分组操作、深浅色、显示器缩放、键盘导航和快捷键冲突提醒。

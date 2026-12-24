@@ -271,9 +271,53 @@ def check_tray_panel():
                     x, y, right, bottom = bounds
                     assert 0 <= x < right <= 320 and 0 <= y < bottom <= panel.total / panel.scale
             assert commands == set(range(1, 19)) | {11001,11002}
-            panel.draw('settings')
+
             def activate(action):
                 panel.activate(next(i for i, item in enumerate(panel.items) if item[0] == action))
+
+            def page_text():
+                return ' '.join(panel.canvas.itemcget(i, 'text') for i in panel.canvas.find_all()
+                                if panel.canvas.type(i) == 'text')
+
+            panel.draw('accounts')
+            for cancel in ('Escape', 'Return', 'space', 'click'):
+                activate(11002)
+                assert panel.page == 'remove' and campus.messages.empty()
+                assert all(s in page_text() for s in ('账号 3', '不会注销学校账号', '将清除', '会保留'))
+                assert '命令行' not in page_text()
+                panel.highlight(1)  # Hovering over Delete must not change the default.
+                if cancel == 'click':
+                    activate('accounts')
+                else:
+                    panel.key(SimpleNamespace(keysym=cancel))
+                assert panel.page == 'accounts' and campus.messages.empty()
+
+            campus.profile = 1
+            panel.draw('accounts')
+            activate(11000)
+            assert '命令行' in page_text()
+            panel.key(SimpleNamespace(keysym='Tab'))
+            assert panel.items[panel.remove_focus][0] == ('delete-profile', 0)
+            assert panel.px(panel.items[1][1][3]) <= panel.canvas.canvasy(0) + panel.height
+            panel.key(SimpleNamespace(keysym='Return'))
+            kind, cmd = campus.messages.get_nowait()
+            assert not panel.visible and kind == 'tray' and cmd == ('delete-profile', 0)
+            panel.key(SimpleNamespace(keysym='Return'))
+            assert campus.messages.empty()
+            with patch.object(campus.profiles, 'remove') as remove:
+                campus.locked = True
+                app['Campus'].command(campus, cmd)
+                campus.locked = False
+                campus.profile = 0
+                app['Campus'].command(campus, cmd)
+                app['Campus'].command(campus, ('delete-profile', 99))
+                remove.assert_not_called()
+                campus.profile = 1
+                app['Campus'].command(campus, cmd)
+                remove.assert_called_once_with(0, 1)
+            campus.profile = 0
+            panel.visible = True
+            panel.draw('settings')
             activate(15)
             assert panel.page == 'keys'
             activate(('edit', 1))
