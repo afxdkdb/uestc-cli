@@ -60,7 +60,7 @@ export const dayGuide = String.raw`
     }
     if (commute) {
       area.append(node('span', '下一节 · ' + commute));
-      actions.append(btn('查看班车', () => navigate('inbox','tripPlan')));
+      actions.append(btn('查看班车', () => navigate('bus','tripPlan')));
     }
     actions.append(btn('调课与变更', () => open('timeline','课表')));
     area.append(actions);

@@ -601,10 +601,21 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
       }
       try {
         check('13:28', '2 分钟后', '2 分钟后');
+        const board = byId('fullBusList'), toggle = byId('showShuttleTable');
+        const highlighted = () => [...byId('shuttleTimes').querySelectorAll('.next')].map(n => n.textContent).join();
+        if (board.querySelector('.later').textContent.includes('13:30')) throw Error('duplicate next time');
+        toggle.click();
+        if (byId('shuttleTable').hidden || highlighted() !== '下一班 13:30,下一班 13:30') throw Error('weekday schedule');
+        const weekend = byId('shuttleDays').querySelector('[data-kind=weekend]');
+        weekend.click();
+        if (highlighted() || !byId('shuttleTimes').textContent.includes('09:30')) throw Error('weekend preview');
         tick(15000);
+        if (weekend.getAttribute('aria-pressed') !== 'true') throw Error('lost preview');
+        byId('shuttleDays').querySelector('[data-kind=weekday]').click();
         check('13:29', '1 分钟后', '1 分钟后');
         tick(60000);
         check('13:30', '16:40', '15:30');
+        if (highlighted() !== '下一班 16:40,下一班 15:30') throw Error('stale highlights');
         if (byId('fullBusList').querySelector('.later').textContent.includes('13:30')) throw Error('stale departure');
         let hidden = true;
         Object.defineProperty(document, 'hidden', { get: () => hidden });
@@ -619,6 +630,10 @@ it('updates both shuttle panels at minute boundaries without refetching the dash
         tick(30000);
         if (byId('dayChanged').hidden) throw Error('missing day warning');
         check('00:00', '08:00', '08:00');
+        if (weekend.getAttribute('aria-pressed') !== 'true' || highlighted() !== '下一班 08:00,下一班 08:00')
+          throw Error('stale day selection');
+        toggle.click();
+        if (!byId('shuttleTable').hidden || toggle.getAttribute('aria-expanded') !== 'false') throw Error('fold');
         if (!byId('busDay').textContent.includes('周末')) throw Error('wrong day type');
         document.body.textContent = 'shuttle passed';
       } catch (err) { document.body.textContent = err.message; }
@@ -1977,6 +1992,40 @@ function exerciseWorkspace(code: string, width = 1440, setup = '') {
     'workspace passed', ['--window-size='+width+',900','--virtual-time-budget=6000']);
 }
 
+it('keeps commute edits across a clock tick and plans by day from the selected campus', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    button('查看班车',field('dayGuide')).click();
+    const plan = field('tripPlan'), mins = q('.trip-time input',plan);
+    expect(field('view-bus').classList.contains('active') && document.activeElement===plan,'commute link');
+    const tomorrow = () => q('.trip-day[data-day="2026-12-24"] .trip-advice',plan).textContent;
+    const campus = q('[data-direction=sh-qsh]',plan);
+    campus.click();
+    mins.value = '46';
+    mins.dispatchEvent(new Event('input'));
+    Date.now = () => RealClock.parse('2026-12-23T08:01:00+08:00');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(mins.isConnected && mins.value==='46' && campus.getAttribute('aria-pressed')==='true','lost edits');
+    q('.trip-run',plan).click();
+    expect(q('.trip-day[open] .trip-advice',plan).textContent.includes('时间冲突'),'no reachable departure');
+    expect(tomorrow().includes('同校区'),'same campus');
+    q('[data-direction=qsh-sh]',plan).click();
+    expect(!q('.trip-course',plan),'old advice');
+    q('.trip-run',plan).click();
+    expect(tomorrow().includes('建议 08:30 发车'),'cross campus');
+    const holiday = q('input[type=date]',plan);
+    holiday.value = '2026-12-24';
+    holiday.dispatchEvent(new Event('input'));
+    q('.trip-run',plan).click();
+    expect(tomorrow().includes('建议 09:30 发车'),'holiday schedule');
+    q('.trip-day summary',plan).click();
+    Date.now = () => RealClock.parse('2026-12-23T08:02:00+08:00');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(!q('.trip-day',plan).open,'reopened day');
+    document.documentElement.classList.add('private');
+    expect(!q('.trip-planner',plan).offsetWidth && q('.trip-private',plan).offsetWidth,'private trip details');
+  `,390);
+});
+
 it('keeps the service directory, weekly preview and visible navigation in sync', {skip:!browser}, () => {
   for (const width of [390, 1440]) exerciseWorkspace(`
     const tab = id => q('#mainNav [data-view="' + id + '"]');
@@ -2150,7 +2199,9 @@ it('separates degree credit progress from audit, filters gaps and updates GPA es
     };
     const visible = () => [...document.querySelectorAll('.degree-module:not([hidden])')];
     expect(q('.degree-ring').textContent.includes('75%') && q('.degree-audit').textContent.includes('未通过'),'audit');
-    expect(visible().length===4 && !q('.degree-module:last-child [role=progressbar]'),'unknown requirement');
+    expect(visible().length===6 && !q('.degree-module:last-child [role=progressbar]'),'unknown requirement');
+    const colors = visible().map(row => getComputedStyle(row.querySelector('.degree-module-id')).backgroundColor);
+    expect(new Set(colors).size===5 && colors[4]===colors[5],'distinct module levels and consistent siblings');
     q('.degree-gap').click();
     expect(visible().length===2 && visible().some(row=>row.textContent.includes('缺1门')),'missing courses');
     enter('.degree-search input','基础');
@@ -2179,6 +2230,8 @@ it('separates degree credit progress from audit, filters gaps and updates GPA es
       {title:'(一) 公共课',earnedCredits:'8',requiredCredits:'8',gapNote:'缺1门'},
       {title:'1 专业基础',earnedCredits:'0',requiredCredits:'8',gapNote:'缺8分'},
       {title:'1.1 待核对',earnedCredits:'',requiredCredits:'',gapNote:''},
+      {title:'1.1.1 专业方向',earnedCredits:'1',requiredCredits:'1',gapNote:'是'},
+      {title:'1．1．2 选修方向',earnedCredits:'',requiredCredits:'',gapNote:''},
     ];
   `);
 });

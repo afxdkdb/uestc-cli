@@ -110,12 +110,16 @@ export const degreeView = String.raw`
       const missing = gap > 0 || /缺\s*[0-9.]*[1-9]|未满足|未通过|未达标|^否$/.test(note);
       const verified = !missing && /^(是|通过|已通过|已满足|达标|合格|√)$/.test(note);
       const title = String(item.title || '未命名模块');
-      const prefix = title.match(/^(?:[（(][一二三四五六七八九十百\d]+[）)]|[一二三四五六七八九十百]+[、.．\s]+|\d+(?:\.\d+)*[、.．\s]+)/)?.[0];
+      const prefix = title.match(/^(?:[（(][一二三四五六七八九十百\d]+[）)]|[一二三四五六七八九十百]+[、.．\s]+|\d+(?:[.．]\d+)*(?:[、.．\s]+|(?=[\u4e00-\u9fff]|$)))/)?.[0];
+      const code = prefix?.replace(/[\s、.．]+$/, '');
+      const depth = /^\d/.test(code || '') ? code.split(/[.．]/).length : 0;
       const name = title.slice(prefix?.length || 0).trim() || title;
       const rule = name.match(/[（(]所有子项均应满足要求[）)]$/)?.[0];
       const copy = box('degree-module-copy',node('strong',rule ? name.slice(0,-rule.length).trim() : name));
       if (rule) copy.append(node('small',rule.slice(1,-1)));
-      const badge = box('degree-module-id', prefix ? prefix.replace(/[\s、.．]+$/, '') : icon('book'));
+      const badge = box('degree-module-id', code || icon('book'));
+      if (depth) badge.dataset.level = String(depth);
+      else if (code) badge.dataset.level = /^[（(]/.test(code) ? 'section' : 'group';
       const amount = box('degree-amount',node('b',have ?? '—'),' / ' + (need ?? '—') + ' 学分');
       const track = box('degree-track');
       if (pct != null) {
@@ -133,8 +137,8 @@ export const degreeView = String.raw`
       const badgeState = box('degree-state',icon(verified ? 'check' : missing ? 'alert' : 'info'),stateText);
       const row = box('degree-module',badge,copy,meter,badgeState);
       row.dataset.tone = verified ? 'done' : missing ? 'gap' : 'unknown';
-      if (prefix && /^[一二三四五六七八九十百]/.test(prefix)) row.classList.add('major');
-      if (prefix && /^\d+\.\d/.test(prefix)) row.classList.add('minor');
+      if (badge.dataset.level === 'group') row.classList.add('major');
+      if (depth > 1) row.classList.add('minor');
       list.append(row);
       return { title, row, missing };
     });

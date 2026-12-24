@@ -2,6 +2,7 @@ import { campusNavigation, navigationRuntime } from './campusNavigation.js';
 import { accountView } from './accountView.js';
 import { timetableView } from './timetableView.js';
 import { messageViews } from './messageViews.js';
+import { shuttleBoard, shuttleView } from './shuttleView.js';
 import { examViews } from './examViews.js';
 import type { AcademicCacheStore, PowerSnapshot } from '../core/config.js';
 import type { PowerTrendReport } from '../modules/power.js';
@@ -559,14 +560,14 @@ ${navigation.directory}
       </div>
       ${staticSnapshot ? '' : '</div></section><section class="view" id="view-bus"><div class="bus-board">'}
       <article class="card" id="routes">
-        <div class="section-head">
+        ${staticSnapshot ? `<div class="section-head">
           <h2>
             <i class="tint blue">${icon('bus')}</i>
             校际班车
           </h2>
           <span id="routeClock" class="meta"></span>
         </div>
-        <div id="fullBusList"></div>
+        <div id="fullBusList"></div>` : shuttleBoard}
       </article>
     </div>
   </section>
@@ -1116,6 +1117,7 @@ ${bootstrapCode}
   }
 
   const shuttleTimes = ${staticSnapshot ? 'null' : safeJsonForScript(SHUTTLE_DEPARTURES)};
+  ${staticSnapshot ? '' : shuttleView}
   // Recompute from the clock so a sleeping tab never has to replay missed ticks.
   const busDayType = (day) => day % 7 === 0 || day % 7 === 6 ? 'weekend' : 'weekday';
   let busTimer;
@@ -1161,7 +1163,7 @@ ${bootstrapCode}
     $('busDay').textContent = dayType === 'weekday' ? '工作日班次' : dayType ? '周末班次' : '';
     desk?.tick(new Date(Date.now() + 28800000).toISOString().slice(0,10), nowBeijing, departures);
     renderBusList($('todayBusList'), departures);
-    renderBusList($('fullBusList'), departures, true);
+    ${staticSnapshot ? "renderBusList($('fullBusList'), departures, true);" : 'renderShuttles(departures, nowBeijing, dayType);'}
   }
   if (!state.isStatic) {
     document.addEventListener('visibilitychange', () => {

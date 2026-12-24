@@ -416,6 +416,7 @@ export const syncTools = String.raw`
     state.clock = time;
     renderClassList($('todayClassesList'), classes, '今天');
     dayGuide();
+    if ($('tripPlan')) updateTrips();
     renderExamsList($('todayExamsList'), b.upcomingExams);
     todayStrip();
     renderHeaderAndAlerts();
@@ -431,6 +432,7 @@ export const syncTools = String.raw`
       });
     }
   }
+  document.addEventListener('selection-reset', resetTrips);
   async function loaded(data) {
     const b = data.brief;
     const key = b.principal && crypto.subtle ? 'uestc-campus-v1-' + (await digest(String(b.principal))) : '';
