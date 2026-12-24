@@ -1,3 +1,5 @@
+import { dormPowerStyle } from './dormPowerStyle.js';
+
 export const spendingStyle = String.raw`
 .bill {
   container:bill / inline-size; min-width:0; font-size:14px; font-variant-numeric:tabular-nums;
@@ -302,4 +304,5 @@ html.private .bill .bill-private { display:flex!important; padding:28px; backgro
   @keyframes bill-fill { from {opacity:.3;scale:1 .1} }
   @keyframes bill-orbit { from {opacity:0;transform:scale(.88) rotate(-12deg)} }
 }
+${dormPowerStyle}
 `;
