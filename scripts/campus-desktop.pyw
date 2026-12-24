@@ -213,6 +213,32 @@ def device_key(folder):
     return key.hex()
 
 
+def preflight(bash, node, cli):
+    """Diagnose startup before opening a window. Do not include paths or process output in errors."""
+    if not node.is_file() or not cli.is_file():
+        raise RuntimeError('找不到运行环境或控制台文件，请重新安装成电校园。')
+    try:
+        version = package_version(cli.parents[2])
+        version_number(version)
+        if bash:
+            raw = run_bash(bash, 'exec "$1" --version', node.as_posix())
+        else:
+            raw = subprocess.run([str(node), '--version'], check=True, capture_output=True, timeout=8,
+                                 creationflags=subprocess.CREATE_NO_WINDOW).stdout.decode().strip()
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+        raise RuntimeError('运行环境检查失败，请检查 Node.js 和控制台安装是否完整。') from exc
+    match = re.fullmatch(r'v(\d+)\.\d+\.\d+', raw)
+    if not match or int(match[1]) < 20:
+        raise RuntimeError('成电校园需要 Node.js 20 或更高版本。请更新运行环境后重新打开。')
+    if not (cli.parents[1] / 'ui' / 'server.js').is_file():
+        raise RuntimeError('控制台安装不完整，请重新安装后再打开。')
+    try:
+        with tempfile.TemporaryFile(dir=HOME) as handle:
+            handle.write(b'campus')
+    except OSError as exc:
+        raise RuntimeError('控制台配置目录不可写，请检查当前用户的权限和磁盘空间。') from exc
+
+
 def free_port(preferred):
     for candidate in (preferred, 0):
         with socket.socket() as sock:
@@ -450,6 +476,13 @@ def reminder_text(rows):
     return f'共 {len(rows)} 项提醒，请打开控制台查看'
 
 
+def widget_metrics(dpi, width, height):
+    # Explicit pixel dimensions track the current monitor, including a lower-DPI secondary display.
+    scale = min(3, max(1, dpi / 96), width / 370, height / 540)
+    zoom = max(0.85, scale)
+    return round(14 * zoom), round(316 * zoom), max(1, round(7 * zoom))
+
+
 class Timetable:
     """Non-blocking window, updated on the tray's message thread."""
     def __init__(self, campus):
@@ -507,8 +540,10 @@ class Timetable:
         a,b,c,d = gui.GetWindowRect(hwnd)
         x = max(left,min(x,right-c+a))
         y = max(top,min(y,bottom-d+b))
-        x = left if x-left<18 else right-c+a if right-c+a-x<18 else x
-        y = top if y-top<18 else bottom-d+b if bottom-d+b-y<18 else y
+        if c-a <= right-left:
+            x = left if x-left<18 else right-c+a if right-c+a-x<18 else x
+        if d-b <= bottom-top:
+            y = top if y-top<18 else bottom-d+b if bottom-d+b-y<18 else y
         if (a,b)!=(x,y):
             gui.SetWindowPos(hwnd,0,x,y,0,0,wc.SWP_NOSIZE|wc.SWP_NOZORDER|wc.SWP_NOACTIVATE)
 
@@ -529,22 +564,28 @@ class Timetable:
 
     def refresh(self, agenda, now):
         import tkinter as tk
+        hwnd = gui.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+        screen = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))['Work']
+        dpi_fn = getattr(ctypes.windll.user32, 'GetDpiForWindow', None)
+        dpi = (dpi_fn(ctypes.c_void_p(hwnd)) if dpi_fn else 96) or 96
+        font, wrap, pad = widget_metrics(dpi, screen[2]-screen[0], screen[3]-screen[1])
         entries = [r for r in agenda.upcoming(now) if r[2] in self.parts and not self.campus.masked]
         rows = entries[:4]
         exam = next((r for r in entries if r[2] == '考试'), None)
         if exam and exam not in rows:
             rows[-1] = exam
         current = (int(now//60000), rows, agenda.details, agenda.balance, agenda.tasks,
-                   agenda.power, self.campus.masked, agenda.events)
+                   agenda.power, self.campus.masked, agenda.events, font, wrap, pad)
         if self.previous == current:
             return
         self.previous = current
+        self.heading.config(font=('Microsoft YaHei UI', -font-2, 'bold'))
         self.heading.config(text=datetime.datetime.fromtimestamp(now/1000, BEIJING).strftime('%m 月 %d 日 · 近期课表'))
         for child in self.content.winfo_children():
             child.destroy()
         def row(text, bg):
-            tk.Label(self.content, text=text, bg=bg, fg='#222d50', font=('Microsoft YaHei UI', 10),
-                     width=34, wraplength=320, padx=12, pady=10, justify='left', anchor='w').pack(fill='x', pady=3)
+            tk.Label(self.content, text=text, bg=bg, fg='#222d50', font=('Microsoft YaHei UI', -font),
+                     width=34, wraplength=wrap, padx=pad+3, pady=pad, justify='left', anchor='w').pack(fill='x', pady=3)
         for ts, end, kind, text in rows:
             start = datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
             stop = datetime.datetime.fromtimestamp(end/1000, BEIJING).strftime('–%H:%M') if end > ts else ''
@@ -702,6 +743,7 @@ class Campus:
 
     def launch(self):
         bash, node, cli, self.browser = settings()
+        preflight(bash, node, cli)
         preferred = PORT + self.profile + (10 if self.mode == '--demo' else 0)
         self.port = free_port(preferred)
         self.tag = secrets.token_hex(4)
@@ -1104,6 +1146,9 @@ class Campus:
         if self.exists:
             win32event.SetEvent(self.reset if win32api.GetAsyncKeyState(wc.VK_SHIFT) & 0x8000 else self.open)
             return
+        per_monitor = getattr(ctypes.windll.user32, 'SetProcessDpiAwarenessContext', None)
+        if per_monitor:
+            per_monitor(ctypes.c_void_p(-4))
         self.taskbar = gui.RegisterWindowMessage('TaskbarCreated')
         cls = gui.WNDCLASS()
         cls.hInstance = win32api.GetModuleHandle(None)

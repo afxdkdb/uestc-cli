@@ -32,7 +32,7 @@ export const desktopView = String.raw`
   }
   async function loadProtected(account) {
     vault = null;
-    if (!state.hasTray || state.mode || !account) return;
+    if (state.mode || !account) return;
     openingVault = true;
     try {
       const info = await apiGet('/api/desktop/about');
@@ -48,15 +48,30 @@ export const desktopView = String.raw`
       vault = { account, rev: data.rev, history: data.history.map((h) => h.at), at: data.saved.at };
       prefs = data.saved.prefs;
       store(account + '-protected', true);
+      queueDailySnapshot();
     } catch {
       if (owner === account && read(account + '-protected', false)) {
         vault = { account, failed: true, history: [] };
-        notifyUI('无法读取设备加密记录，请检查当前 Windows 用户。');
+        notifyUI('无法读取加密记录，请核对设备、账号与本机密钥。');
       }
     } finally {
       openingVault = false;
     }
   }
+  function queueDailySnapshot() {
+    if (
+      vault &&
+      !vault.failed &&
+      !state.mode &&
+      owner === vault.account &&
+      (!vault.history.length || Date.now() - vault.history[0] >= 86400000)
+    )
+      void writeProtected({}, 'daily');
+  }
+  setInterval(queueDailySnapshot, 3600000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) queueDailySnapshot();
+  });
   async function desktopPoll() {
     clearTimeout(desktopTimer);
     if (!state.hasTray || state.mode) return;
@@ -104,7 +119,14 @@ export const desktopView = String.raw`
           if (layout.private && noticeDialog.open) closeNotice();
         } else if (!document.querySelector('dialog[open]')) {
           if (act === 'find') open('find');
-          else if (act === 'exams') navigate('schedule', 'termExams');
+          else if (act === 'grade' && info.grades?.length && !layout.private) open('grade', info.grades);
+          else if (act === 'today' && state.currentWeek && !archive) {
+            navigate('schedule');
+            singleDay.value = String(weekDay(bj().slice(0, 10)) + 1);
+            tableChoice.value = 'day';
+            $('btnThisWeek').click();
+            tableChoice.onchange();
+          } else if (act === 'exams') navigate('schedule', 'termExams');
           else navigate(act);
         }
       }
@@ -119,6 +141,36 @@ export const desktopView = String.raw`
       }
     }
     desktopTimer = setTimeout(desktopPoll, document.hidden ? 4500 : 1400);
+  }
+  const defaultTabs = navButtons.slice();
+  function favoritesEditor() {
+    const row = flex();
+    for (const tab of defaultTabs) {
+      const id = tab.dataset.view;
+      if (id === 'today') continue;
+      const name = tab.querySelector('span')?.textContent || id;
+      const control = btn(name, () => {
+        const chosen = new Set(layout.pinned || []);
+        if (chosen.has(id)) chosen.delete(id);
+        else chosen.add(id);
+        layout.pinned = [...chosen];
+        saveAppearance();
+        sync();
+      });
+      const sync = () => {
+        const on = !!layout.pinned?.includes(id);
+        control.setAttribute('aria-pressed', String(on));
+        control.classList.toggle('selected', on);
+      };
+      sync();
+      row.append(control);
+    }
+    return box(
+      'nav-favorites',
+      node('strong', '固定常用页面'),
+      help('选中的页面按点击顺序排列在总览之后。再次点击可取消固定。'),
+      row
+    );
   }
   function templateControls() {
     const side = select(
@@ -156,14 +208,27 @@ export const desktopView = String.raw`
         btn('三列紧凑', () => preset('compact')),
         label('宽屏导航', side)
       ),
-      help('侧栏适用于宽屏，较窄的窗口自动使用原来的导航。')
+      help('侧栏适用于宽屏，较窄的窗口自动使用顶部或底部导航。'),
+      favoritesEditor()
     );
   }
   function renderSide() {
     document.documentElement.dataset.side = layout.side || 'top';
     deck.classList.toggle('desk-three', layout.columns === 3);
     if (layout.columns === 3) deck.classList.add('custom-deck');
-    for (const tab of document.querySelectorAll('#mainNav [data-view]')) {
+    const pinned = Array.isArray(layout.pinned) ? layout.pinned : [];
+    const rank = (t) =>
+      t.dataset.view === 'today'
+        ? -1
+        : pinned.includes(t.dataset.view)
+          ? pinned.indexOf(t.dataset.view)
+          : pinned.length;
+    const order = defaultTabs.slice().sort((a, b) => rank(a) - rank(b));
+    if (order.some((t, i) => t !== navButtons[i])) {
+      navButtons.splice(0, navButtons.length, ...order);
+      $('mainNav').append(...order);
+    }
+    for (const tab of navButtons) {
       const name = tab.querySelector('span')?.textContent;
       if (name) {
         tab.title = name;
@@ -172,13 +237,16 @@ export const desktopView = String.raw`
     }
   }
   function machineCenter() {
-    const info = deskInfo || {};
-    const area = el('details', { className: 'desk-box' }, [node('summary', '本机设备、版本与数据保护')]);
+    let info = deskInfo || {};
+    const deviceName = info.platform === 'desktop' ? 'Windows 用户' : '本机应用';
+    const area = el('details', { className: 'desk-box', id: 'deviceCenter' }, [
+      node('summary', '本机设备、版本与数据保护'),
+    ]);
     const body = box('');
     const status = help('');
-    const profile = info.profile ? ' · 账号配置 ' + info.profile : '';
     const dates = (x) => (x ? new Date(x).toLocaleString('zh-CN') : '暂无');
     const repaint = () => {
+      const profile = info.profile ? ' · 账号配置 ' + info.profile : '';
       body.replaceChildren(
         line(
           (info.channel || '校园控制台') + profile,
@@ -219,6 +287,17 @@ export const desktopView = String.raw`
           );
         })
       );
+      if (info.platform === 'desktop') {
+        body.append(
+          help(
+            '托盘账号配置 · ' +
+              [1, 2, 3]
+                .map((n) => (n === 1 ? '主账号' : '账号 ' + n) + (n === info.profile ? '（当前）' : ''))
+                .join(' / ') +
+              '。可从右键托盘菜单切换。'
+          )
+        );
+      }
       if (!info.protected || !owner) return;
       if (vault?.failed) {
         body.append(help('本机记录已锁定，请检查账号和设备。'));
@@ -227,14 +306,19 @@ export const desktopView = String.raw`
       if (!vault) {
         body.append(
           help(
-            '启用后，此账号的日程、收藏与偏好移至 Windows 用户保护的加密文件。每天首次保存及手动备份时保留快照，最多七份。换机前请先加密导出。'
+            '启用后，日程、收藏与偏好会移至' +
+              deviceName +
+              '加密文件。使用期间每隔 24 小时备份，关闭期间到期会在下次打开时补存。保留最近七份。换机前请先加密导出。'
           ),
           btn('启用加密存储与自动备份', async (e) => {
             if (vault || openingVault) return;
             const account = owner;
             e.currentTarget.disabled = true;
             vault = { account, rev: '', history: [] };
+            const sentAlerts = read(account + '-sent', []);
+            if (Array.isArray(sentAlerts)) prefs.sentAlerts = sentAlerts.slice(-160);
             if ((await writeProtected(prefs, 'copy')) && owner === account) {
+              localStorage.removeItem(account + '-sent');
               store(account + '-protected', true);
               localStorage.removeItem(account);
               status.textContent = '已迁移，原浏览器偏好副本已移除。';
@@ -245,7 +329,7 @@ export const desktopView = String.raw`
       } else {
         body.append(
           line(
-            '已启用 Windows 用户加密',
+            '已启用' + deviceName + '加密',
             '最近保存 ' + dates(vault.at),
             btn('立即备份', async () => {
               if (await writeProtected(prefs, 'copy')) repaint();
@@ -274,16 +358,38 @@ export const desktopView = String.raw`
                     )
                   )
                     return;
-                  if ((await writeProtected(prefs, 'copy')) && (await writeProtected(item))) {
+                  if (
+                    (await writeProtected(prefs, 'copy')) &&
+                    account === owner &&
+                    (await writeProtected(item)) &&
+                    account === owner
+                  ) {
                     location.reload();
                   }
                 } catch {
                   notifyUI('快照暂不可用，请刷新。');
                 }
+              }),
+              btn('删除快照', async () => {
+                if (
+                  confirm('删除 ' + dates(at) + ' 的本机快照？当前设置和其他快照将保留。') &&
+                  (await writeProtected({ at }, 'discard'))
+                )
+                  repaint();
               })
             )
           );
       }
+    };
+    // The signed-out dashboard should not make an extra request until the user asks.
+    area.ontoggle = async () => {
+      if (!area.open || state.mode || owner || info.version) return;
+      try {
+        const about = await apiGet('/api/desktop/about');
+        if (owner || !area.isConnected) return;
+        info = about;
+        repaint();
+      } catch { status.textContent = '版本信息暂时无法读取。'; }
     };
     repaint();
     area.append(body, status);

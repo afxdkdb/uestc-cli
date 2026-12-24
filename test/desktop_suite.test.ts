@@ -271,3 +271,46 @@ it('academic reminders rebuild using Beijing time and identify room changes with
   assert.equal(result.entries[0]?.[1], Date.parse('2032-01-05T08:30:00+08:00'));
   assert.ok(!JSON.stringify(result).includes(principal));
 });
+
+it('keeps the latest grade notification scoped to the active account', () => {
+  const channel = desktopChannel();
+  channel.gradeNotice(principal, ['one', 'two']);
+  channel.receive('action grade');
+  assert.deepEqual(channel.poll(principal).grades, ['one', 'two']);
+  assert.equal(channel.poll('another').grades, undefined);
+  channel.receive('action exams');
+  assert.equal(channel.poll(principal).grades, undefined);
+});
+
+it('backs up portable preferences daily, rejects stale writes and deletes only a selected snapshot', () => {
+  for (const platform of ['android', 'ios', 'web'] as const) {
+    const base = mkdtempSync(join(tmpdir(), 'campus-portable-'));
+    try {
+      const store = new ConfigStore(base);
+      const channel = desktopChannel(platform);
+      assert.equal(channel.about().platform, platform);
+      const vault = (body: object) => channel.vault(store, principal, encode(body));
+      const prefs = { tasks: [{ id: 'fixture-local-task' }] };
+      const { rev } = vault({ op: 'copy', rev: '', prefs });
+      assert.throws(() => vault({ op: 'save', rev: '', prefs }), /其他窗口/);
+      assert.throws(() => channel.vault(store, 'other', encode({ op: 'load' })), /账号/);
+      assert.equal(vault({ op: 'daily', rev }).history.length, 1);
+      const old = { at: Date.now() - 90000000, prefs };
+      store.desktopRecord(principal, 'workspace', { rev, saved: old, history: [old] });
+      assert.equal(vault({ op: 'daily', rev }).history.length, 2);
+      assert.equal(vault({ op: 'daily', rev }).history.length, 2);
+      const after = vault({ op: 'discard', rev, prefs: { at: old.at } });
+      assert.equal(after.history.length, 1);
+      const loaded = vault({ op: 'load' });
+      assert.ok('saved' in loaded);
+      assert.deepEqual(loaded.saved.prefs, prefs);
+      let latest = rev;
+      for (let i = 0; i < 9; i++) latest = vault({ op: 'copy', rev: latest, prefs }).rev;
+      assert.equal(vault({ op: 'load' }).history.length, 7);
+      for (const file of readdirSync(base, { withFileTypes: true }))
+        if (file.isFile()) assert.ok(!readFileSync(join(base, file.name)).includes('fixture-local-task'));
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }
+});

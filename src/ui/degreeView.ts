@@ -38,7 +38,7 @@ export const degreeView = String.raw`
         ['剩余学分',gap??'待核对'],['审核状态',s.auditResult || '待核对']]),goals,node('h3','各模块完成度'));
       for (const item of groups) {
         const need = numeric(item.requiredCredits), current = numeric(item.earnedCredits);
-        const bar = line(item.title,[item.earnedCredits || '—','/ ' + (item.requiredCredits || '—') + ' 学分',item.gapNote].filter(Boolean).join(' '));
+        const bar = line(item.title,[item.earnedCredits || '—','/ ' + (item.requiredCredits || '—') + ' 学分',need > 0 && current != null ? (100*current/need).toFixed(1)+'%' : '',item.gapNote].filter(Boolean).join(' '));
         if (need > 0 && current != null) bar.append(el('progress',{max:need,value:Math.min(current,need),'aria-label':item.title}));
         section.append(bar);
       }

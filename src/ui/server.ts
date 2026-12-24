@@ -340,6 +340,7 @@ export async function startUiServer(
   let backgroundBusy = false;
   const mobile = options.android || options.ios;
   const sessions = localSessions(!!mobile);
+  const device = options.desktop || desktopChannel(options.android ? 'android' : options.ios ? 'ios' : 'web');
   // Mobile verification uses the native direct EAMS session.
   const academicAccess = createAcademicAccess(deps, !mobile);
   deps = { ...deps, academicAccess };
@@ -438,7 +439,7 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, (options.desktop && url.pathname === '/api/desktop/vault') || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, url.pathname === '/api/desktop/vault' || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     try {
@@ -535,11 +536,16 @@ export async function startUiServer(
       }
       if (url.pathname === '/api/academic/route' && (req.method === 'GET' || req.method === 'POST')) {
         if (req.method === 'POST') {
-          if (syncInFlight || requests > 1) throw new AppError('service', '请等当前查询完成后切换教务连接');
           const mode = url.searchParams.get('mode');
           let setting;
           try { setting = JSON.parse(postBody?.toString() || '{}'); }
           catch { throw new AppError('input', '无法读取教务设置'); }
+          if (mode === 'reconnect') {
+            academicSync.reconnect(setting?.owner);
+            sendJson(res, 200, { ok: true, data: academicSync.info() }, extraSecrets());
+            return;
+          }
+          if (syncInFlight || requests > 1) throw new AppError('service', '请等当前查询完成后切换教务连接');
           schoolSync?.cancel();
           if (typeof setting?.autoSync === 'boolean') academicSync.configure(mode, setting.autoSync, setting.owner);
           else academicAccess.set(mode);
@@ -605,12 +611,12 @@ export async function startUiServer(
       sendJson(res,200,{ok:true,data},extraSecrets());
       return;
     }
-    if (options.desktop && req.method === 'GET' && ['/api/desktop/poll','/api/desktop/about'].includes(url.pathname)) {
-      sendJson(res, 200, {ok:true,data:url.pathname.endsWith('/poll') ? {...options.desktop.poll(),backgroundRevision} : options.desktop.about()},extraSecrets());
+    if (req.method === 'GET' && (url.pathname === '/api/desktop/about' || (options.desktop && url.pathname === '/api/desktop/poll'))) {
+      sendJson(res, 200, {ok:true,data:url.pathname.endsWith('/poll') ? {...device.poll(deps.auth.getPrincipal()),backgroundRevision} : device.about()},extraSecrets());
       return;
     }
-    if (options.desktop && req.method === 'POST' && url.pathname === '/api/desktop/vault' && postBody) {
-      const data = options.desktop.vault(deps.auth.store, deps.auth.getPrincipal() || '', postBody);
+    if (req.method === 'POST' && url.pathname === '/api/desktop/vault' && postBody) {
+      const data = device.vault(deps.auth.store, deps.auth.getPrincipal() || '', postBody);
       sendJson(res,200,{ok:true,data},extraSecrets());
       return;
     }
@@ -959,7 +965,7 @@ export async function startUiServer(
   const launchUrl = renewLaunchUrl();
   if (!options.mode) academicSync.start();
   const stopChecks = !options.mode && options.tray && process.env.UESTC_DESKTOP_SYNC === '1'
-    ? beginDesktopChecks(deps, options.tray, idle, setBackgroundBusy, () => academicSync.info().autoSync)
+    ? beginDesktopChecks(deps, options.tray, idle, setBackgroundBusy, () => academicSync.info().autoSync, options.desktop?.gradeNotice)
     : undefined;
 
   return {

@@ -212,8 +212,15 @@ it('keeps the last exam while saving a changed schedule and retries an offline p
   const at = Date.now();
   await app.check(at);
   assert.equal(app.info().nextAt, at + 120000);
+  app.reconnect('other', at + 5000);
+  assert.equal(app.info().nextAt, at + 120000);
+  app.reconnect(owner, at + 5000);
+  assert.equal(app.info().nextAt, at + 30000);
   deps.auth.http.clone = original;
-  await app.check(at + 120000);
+  await app.check(at + 30000);
+  const scheduled = app.info().nextAt;
+  app.reconnect(owner, at + 61000);
+  assert.equal(app.info().nextAt, scheduled);
   const last = cache().exams;
   assert.ok(last);
   state.problem = 'newCourse';

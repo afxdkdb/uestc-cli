@@ -3,11 +3,14 @@ import { AppError } from '../core/errors.js';
 import type { ConfigStore } from '../core/config.js';
 import { CLI_VERSION } from '../cli/help.js';
 
-export function desktopChannel() {
+export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' = 'desktop') {
+  const native = platform === 'desktop';
+  const purpose = native ? 'vault' : 'workspace';
   let key = '',
     action = '',
     seq = 0,
     issued = 0;
+  let latestGrades: { principal: string; digests: string[] } | undefined;
   const id = process.env.UESTC_DESKTOP_TAG || '';
   const tag = /^[a-f0-9]{8}$/.test(id) ? id : randomUUID().slice(0, 8);
   return {
@@ -20,13 +23,36 @@ export function desktopChannel() {
         issued = Date.now();
       }
     },
-    poll() {
-      return { action: action === 'lock' || Date.now() - issued < 15000 ? action : '', seq, tag };
+    gradeNotice(principal: string, digests: string[]) {
+      latestGrades = { principal, digests: digests.slice(0, 100) };
+    },
+    poll(principal?: string) {
+      const grades =
+        action === 'grade' &&
+        principal &&
+        latestGrades?.principal === principal &&
+        Date.now() - issued < 15000
+          ? latestGrades.digests
+          : undefined;
+      return {
+        action: action === 'lock' || Date.now() - issued < 15000 ? action : '',
+        seq,
+        tag,
+        ...(grades ? { grades } : {}),
+      };
     },
     about() {
+      if (!native)
+        return {
+          version: CLI_VERSION,
+          platform,
+          protected: true,
+          channel: { android: 'Android 应用', ios: 'iOS 应用', web: '本机网页版' }[platform],
+        };
       const build = process.env.UESTC_DESKTOP_BUILD || '';
       return {
         version: CLI_VERSION,
+        platform,
         build: /^[a-f0-9]{12}$/.test(build) ? build : '',
         installed: Number(process.env.UESTC_DESKTOP_INSTALLED) || 0,
         protected: !!key,
@@ -62,18 +88,36 @@ export function desktopChannel() {
         throw new AppError('input', '本机数据格式有误');
       }
       const owner = 'uestc-campus-v1-' + createHash('sha256').update(principal).digest('base64');
-      if (!principal || !key || req?.owner !== owner)
+      if (!principal || (native && !key) || req?.owner !== owner)
         throw new AppError('security', '请核对本机加密服务和当前账号');
       type Snapshot = { at: number; prefs: Record<string, unknown> };
       const current: { rev: string; saved: Snapshot; history: Snapshot[] } | null = store.desktopRecord(
         principal,
-        'vault',
+        purpose,
         undefined,
-        key
+        native ? key : undefined
       );
       if (req.op === 'load') return current || { rev: '', history: [] };
       if (req.rev !== (current?.rev || ''))
         throw new AppError('input', '其他窗口已更新本机数据，请刷新后再编辑');
+      // Snapshot persisted data only. A sleeping window must never replace a newer revision.
+      if (req.op === 'discard') {
+        const at = req.prefs?.at;
+        if (!current || !Number.isSafeInteger(at)) throw new AppError('input', '请指定要删除的快照');
+        const history = current.history.filter((item) => item.at !== at);
+        if (history.length !== current.history.length)
+          store.desktopRecord(principal, purpose, { ...current, history }, native ? key : undefined);
+        return { rev: current.rev, at: current.saved.at, history: history.map((item) => item.at) };
+      }
+      if (req.op === 'daily') {
+        if (!current) throw new AppError('input', '尚未启用加密存储');
+        const at = Date.now();
+        if (current.history.length && at - current.history[0]!.at < 86400000)
+          return { rev: current.rev, at: current.saved.at, history: current.history.map((h) => h.at) };
+        const history = [{ ...current.saved, at }, ...current.history].slice(0, 7);
+        store.desktopRecord(principal, purpose, { ...current, history }, native ? key : undefined);
+        return { rev: current.rev, at: current.saved.at, history: history.map((h) => h.at) };
+      }
       if (
         !['save', 'copy'].includes(req.op) ||
         !req.prefs ||
@@ -87,7 +131,7 @@ export function desktopChannel() {
       const due = !history.length || saved.at - history[0]!.at >= 86400000;
       if (req.op === 'copy' || due) history.unshift(saved);
       const value = { saved, rev: randomUUID(), history: history.slice(0, 7) };
-      store.desktopRecord(principal, 'vault', value, key);
+      store.desktopRecord(principal, purpose, value, native ? key : undefined);
       return { rev: value.rev, at: saved.at, history: value.history.map((h) => h.at) };
     },
   };

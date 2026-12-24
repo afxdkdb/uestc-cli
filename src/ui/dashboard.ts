@@ -20,6 +20,7 @@ import { trayBridge } from './trayBridge.js';
 import { examWatch } from './examWatch.js';
 import { studyPlanner } from './studyPlanner.js';
 import { todoCenter } from './todoCenter.js';
+import { gradeReportView } from './gradeReportView.js';
 import { academicHub } from './academicHub.js';
 import { webStyle } from './webStyle.js';
 import { queryControl } from './queryControl.js';
@@ -1627,7 +1628,9 @@ ${bootstrapCode}
   $('mainNav').addEventListener('keydown', (e) => {
     const i = navButtons.indexOf(e.target),
       n = navButtons.length;
-    const idx = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+    const vertical = getComputedStyle($('mainNav')).flexDirection === 'column';
+    const idx = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n,
+      ...(vertical ? { ArrowDown:(i+1)%n,ArrowUp:(i+n-1)%n } : {}), Home: 0, End: n - 1 }[e.key];
     if (idx == null) return;
     e.preventDefault();
     const tab = navButtons[idx];
@@ -2099,7 +2102,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;

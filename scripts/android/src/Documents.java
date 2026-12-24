@@ -36,7 +36,7 @@ final class Documents extends WebChromeClient {
         int separator = message.indexOf('\n');
         if (separator < 1 || separator > 128) return;
         String name = message.substring(0, separator);
-        if (!name.matches("[\\p{L}0-9_-]+[.](ics|json|csv|png|xlsx)")) return;
+        if (!name.matches("[\\p{L}0-9_-]+[.](ics|json|csv|png|xlsx|pdf)")) return;
         String mime = android.webkit.MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1));
         try {

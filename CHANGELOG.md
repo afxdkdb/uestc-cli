@@ -4,6 +4,14 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+### 2.0.0
+
+- Recover scheduled academic checks on network reconnection, verify the desktop runtime before launch and adapt floating widgets to monitor scaling.
+- Link grade notifications to courses, link semester trends to results and export filtered academic reports as PDF on desktop and mobile.
+- Add pinned navigation, category credit progress and a shared personal data center with opt-in encrypted snapshots, selective removal and previewed file transfers.
+- Cover Android content while the app is in the background. Keep desktop-only device keys separate from mobile and browser preferences.
+
+
 - Require a fresh ticket on primary WeChat sign-in. Confirm the saved local session before refreshing or resuming background sync.
 
 - Require HTTPS for authenticated campus and WeChat traffic, validate login responses, and prevent credentials from crossing redirects. Legacy network login now uses `UESTC_NET_PASSWORD` instead of the SSO variable.

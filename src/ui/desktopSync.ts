@@ -5,8 +5,10 @@ import { academicService } from './academicAccess.js';
 import { stopsAcademicBatch } from '../modules/eams.js';
 import { sessionHealth } from './login.js';
 
+type GradeNotice = (owner: string, changed: string[]) => void;
+
 // Persist only digests in the encrypted per-account store when desktop checks are enabled.
-export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: () => boolean, scheduled = () => false) {
+export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: () => boolean, scheduled = () => false, onGrades?: GradeNotice) {
   let previous = '',
     warm = true;
   const known = new Map<string, Set<string>>();
@@ -26,7 +28,9 @@ export function createDesktopCheck(deps: UiServerDeps, send: TraySink, stopped: 
       if (!active() || !rows.length) return;
       const prior = known.get(kind);
       const next = new Set(rows.map((x) => createHash('sha256').update(x).digest('hex')));
-      const count = [...next].filter((x) => !prior?.has(x)).length;
+      const changed = [...next].filter((x) => !prior?.has(x));
+      const count = changed.length;
+      if (prior && count && kind === '成绩') onGrades?.(owner,changed);
       if (prior && count) send({ change: kind, count });
       if (prior?.size === next.size && !count) return;
       known.set(kind, next);
@@ -91,11 +95,12 @@ export function beginDesktopChecks(
   send: TraySink,
   idle: () => boolean,
   setBusy: (value: boolean) => void,
-  scheduled = () => false
+  scheduled = () => false,
+  onGrades?: GradeNotice
 ) {
   let timer: NodeJS.Timeout,
     stopped = false;
-  const check = createDesktopCheck(deps, send, () => stopped, scheduled);
+  const check = createDesktopCheck(deps, send, () => stopped, scheduled, onGrades);
   const schedule = (delay: number) => {
     if (!stopped) timer = setTimeout(() => void execute(), delay);
   };

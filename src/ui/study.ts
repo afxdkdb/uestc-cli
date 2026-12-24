@@ -23,18 +23,19 @@ export const study = String.raw`
   async function checkGrades(rows) {
     if (!owner || !prefs.reminders || !prefs.newGrades) return;
     const account = owner;
+    const marked = rows.filter((r) => numeric(mark(r)) !== null || /优秀|良好|合格|及格|中等/.test(mark(r)));
     const ids = await Promise.all(
-      rows
-        .filter((r) => numeric(mark(r)) !== null || /优秀|良好|合格|及格|中等/.test(mark(r)))
-        .map((r) => digest(gradeKey(r) + mark(r)))
+      marked.map((r) => digest(gradeKey(r) + mark(r)))
     );
     if (account !== owner || !prefs.newGrades || !prefs.reminders) return;
-    if (prefs.gradeIds && ids.some((id) => !prefs.gradeIds.includes(id)))
-      alertOnce(
-        'grades' + ids.find((id) => !prefs.gradeIds.includes(id)),
-        '有新的成绩公布',
-        '请打开成绩与绩点查看'
-      );
+    if (prefs.gradeIds) {
+      const first=ids.findIndex(id=>!prefs.gradeIds.includes(id));
+      if(first>=0) {
+        const row=marked[first];
+        alertOnce('grades'+ids[first], '有新的成绩公布', '点击查看课程成绩',
+          ()=>open('grade',row.courseCode || row.courseName));
+      }
+    }
     if (ids.length || !prefs.gradeIds) {
       prefs.gradeIds = ids;
       save();
@@ -148,7 +149,8 @@ export const study = String.raw`
       'grades',
       '成绩类型'
     );
-    const query = inp('search', initial, {
+    let targets = Array.isArray(initial) ? new Set(initial) : null;
+    const query = inp('search', targets ? '' : initial, {
       placeholder: '搜索课程名称、代码或课程序号',
       'aria-label': '搜索课程成绩',
       autocomplete: 'off',
@@ -261,7 +263,7 @@ export const study = String.raw`
       ];
       if (fetchingTerms) info.push('正在加载学期列表…');
       else if (!termList.length) info.push('学期列表暂不可用，可刷新重试');
-      if (keyword) info.push('导出包含所选范围的全部课程');
+      if (keyword) info.push('Excel 含全部课程，PDF 仅含当前筛选结果');
       tip.textContent = info.join(' · ');
       if (!filtered.length) {
         const empty = box(
@@ -302,6 +304,14 @@ export const study = String.raw`
             ['学期数', groups.size],
           ])
         );
+      }
+      if (args.mode !== 'usual') {
+        const report = btn('导出学业分析 PDF',()=>saveGradePdf(filtered,summary));
+        const block=el('details',{className:'desk-box'},[node('summary','按学期查看绩点与课程')]);
+        block.ontoggle=()=>{
+          if(block.open && block.childElementCount===1)block.append(linkedGrades(groups,summary,!!keyword));
+        };
+        results.append(flex(report,btn('查看培养方案',()=>open('degree'))),block);
       }
       if (args.mode !== 'usual') results.append(widgets.gradeCenter(filtered, summary), advancedGrades(filtered, summary));
       if(args.mode!=='usual'){
@@ -361,6 +371,23 @@ export const study = String.raw`
         if (seq !== fetchId || account !== owner) return;
         widgets = module.createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp, flex, label, btn, help, select, line, box, stats, plot, save, notifyUI});
         rows = result.items;
+        if (targets && all && !query.value) {
+          const keys=await Promise.all(rows.map(async r=>{
+            const digest64=await digest(JSON.stringify([r.semester,r.courseCode,r.courseName,r.finalScore]));
+            return Array.from(atob(digest64),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+          }));
+          if(seq!==fetchId || account!==owner)return;
+          const matches=rows.filter((r,i)=>targets.has(keys[i]));
+          targets=null;
+          if(matches.length && !query.value){
+            query.value=matches[0].courseCode || matches[0].courseName;
+            const jump=flex(node('strong','本次更新'),...matches.map(r=>btn(r.courseName,()=>{
+              query.value=r.courseCode || r.courseName;
+              render();
+            })));
+            controls.after(jump);
+          }
+        }
         if (all) {
           await recordMarks(rows);
           renderTermExams();
