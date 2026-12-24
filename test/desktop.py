@@ -5,6 +5,47 @@ from unittest.mock import patch
 
 script = pathlib.Path(__file__).resolve().parents[1]/'scripts/campus-desktop.pyw'
 app = runpy.run_path(str(script))
+
+# Read back actual Win32 icon handles, including the physical 48px frame
+# used for a Windows 11 taskbar at 200% scaling.
+def check_window_icons():
+    gui, wc = app['gui'], app['wc']
+    size = app['icon_size']
+    assert [size(24, dpi) for dpi in (96, 120, 144, 168, 192)] == [24, 30, 36, 42, 48]
+    assert app['icon_path']().is_file()
+    desk = app['Campus'].__new__(app['Campus'])
+    desk.icons = {}
+    desk.browser = True
+    desk.tag = 'icon-test'
+    desk.next_icon_check = desk.last_open = 0
+    cls = gui.WNDCLASS()
+    cls.lpszClassName = 'Chrome_WidgetWin_CampusIconTest'
+    cls.hInstance = app['win32api'].GetModuleHandle(None)
+    cls.lpfnWndProc = {}
+    atom = gui.RegisterClass(cls)
+    w = desk.app_window = gui.CreateWindow(atom, 'UESTC Campus Console [icon-test]', 0,
+                                         0, 0, 1, 1, 0, 0, cls.hInstance, None)
+    try:
+        for dpi in (192, 96):
+            desk.next_icon_check = 0
+            with patch.dict(desk.refresh_window_icons.__globals__, window_dpi=lambda _: dpi):
+                desk.refresh_window_icons()
+            for kind, logical in ((wc.ICON_SMALL, 16), (wc.ICON_BIG, 24)):
+                assert gui.SendMessage(w, wc.WM_GETICON, kind, 0) == desk.icons[size(logical, dpi)]
+        assert len(desk.icons) == 4
+        gui.SetWindowText(w, 'Other window')
+        gui.SendMessage(w, wc.WM_SETICON, wc.ICON_BIG, 0)
+        desk.next_icon_check = 0
+        desk.refresh_window_icons()
+        assert not gui.SendMessage(w, wc.WM_GETICON, wc.ICON_BIG, 0)
+    finally:
+        gui.DestroyWindow(w)
+        gui.UnregisterClass(atom, cls.hInstance)
+        for handle in desk.icons.values():
+            gui.DestroyIcon(handle)
+
+
+check_window_icons()
 agenda = app['Agenda']()
 now = int(datetime.datetime(2026, 9, 2, 12, 0, tzinfo=app['BEIJING']).timestamp()*1000)
 agenda.receive(dict(events=[['上课', now+600000, '课程', 15],['考试', now+600000,'考试',120],['考试',now+600000,'考试',1440]],

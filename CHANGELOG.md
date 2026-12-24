@@ -4,6 +4,9 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+- 校园问答改用可拖动的小助手入口，提供六项本地快捷查询、独立设置页和适配小屏的输入框。查询时保留未发送的草稿。
+- Windows 启动器按屏幕缩放加载矢量原稿导出的多尺寸校徽，修复应用窗口任务栏图标模糊的问题。
+
 ## [2.0.0] - 2026-12-24
 
 - Ship the Windows installer, signed Android APK and unsigned iOS IPA together on GitHub. No npm publication for this version.

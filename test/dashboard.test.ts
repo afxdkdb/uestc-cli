@@ -2102,6 +2102,34 @@ it('keeps the local assistant within the viewport and responds without a cloud c
   `,width);
 });
 
+it('keeps a draft and scope through local shortcuts and assistant settings', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    const bubble=q('.helper-bubble');
+    bubble.click();
+    const panel=field('campusAssistant'), welcome=q('.helper-welcome',panel);
+    const input=q('textarea',panel), scope=q('.helper-range select',panel);
+    expect(!welcome.hidden && panel.querySelectorAll('.helper-prompt').length===6,'quick actions');
+    scope.value='grades';
+    scope.dispatchEvent(new Event('change'));
+    input.value='我的绩点';
+    button('下一节课',panel).click();
+    await ready(()=>q('.helper-answer .helper-fact',panel),'missing campus answer');
+    expect(welcome.hidden && input.value==='我的绩点','shortcut lost draft');
+    expect(q('.helper-range output',panel).textContent==='成绩与绩点','scope changed');
+    const grid=q('.helper-grid',panel);
+    expect(grid.scrollWidth<=grid.clientWidth+1,'clipped shortcuts');
+    button('设置',panel).click();
+    expect(!field('assistantSettings').hidden && q('.helper-thread',panel).hidden,'settings not isolated');
+    const key=q('input[type=password]',panel);
+    key.value='unsaved';
+    panel.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+    expect(field('assistantSettings').hidden && !key.value && input.value==='我的绩点','settings back');
+    button('清空',panel).click();
+    expect(!welcome.hidden && !input.value && scope.value==='auto' && !q('.helper-answer',panel),'clear');
+    expect(!requests.includes('/api/assistant'),'local shortcut used cloud');
+  `,320);
+});
+
 const askCampus = `
   q('.helper-bubble').click();
   const panel=field('campusAssistant');

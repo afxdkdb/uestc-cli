@@ -34,10 +34,22 @@ WM_ICON = wc.WM_USER + 20
 WM_BOOT = wc.WM_USER + 21
 
 
+def app_browser():
+    drive = Path(os.environ.get('SystemRoot', 'C:/Windows')).parent
+    roots = [Path(os.environ.get(env, str(drive / default)))
+             for env, default in [('ProgramFiles(x86)', 'Program Files (x86)'), ('ProgramFiles', 'Program Files')]]
+    if os.environ.get('LOCALAPPDATA'):
+        roots.append(Path(os.environ['LOCALAPPDATA']))
+    browsers = [path / relative
+                for path in roots
+                for relative in ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe']]
+    return next((p for p in browsers if p.is_absolute() and p.is_file()), None)
+
+
 def settings():
     if FROZEN:
         runtime = Path(sys._MEIPASS) / 'runtime'
-        return None, runtime / 'node.exe', runtime / 'dist/bin/uestc.js', None
+        return None, runtime / 'node.exe', runtime / 'dist/bin/uestc.js', app_browser()
     file = HOME / 'desktop.json'
     config = json.loads(file.read_text(encoding='utf-8')) if file.is_file() else {}
     git = Path(shutil.which('git.exe') or 'git')
@@ -47,18 +59,29 @@ def settings():
     bash = Path(config.get('bash') or root / 'bin/bash.exe')
     node = Path(config.get('node') or shutil.which('node.exe') or 'node')
     cli = Path(config.get('cli') or Path(os.environ['APPDATA']) / 'npm/node_modules/uestc-cli/dist/bin/uestc.js')
-    drive = Path(os.environ.get('SystemRoot', 'C:/Windows')).parent
-    roots = [Path(os.environ.get(env, str(drive / default)))
-             for env, default in [('ProgramFiles(x86)', 'Program Files (x86)'), ('ProgramFiles', 'Program Files')]]
-    if os.environ.get('LOCALAPPDATA'):
-        roots.append(Path(os.environ['LOCALAPPDATA']))
-    browsers = [path / relative
-                for path in roots
-                for relative in ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe']]
     for item in (bash, node, cli):
         if not item.is_absolute() or not item.is_file():
             raise RuntimeError('请检查桌面配置中的 Git Bash、Node 和 uestc-cli 路径。')
-    return bash, node, cli, next((p for p in browsers if p.is_absolute() and p.is_file()), None)
+    return bash, node, cli, app_browser()
+
+
+def window_dpi(hwnd):
+    get_dpi = getattr(ctypes.windll.user32, 'GetDpiForWindow', None)
+    return (get_dpi(ctypes.c_void_p(hwnd)) if get_dpi else 96) or 96
+
+
+def icon_size(logical, dpi):
+    # Pick a real ICO frame, rounding up for fractional display scales.
+    pixels = (logical * dpi + 95) // 96
+    frames = (16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 60, 64, 72, 80, 96, 128, 256)
+    return next((px for px in frames if px >= pixels), 256)
+
+
+def icon_path():
+    if FROZEN:
+        return Path(sys._MEIPASS) / 'runtime/uestc.ico'
+    local = HOME / 'uestc.ico'
+    return local if local.is_file() else HOME / 'windows/uestc.ico'
 
 
 def startup():
@@ -566,8 +589,7 @@ class Timetable:
         import tkinter as tk
         hwnd = gui.GetParent(self.root.winfo_id()) or self.root.winfo_id()
         screen = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))['Work']
-        dpi_fn = getattr(ctypes.windll.user32, 'GetDpiForWindow', None)
-        dpi = (dpi_fn(ctypes.c_void_p(hwnd)) if dpi_fn else 96) or 96
+        dpi = window_dpi(hwnd)
         font, wrap, pad = widget_metrics(dpi, screen[2]-screen[0], screen[3]-screen[1])
         entries = [r for r in agenda.upcoming(now) if r[2] in self.parts and not self.campus.masked]
         rows = entries[:4]
@@ -618,6 +640,8 @@ class Timetable:
 
 def verify_bundle():
     # Verify the frozen GUI resources as well as Node before replacing an installation.
+    if not icon_path().is_file():
+        raise RuntimeError('Missing Windows campus icon')
     import tkinter as tk
     root = tk.Tk()
     try:
@@ -712,6 +736,9 @@ class Campus:
         self.hotkeys = {}
         self.masked = self.locked = False
         self.tag = ''
+        self.icons = {}
+        self.app_window = None
+        self.next_icon_check = 0
         self.notification = 'inbox'
         self.pending_change = []
         self.auto_retry = False
@@ -734,10 +761,16 @@ class Campus:
     def sync_option(self):
         return HOME / f'background-{self.profile}.enabled'
 
+    def campus_icon(self, size):
+        if size not in self.icons:
+            try:
+                self.icons[size] = gui.LoadImage(0, str(icon_path()), wc.IMAGE_ICON, size, size, wc.LR_LOADFROMFILE)
+            except gui.error:
+                return None
+        return self.icons[size]
+
     def show_icon(self):
-        path = HOME / 'uestc.ico'
-        self.icon = (gui.LoadImage(0, str(path), wc.IMAGE_ICON, 0, 0, wc.LR_LOADFROMFILE | wc.LR_DEFAULTSIZE)
-                     if path.exists() else gui.LoadIcon(0, wc.IDI_APPLICATION))
+        self.icon = self.campus_icon(icon_size(16, window_dpi(self.hwnd))) or gui.LoadIcon(0, wc.IDI_APPLICATION)
         gui.Shell_NotifyIcon(gui.NIM_ADD, (self.hwnd, 0, gui.NIF_ICON | gui.NIF_MESSAGE | gui.NIF_TIP,
                                          WM_ICON, self.icon, NAME))
 
@@ -866,16 +899,45 @@ class Campus:
         if self.proc and self.proc.poll() is None and not self.mode:
             self.proc.stdin.write(('action ' + action + '\n').encode('ascii'))
 
-    def focus(self):
+    def matches_window(self, w):
+        return (self.tag and gui.GetClassName(w).startswith('Chrome_WidgetWin') and
+                f'UESTC Campus Console [{self.tag}]' in gui.GetWindowText(w))
+
+    def find_window(self):
         windows = []
         def collect(w, _):
-            if gui.IsWindowVisible(w) and gui.GetClassName(w).startswith('Chrome_WidgetWin') and (
-                    'UESTC Campus Console ['+self.tag+']') in gui.GetWindowText(w):
+            if gui.IsWindowVisible(w) and self.matches_window(w):
                 windows.append(w)
         gui.EnumWindows(collect, None)
-        if not windows:
+        return windows[0] if windows else None
+
+    def refresh_window_icons(self):
+        # Chromium may replace the taskbar icon with a stretched favicon after
+        # navigation. Only touch the tagged app window opened by this launcher.
+        now = time.monotonic()
+        if not self.browser or not self.tag or now < self.next_icon_check:
+            return
+        self.next_icon_check = now + 2
+        try:
+            w = self.app_window
+            if not w or not gui.IsWindow(w) or not self.matches_window(w):
+                self.app_window = w = self.find_window() if now - self.last_open < 30 else None
+            if not w:
+                return
+            dpi = window_dpi(w)
+            for kind, logical in ((wc.ICON_SMALL, 16), (wc.ICON_BIG, 24)):
+                handle = self.campus_icon(icon_size(logical, dpi))
+                if handle and gui.SendMessageTimeout(w, wc.WM_GETICON, kind, 0, wc.SMTO_ABORTIFHUNG, 100)[1] != handle:
+                    gui.SendMessageTimeout(w, wc.WM_SETICON, kind, handle, wc.SMTO_ABORTIFHUNG, 100)
+        except (gui.error, TimeoutError):
+            # The window can close or become unresponsive between messages.
+            pass
+
+    def focus(self):
+        w = self.find_window()
+        if not w:
             return False
-        w = windows[0]
+        self.app_window = w
         if gui.IsIconic(w):
             gui.ShowWindow(w, wc.SW_RESTORE)
         try:
@@ -900,6 +962,7 @@ class Campus:
         self.key_error = '快捷键被占用 · Ctrl+Alt+' + ' / '.join(failed) if failed else ''
 
     def tick(self):
+        self.refresh_window_icons()
         while not self.messages.empty():
             key, data = self.messages.get()
             if key == 'event':
@@ -1128,6 +1191,8 @@ class Campus:
                 if url:
                     self.last_open = time.monotonic()
                     if self.browser:
+                        self.app_window = None
+                        self.next_icon_check = self.last_open + 0.5
                         win32api.ShellExecute(0, 'open', str(self.browser), '--app=' + url, str(HOME), wc.SW_SHOWNORMAL)
                     else:
                         os.startfile(url)
@@ -1172,6 +1237,8 @@ class Campus:
             if self.widget:
                 self.widget.root.destroy()
             gui.Shell_NotifyIcon(gui.NIM_DELETE, (self.hwnd, 0))
+            for handle in self.icons.values():
+                gui.DestroyIcon(handle)
 
 
 if __name__ == '__main__':
