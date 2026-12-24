@@ -520,10 +520,8 @@ ${navigation.directory}
     </div>
   </section>
   <section class="view" id="view-inbox">
-    ${staticSnapshot ? '' : '<article class="card" id="campusFeed"></article>'}
-    <div class="grid-2">
-      <div class="stack">
-        <article class="card" data-jump-label="校园收件箱">
+    ${staticSnapshot ? '<div class="grid-2"><div class="stack">' : '<article class="card" id="campusFeed"></article>'}
+        <article class="card" id="campusInbox" data-jump-label="校园收件箱">
           <div class="section-head inbox-head">
             <h2>
               <i class="tint purple">${icon('mail')}</i>
@@ -546,7 +544,6 @@ ${navigation.directory}
           <div id="inboxMessagesList"></div>
           ${staticSnapshot ? '' : '<div id="messagePager"></div><div id="portalTasks"></div><div id="taskPager"></div>'}
         </article>
-        ${staticSnapshot ? '' : '</div><div class="stack">'}
         <article class="card" id="allNotices" data-jump-label="校内通知">
           <div class="section-head">
             <h2>
@@ -560,8 +557,12 @@ ${navigation.directory}
           <div id="inboxNoticesList"></div>
           ${staticSnapshot ? '' : '<div id="newsPager"></div>'}
         </article>
-      </div>
-      ${staticSnapshot ? '' : '</div></section><section class="view" id="view-bus"><div class="bus-board">'}
+      ${staticSnapshot ? '</div>' : `
+    <div id="feedGraduate" hidden></div>
+    <div id="feedLectures" hidden></div>
+    <div id="feedPopular" hidden></div>
+  </section>
+  <section class="view" id="view-bus"><div class="bus-board">`}
       <article class="card" id="routes">
         ${staticSnapshot ? `<div class="section-head">
           <h2>
@@ -1016,7 +1017,8 @@ ${bootstrapCode}
       i?.unreadMessages,
       i ? '条' : '',
       i ? '邮件 ' + i.unreadEmails + ' 封 · 待办 ' + i.todoCount + ' 项' : '查看校园收件箱',
-      'inbox'
+      'inbox',
+      state.isStatic ? '' : 'campusInbox'
     );
     desk?.tiles();
   }
@@ -1674,6 +1676,7 @@ ${bootstrapCode}
     updateHero();
     if (key !== 'schedule') desk?.expandWeek(false);
     if (key !== 'inbox') desk?.closeEmbedded();
+    else if (anchor) desk?.showFeedChannel(anchor);
     desk?.toolPage(key);
     if (key === 'schedule') { fitTimetable(); desk?.centerToday(); desk?.drawTime(); }
     if (scroll) {

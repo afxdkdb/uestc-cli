@@ -1,16 +1,47 @@
 export const feed = String.raw`
-  const feed = $('campusFeed'), feedArea = box('feed-list'), feedPageBar = flex();
-  const feedFilter = select([['all','全部来源'],['notice','校园通知'],['broadcast','群发消息'],
+  const feed = $('campusFeed'), feedArea = box('feed-list'), feedPageBar = box('feed-pages');
+  const feedFilter = select([['all','全部来源'],['unread','未读消息'],['notice','校园通知'],['broadcast','群发消息'],
     ['mail','学生邮箱'],['change','教务变更'],['later','稍后提醒'],['stars','星标'],['archive','已归档'],['keywords','关键词订阅']], 'all','消息来源');
   feedFilter.id = 'feedFilter';
   const feedSort = select([['time','最新优先'],['priority','重要优先'],['deadline','截止时间优先']], 'time','消息排序');
   feedSort.id = 'feedSort';
   const feedQuery = inp('search','',{placeholder:'搜索已加载的消息', 'aria-label':'搜索已加载的消息'});
-  const feedCount = help('');
+  const feedCount = node('span','','feed-count');
+  feedCount.setAttribute('role','status');
   const feedPane = box('feed-pane');
-  const prompt = box('feed-empty', icon('mail'), node('strong','选择左侧消息阅读'),
-    help('查看群发消息或邮件会同步已读。校园通知的已读状态仅保存在本机。'));
+  const prompt = box('feed-digest');
   feedPane.append(prompt);
+
+  // Keep each source mounted so switching channels preserves its filters and page.
+  const channels = [
+    ['campusFeed','消息汇总','layers'],['campusInbox','校园收件箱','mail'],['allNotices','校内通知','speaker'],
+    ['feedGraduate','研究生院','cap'],['feedLectures','学术讲座','book'],['feedPopular','七日热文','bolt']
+  ];
+  const channelBar = el('nav',{className:'switch feed-channels','aria-label':'消息分区'});
+  for (const [id,title,glyph] of channels) {
+    const tab = btn(title,()=>showFeedChannel(id));
+    tab.prepend(icon(glyph));
+    tab.setAttribute('aria-controls',id);
+    channelBar.append(tab);
+    $(id).classList.add('feed-channel');
+    $(id).setAttribute('aria-label',title);
+  }
+  const privateFeed = box('feed-private',icon('privacy'),node('strong','消息汇总已隐藏'),
+    node('span','退出隐私模式后可继续阅读。'));
+  feed.before(channelBar,privateFeed);
+  function showFeedChannel(id) {
+    const target = $(id)?.closest('.feed-channel');
+    if (!target) return;
+    if (target !== feed) closeEmbedded();
+    privateFeed.hidden = target !== feed;
+    for (const tab of channelBar.querySelectorAll('button')) {
+      const panel = $(tab.getAttribute('aria-controls'));
+      panel.hidden = panel !== target;
+      tab.setAttribute('aria-pressed',String(panel === target));
+    }
+    requestAnimationFrame(syncAllLeafGroups);
+  }
+  showFeedChannel('campusFeed');
   let feedPage = 1, feedSelection = '', feedOpening = false;
   const feedHome = document.createComment('reader');
   noticeDialog.before(feedHome);
@@ -21,11 +52,18 @@ export const feed = String.raw`
     noticeDialog.show();
     return true;
   }
-  function leaveFeed() {
+  function leaveFeed(restoreFocus) {
+    const selected = feedSelection;
     if (noticeDialog.parentElement === feedPane) feedHome.after(noticeDialog);
     prompt.hidden = false;
     feedSelection = '';
+    const current = selected && restoreFocus ? feedArea.querySelector('.feed-open[aria-current]') : null;
+    const index = current ? [...feedArea.querySelectorAll('.feed-open')].indexOf(current) : 0;
     paintFeed();
+    if (selected && restoreFocus) {
+      const rows = feedArea.querySelectorAll('.feed-open');
+      (rows[index] || rows[rows.length - 1] || feedQuery).focus({preventScroll:true});
+    }
   }
   function closeEmbedded() {
     if (noticeDialog.parentElement === feedPane) closeNotice();
@@ -121,21 +159,71 @@ export const feed = String.raw`
     } finally { feedOpening = false; }
     paintFeed();
   }
+  function filterFeed(kind, clearQuery = false) {
+    if (clearQuery) feedQuery.value = '';
+    feedFilter.value = kind;
+    feedFilter.dispatchEvent(new Event('input'));
+  }
+  const quickFilters = [
+    ['unread','未读','mail'],['stars','星标','star'],['later','稍后提醒','bell'],['archive','已归档','archive']
+  ].map(([key,title,glyph]) => {
+    const count = node('b','');
+    const button = btn(title,()=>filterFeed(feedFilter.value === key ? 'all' : key),'feed-quick');
+    button.prepend(icon(glyph));
+    button.append(count);
+    button.dataset.feedScope = key;
+    return {key,button,count};
+  });
+  const feedSourceOf = row => [...row.sources].join(' / ');
+  function feedBadge(row) {
+    const tone = row.group === 'notice' ? (row.source === '学生事务公告' ? 'student' :
+      row.source === '教师事务公告' ? 'teacher' : 'notice') : row.group;
+    return node('span',feedSourceOf(row),'feed-badge is-' + tone);
+  }
+  // Use loaded titles only. Fetching the first message here would mark it read.
+  function paintDigest(rows) {
+    const unread = rows.filter(r => r.unread);
+    const art = $('art-mail').content.firstElementChild.cloneNode(true);
+    const title = node('h3','');
+    if (unread.length) title.append(node('b',String(unread.length)),' 条未读消息');
+    else title.textContent = '没有未读消息';
+    const headline = box('feed-summary',box('',node('span','当前列表','feed-caption'),title,
+      node('p','共 ' + rows.length + ' 条 · ' + rows.filter(r=>r.important).length + ' 条重要消息')),art);
+    const highlights = [...rows].sort((a,b) => +!!b.important - +!!a.important ||
+      +!!b.unread - +!!a.unread).slice(0,3);
+    const top = box('feed-highlights');
+    top.append(box('feed-subtitle',icon('sparkle'),node('h3','优先关注')));
+    for (const row of highlights) {
+      const read = btn('',()=>selectFeed(row),'feed-highlight');
+      read.append(box('feed-meta',feedBadge(row),node('small',row.date || ''),row.unread ?
+        el('i',{className:'notice-dot',role:'img','aria-label':'未读'}) : null),
+        node('strong',row.title),icon('right'));
+      top.append(read);
+    }
+    const tip = box('feed-tip',icon('info'),node('span',mobileNote.textContent));
+    prompt.replaceChildren(headline,top,tip);
+  }
   function paintFeed() {
     if (!state.brief || !feed.isConnected) return;
     const kind = feedFilter.value;
-    const all = feedRows();
-    const marked=(field,r)=>prefs[field]?.includes(r.key);
-    const words=String(prefs.words||'').toLowerCase().split(/[,，、\s]+/).filter(Boolean);
-    const rows = all.filter(r => {
-      if (!match([r.title,r.detail,r.source].join(' '),feedQuery.value)) return false;
-      if (kind==='archive') return marked('feedArchived',r);
-      if (kind==='stars') return marked('feedStars',r);
+    const matches = feedRows().filter(r => match([r.title,r.detail,feedSourceOf(r)].join(' '),feedQuery.value));
+    const marked = (field,r) => !!prefs[field]?.includes(r.key);
+    const words = keywords().map(w => w.toLowerCase());
+    const now = Date.now();
+    function includesRow(r, filter) {
+      if (filter === 'archive') return marked('feedArchived',r);
+      if (filter === 'stars') return marked('feedStars',r);
       if (marked('feedArchived',r)) return false;
-      if (kind==='keywords')return words.some(word=>r.title.toLowerCase().includes(word));
-      if (kind === 'later') return !!r.snooze;
-      return (kind === 'all' || r.group === kind) && !(r.snooze?.until > Date.now());
-    });
+      if (filter === 'keywords') return words.some(word=>r.title.toLowerCase().includes(word));
+      if (filter === 'later') return !!r.snooze;
+      if (r.snooze?.until > now) return false;
+      return filter === 'unread' ? !!r.unread : filter === 'all' || r.group === filter;
+    }
+    for (const {key,button,count} of quickFilters) {
+      count.textContent = String(matches.filter(r=>includesRow(r,key)).length);
+      button.setAttribute('aria-pressed',String(kind === key));
+    }
+    const rows = matches.filter(r => includesRow(r,kind));
     const due = a => a.due ? a.due.date + a.due.from : 'z';
     rows.sort((a,b) => (feedSort.value === 'priority' ? +!!b.important - +!!a.important :
       feedSort.value === 'deadline' ? due(a).localeCompare(due(b)) : 0) || b.time-a.time);
@@ -149,63 +237,155 @@ export const feed = String.raw`
       prefs[field]=[...old].slice(-500);
       save();paintFeed();
     };
-    const pageItems=rows.slice((feedPage-1)*6,feedPage*6);
-    const selectAll=inp('checkbox','',{'aria-label':'选择本页消息'});
-    const tools=box('feed-organize',label('本页',selectAll),
-      btn('批量星标',()=>update('feedStars',picked)),
-      btn(kind==='archive'?'取消归档':'批量归档',()=>update('feedArchived',picked,kind==='archive')));
-    if(pageItems.length)feedArea.append(tools);
-    selectAll.onchange=()=>feedArea.querySelectorAll('.feed-check').forEach(c=>{c.checked=selectAll.checked;c.onchange();});
-    for (const row of pageItems) {
-      const sub = [[...row.sources].join(' / '), row.date, row.count>1 ? '合并 ' + row.count + ' 条' : '',
-        row.due ? '截止 ' + row.due.date + ' ' + row.due.from : '',
-        row.snooze?.until > Date.now() ? fmt(row.snooze.until) + ' 提醒' : ''].filter(Boolean).join(' · ');
-      const button = btn('', () => selectFeed(row), 'feed-open');
-      if (row.key === feedSelection) button.setAttribute('aria-current','true');
-      const label = node('strong',row.title);
-      if (row.unread) label.prepend(el('i',{className:'notice-dot','aria-label':'未读'}));
-      if (row.important) label.prepend(node('span','重要','feed-flag'));
-      button.append(label,node('small',sub));
-      const later = btn(row.snooze?.until > Date.now() ? '取消提醒' : '稍后提醒', () => snooze(row),'feed-later');
-      later.title = '一小时后在本机提醒';
-      const check=inp('checkbox','',{'aria-label':'选择 '+row.title,class:'feed-check'});
-      check.onchange=()=>{if(check.checked)picked.add(row.key);else picked.delete(row.key);selectAll.checked=picked.size===pageItems.length;};
-      const star=btn(marked('feedStars',row)?'★ 已星标':'☆ 星标',()=>update('feedStars',[row.key],marked('feedStars',row)));
-      const hide=btn(marked('feedArchived',row)?'取消归档':'归档',()=>update('feedArchived',[row.key],marked('feedArchived',row)));
-      feedArea.append(box('feed-row',button,box('feed-organize',check,star,hide,later)));
+    const pageItems = rows.slice((feedPage-1)*6,feedPage*6);
+    const selectAll = inp('checkbox','',{'aria-label':'选择本页消息'});
+    const starPage = btn('批量星标',()=>update('feedStars',picked));
+    const archivePage = btn(kind==='archive'?'取消归档':'批量归档',()=>update('feedArchived',picked,kind==='archive'));
+    const batch = box('feed-batch',starPage,archivePage);
+    batch.hidden = true;
+    function syncChecked() {
+      selectAll.checked = picked.size === pageItems.length;
+      selectAll.indeterminate = picked.size > 0 && !selectAll.checked;
+      batch.hidden = !picked.size;
+      feedCount.textContent = picked.size ? '已选 ' + picked.size + ' 条' : '共 ' + rows.length + ' 条';
     }
-    if (!rows.length) feedArea.append(help(kind === 'mail' && !mailData ? '连接下方的学生邮箱后显示未读邮件。' : '当前范围内没有消息。'));
-    const prev = btn('上一页', () => { feedPage--; paintFeed(); });
-    const next = btn('下一页', () => { feedPage++; paintFeed(); });
+    if (pageItems.length) feedArea.append(box('feed-organize',el('label',{},[selectAll,'本页']),feedCount,batch));
+    syncChecked();
+    selectAll.onchange = () => {
+      const checked = selectAll.checked;
+      for (const c of feedArea.querySelectorAll('.feed-check')) {
+        c.checked = checked;
+        c.onchange();
+      }
+    };
+    for (const row of pageItems) {
+      const button = btn('', () => selectFeed(row), 'feed-open');
+      button.title = row.title;
+      button.setAttribute('aria-controls','noticeDialog');
+      const meta = box('feed-meta', feedBadge(row),
+        row.important ? node('span','重要','feed-flag') : null,
+        row.count > 1 ? node('small','合并 ' + row.count + ' 条') : null);
+      const title = node('strong',row.title);
+      if (row.unread) title.prepend(el('i',{className:'notice-dot',role:'img','aria-label':'未读'}));
+      const laterOn = row.snooze?.until > now;
+      const stamps = [row.date, row.due ? '截止 ' + row.due.date + ' ' + row.due.from : '',
+        laterOn ? fmt(row.snooze.until) + ' 提醒' : ''].filter(Boolean);
+      button.append(meta,title,node('small',stamps.join(' · ')));
+      const check = inp('checkbox','',{'aria-label':'选择 '+row.title,class:'feed-check'});
+      check.onchange = () => {
+        if (check.checked) picked.add(row.key);
+        else picked.delete(row.key);
+        syncChecked();
+      };
+      function action(glyph, name, active, click) {
+        const control = btn('',() => {
+          const keyboard = control.matches(':focus-visible');
+          const index = pageItems.indexOf(row);
+          click();
+          const replacement = feedArea.querySelectorAll('.feed-' + glyph)[index];
+          if (keyboard) (replacement || feedQuery).focus({preventScroll:true});
+          if (glyph === 'star' && !active && !reducedMotion() && replacement?.getAttribute('aria-pressed') === 'true') {
+            replacement.querySelector('.ic')?.animate?.(
+              [{transform:'scale(.65)'},{transform:'scale(1.36) rotate(-12deg)'},{transform:'none'}],
+              {duration:320,easing:'ease-out'});
+          }
+        },'feed-action feed-' + glyph);
+        control.append(icon(glyph));
+        control.title = name;
+        control.setAttribute('aria-label',name + ' · ' + row.title);
+        control.setAttribute('aria-pressed',String(active));
+        return control;
+      }
+      const starred = marked('feedStars',row), archived = marked('feedArchived',row);
+      const star = action('star', starred ? '取消星标' : '星标',starred,()=>update('feedStars',[row.key],starred));
+      const hide = action('archive', archived ? '取消归档' : '归档',archived,()=>update('feedArchived',[row.key],archived));
+      const later = action('bell', laterOn ? '取消提醒' : '一小时后提醒',laterOn,()=>snooze(row));
+      later.classList.add('feed-later');
+      const item = box('feed-row',check,button,box('feed-actions',star,later,hide));
+      if (row.key === feedSelection) {
+        button.setAttribute('aria-current','true');
+        item.classList.add('is-reading');
+      }
+      feedArea.append(item);
+    }
+    if (!rows.length) {
+      const connect = kind === 'mail' && !mailData;
+      const empty = box('feed-nothing',icon(connect ? 'mail' : 'search'),
+        node('strong',connect ? '连接学生邮箱后查看未读邮件' : '当前范围内没有消息'));
+      if (connect) empty.append(btn('前往校园收件箱',()=>showFeedChannel('campusInbox')));
+      else if (kind !== 'all' || feedQuery.value) empty.append(btn('查看全部消息',()=>filterFeed('all',true)));
+      feedArea.append(empty);
+    }
+    const changePage = step => {
+      closeEmbedded();
+      feedPage += step;
+      paintFeed();
+      feedArea.scrollTop = 0;
+      if (feedArea.getBoundingClientRect().top < 0) feed.scrollIntoView({block:'start'});
+    };
+    const prev = btn('上一页',()=>changePage(-1));
+    const next = btn('下一页',()=>changePage(1));
+    prev.prepend(icon('left'));
+    next.append(icon('right'));
     prev.disabled = feedPage <= 1;
     next.disabled = feedPage >= pages;
     feedPageBar.replaceChildren(prev,node('small',feedPage+' / '+pages),next);
     feedPageBar.hidden = pages === 1;
-    feedCount.textContent = '已加载 ' + rows.length + ' 条 · 每页 6 条。更多历史消息可在下方各来源中翻页。';
+    feed.classList.toggle('feed-empty',!rows.length && !prompt.hidden);
+    feed.classList.toggle('feed-short',rows.length > 0 && rows.length <= 3 && !prompt.hidden);
+    if (!prompt.hidden && rows.length) paintDigest(rows);
+    else prompt.replaceChildren();
   }
   feedPane.id = 'feedReader';
   const feedWords = inp('text','',{placeholder:'例如 奖学金 竞赛',maxlength:160,'aria-label':'订阅关键词'});
-  const subscription = el('details',{className:'desk-box'},[node('summary','关键词订阅'),
+  const subscription = box('feed-subscription',
     flex(feedWords,btn('保存订阅',()=>{
-      prefs.words=feedWords.value.trim();save();feedFilter.value=prefs.words?'keywords':'all';feedPage=1;paintFeed();
-    })),help('空格分隔，筛选已加载消息。开启校园通知提醒后也会使用这些关键词。星标和归档仅保存在本机，不会修改学校已读状态。')]);
-  subscription.ontoggle=()=>{if(subscription.open)feedWords.value=prefs.words||'';};
-  feed.append(flex(node('h2','消息中心'),feedQuery,feedFilter,feedSort,btn('变更时间线',()=>open('timeline'))),
-    subscription,feedCount,box('feed-columns',box('feed-left',feedArea,feedPageBar),feedPane));
+      prefs.words=feedWords.value.trim();
+      save();
+      toggleSubscription(false);
+      filterFeed(prefs.words ? 'keywords' : 'all');
+    },'primary')),help('多个关键词用空格分隔。订阅同时用于消息筛选和校园通知提醒。'));
+  subscription.id = 'feedSubscriptions';
+  const subscribe = btn('关键词订阅',()=>toggleSubscription(subscription.hidden));
+  subscribe.prepend(icon('bell'));
+  subscribe.setAttribute('aria-controls',subscription.id);
+  function toggleSubscription(on) {
+    subscription.hidden = !on;
+    subscribe.setAttribute('aria-expanded',String(on));
+    if (on) {
+      feedWords.value = prefs.words || '';
+      feedWords.focus();
+    }
+  }
+  toggleSubscription(false);
+  const changes = btn('变更时间线',()=>open('timeline'));
+  changes.prepend(icon('history'));
+  const search = box('feed-search',icon('search'),feedQuery);
+  const head = box('feed-toolbar',search,feedFilter,feedSort,subscribe,changes);
+  const feedShortcuts = box('feed-shortcuts',...quickFilters.map(f=>f.button));
+  const mobileNote = node('p','打开群发消息或邮件会同步已读，校园通知仅在本机标记。','feed-mobile-note');
+  feed.append(head,subscription,feedShortcuts,mobileNote,
+    box('feed-columns',box('feed-left',feedArea,feedPageBar),feedPane));
   feed.classList.add('desk-sensitive');
   for (const input of [feedFilter,feedQuery,feedSort]) input.oninput = () => {
+    closeEmbedded();
     feedPage = 1;
+    feedArea.scrollTop = 0;
     saveWorkspace();
     paintFeed();
   };
   function resetFeed() {
     feedPage = 1;
     feedQuery.value = '';
-    feedWords.value='';subscription.open=false;
+    feedWords.value = '';
+    toggleSubscription(false);
     feedSort.value = 'time';
     feedFilter.value = 'all';
     feedSelection = '';
     feedArea.replaceChildren();
+    feedPageBar.replaceChildren();
+    prompt.replaceChildren();
+    showFeedChannel('campusFeed');
   }
   function messageDates(title, body, date) {
     const bar = $('noticeActions');

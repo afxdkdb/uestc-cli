@@ -675,6 +675,7 @@ it('opens the selected inbox message and marks only that ID after portal confirm
       try {
         while (find('#btnRefresh').disabled) await tick();
         find('#nav-inbox').click();
+        find('.feed-channels [aria-controls=campusInbox]').click();
         rows()[0].click();
         if (!find('#noticeDialog').open || !find('#noticeBody').textContent.includes('正文11') ||
             !find('#messageOriginal').hidden || calls.length) throw Error('already read');
@@ -744,6 +745,7 @@ it('marks all inbox broadcasts after portal success, leaving mail, tasks and not
       try {
         while (find('#btnRefresh').disabled) await tick();
         find('#nav-inbox').click();
+        find('.feed-channels [aria-controls=campusInbox]').click();
         find('[data-filter=unread]').click();
         if (writes || button.disabled || !box.textContent.includes('较早消息') || count() !== '12条')
           throw Error('missing older unread messages');
@@ -816,6 +818,7 @@ it('marks all loaded notices read in both panels without changing inbox messages
         await loaded();
         check(1, 1);
         find('#nav-inbox').click();
+        find('.feed-channels [aria-controls=allNotices]').click();
         all.click();
         check(0, 0);
         brief.principal = null;
@@ -951,6 +954,7 @@ it('opens the selected notice, retries failed loads and ignores late responses',
         if (rows[1].querySelector('.notice-dot') || !rows[0].querySelector('.notice-dot'))
           throw Error('incorrect read state');
         find('#nav-inbox').click();
+        find('.feed-channels [aria-controls=allNotices]').click();
         const all = document.querySelectorAll('#inboxNoticesList button.notice');
         if (all[1].querySelector('.notice-dot')) throw Error('stale read state');
         all[2].click();
@@ -1643,10 +1647,11 @@ it('pages notices and broadcasts and marks mail only after visible preview and s
       const find=q=>document.querySelector(q),click=q=>find(q).click();
       const wait=()=>new Promise(resolve=>setTimeout(resolve,60));
       try{
-        await wait();click('#nav-inbox');
+        await wait();click('#nav-inbox');click('.feed-channels [aria-controls=allNotices]');
         if(document.querySelectorAll('#inboxNoticesList .notice').length!==5)throw Error('page size');
         click('#newsPager button:last-child');await wait();
         if(!find('#inboxNoticesList').textContent.includes('公告 6'))throw Error('notice page');
+        click('.feed-channels [aria-controls=campusInbox]');
         click('#messagePager button:last-child');await wait();
         if(!find('#inboxMessagesList').textContent.includes('历史群发'))throw Error('inbox page');
         click('#mailPanel button');find('#mailPanel input[type=password]').value='example';
@@ -2320,6 +2325,56 @@ it('separates degree credit progress from audit, filters gaps and updates GPA es
       {title:'1.1.1 专业方向',earnedCredits:'1',requiredCredits:'1',gapNote:'是'},
       {title:'1．1．2 选修方向',earnedCredits:'',requiredCredits:'',gapNote:''},
     ];
+  `);
+});
+
+it('keeps each inbox channel independent and filters loaded titles without sending read receipts', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=inbox]').click();
+    const view = field('view-inbox');
+    const channel = key => q('.feed-channels [aria-controls="'+key+'"]',view).click();
+    const quick = key => q('[data-feed-scope="'+key+'"]',view).click();
+    const list = () => view.querySelectorAll('.feed-row');
+    expect(view.querySelectorAll('.feed-channels button').length===6 && list().length===6,'six channels and page limit');
+    expect(q('.feed-highlight') && !field('noticeDialog').open,'passive digest');
+    q('.feed-organize input').click();
+    expect(!q('.feed-batch').hidden && view.querySelectorAll('.feed-check:checked').length===6,'page select');
+    button('批量星标',view).click();
+    quick('stars');
+    expect(list().length===6 && q('.feed-pages').hidden,'starred selection');
+    q('.feed-archive').click();
+    quick('archive');
+    expect(list().length===1,'archive filter');
+    q('.feed-archive').click();
+    expect(list().length===0 && q('#campusFeed.feed-empty .feed-nothing'),'restore from archive');
+    quick('unread');
+    const search = q('.feed-search input');
+    search.value='公告 7';
+    search.dispatchEvent(new Event('input'));
+    expect(list().length===1 && q('.feed-open').textContent.includes('公告 7'),'search in unread');
+    for (const id of ['campusInbox','allNotices','feedGraduate','feedLectures','feedPopular','campusFeed']) {
+      channel(id);
+      expect(view.querySelectorAll('.feed-channel:not([hidden])').length===1 && !field(id).hidden,'channel '+id);
+    }
+    expect(search.value==='公告 7' && list().length===1,'kept search');
+    expect(!requests.some(r=>['/api/notice/detail','/api/inbox/read','/api/mail/seen','/api/campus/hot'].includes(r)),'unexpected read');
+    q('.feed-highlight').click();
+    await ready(()=>field('noticeBody').textContent.includes('测试正文'),'read selected title');
+    expect(q('#noticeDialog:modal') && requests.filter(r=>r==='/api/notice/detail').length===1,'mobile dialog');
+    field('closeNotice').click();
+    expect(!field('noticeDialog').open && !list().length,'unread count');
+    q('[data-view=today]').click();
+    q('[data-target=allNotices]').click();
+    expect(!field('allNotices').hidden && field('campusFeed').hidden,'notice anchor');
+    q('[aria-controls=noticeMore]').click();
+    expect(!field('noticeMore').hidden,'advanced filters');
+    q('[data-view=today]').click();
+    q('#kpiStrip [data-go=inbox]').click();
+    expect(!field('campusInbox').hidden && field('allNotices').hidden,'inbox anchor');
+    expect(document.documentElement.scrollWidth<=innerWidth+1,'inbox horizontal overflow');
+  `,390,`
+    dashboard.brief.notices=Array.from({length:8},(_,i)=>({id:String(i+1),title:'公告 '+i,publishTime:'2026-12-23'}));
+    pages['/api/notice/detail']={id:'8',parts:[{text:'测试正文'}]};
   `);
 });
 
