@@ -12,17 +12,16 @@
 
 ## 各平台版本
 
-**想使用上图的新版界面？** Windows、Linux 和 macOS 可[从主分支运行](#从主分支安装)。Android 和 iOS 需要安装从对应源码构建的应用。刷新校园数据只更新内容，不会替换应用内置的界面。
+[**v2.1.0 正式版**](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 在各平台使用同一版校园控制台，包括分组导航、全局搜索、消息中心、成绩分析、按学期核对选课结果和智能学业规划。此版仅发布到 GitHub。请按设备选择安装包，并用发布页的 `SHA256SUMS.txt` 核对下载文件。
 
-| 平台 | 可下载的正式版 | 如何使用新版界面 |
+| 平台 | v2.1.0 下载 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | [v2.0.0 安装程序](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0) | 从主分支运行浏览器版。托盘和桌面组件另见[桌面启动器](#桌面启动器) |
-| 华为 HarmonyOS 4.2.0 / Android | [v2.0.0 APK](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0)，需支持 Android 应用 | 通过[Android 构建说明](scripts/android/README.md#从源码构建)生成新 APK，或等待新的正式包 |
-| Linux | [v2.0.0 命令行包](#使用-github-发布包)，无独立桌面安装包 | 从主分支构建，用本机浏览器打开控制台 |
-| macOS 13+ | [v1.3.1 通用 DMG](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.1)，支持 Apple Silicon 和 Intel | 从主分支运行浏览器版，或在 Mac 上[构建独立应用](#电脑独立应用) |
-| iOS 17+ | [v2.0.0 未签名 IPA](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0) | 按 [iOS 说明](scripts/ios/README.md#从源码构建)重新构建并签名 |
-
-版本对照截至 2026 年 12 月 25 日。[v2.0.0](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0) 未发布到 npm，也未附带 macOS DMG。此后[主分支的更新](https://github.com/itknow666/uestc-cli/compare/v2.0.0...36348615d834ad7968ce7c2e55b6e6dffc82e964)包括分组导航、日程和成绩改版、按学期核对选课结果及智能学业规划。下文以主分支功能为准。
+| Windows x64 | [安装程序](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-windows-x64-setup.exe) · [内嵌窗口版](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-windows-x64-embedded.zip) | 安装后从桌面打开，或解压后运行 [CampusLauncher](#windows-内嵌窗口) |
+| 华为 HarmonyOS 4.2.0 / Android | [签名 APK](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-android.apk) | 需支持 Android 应用，见[安装与更新](scripts/android/README.md) |
+| Linux x64 | [桌面包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-linux-x64.tar.gz) | 内置 Node.js，用本机浏览器打开，支持添加到应用菜单 |
+| macOS 13+ | [通用 DMG](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-macos-universal.dmg) | 支持 Apple Silicon 和 Intel，未公证 |
+| iOS 17+ | [未签名 IPA](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/Campus-unsigned.ipa) | ARM64 真机，安装前请按 [iOS 说明](scripts/ios/README.md)签名 |
+| 其他支持 Node.js 的电脑 | [命令行包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-cli-2.1.0.tgz) | 见[使用 GitHub 发布包](#使用-github-发布包) |
 
 同一份源码在不同设备上共用控制台。宽屏可用侧栏，手机用底部导航。Windows 系统托盘、全局快捷键和桌面课表仅随 Windows 启动器提供。各设备独立保存记录，换机时可用「加密备份与恢复」手动迁移。
 
@@ -56,11 +55,11 @@ node dist/bin/uestc.js ui
 
 - **试用界面**　把最后一行换成 `node dist/bin/uestc.js ui --demo`，无需登录学校账号。
 - **更新源码版**　在原终端按 Ctrl+C 停止服务。进入仓库的 `main` 分支，执行 `git pull --ff-only`，再从 `npm ci` 开始重复上面的步骤。可用 `git rev-parse --short HEAD` 核对源码提交。
-- **全局安装**　如需在任意目录使用 `uestc`，构建后运行 `npm pack`，再用 `npm install -g ./uestc-cli-2.0.0.tgz` 安装。文件名以 `npm pack` 输出为准。已有独立应用仍会运行其内置版本。
+- **全局安装**　如需在任意目录使用 `uestc`，构建后运行 `npm pack`，再用 `npm install -g ./uestc-cli-2.1.0.tgz` 安装。文件名以 `npm pack` 输出为准。已有独立应用仍会运行其内置版本。
 
 ### 手机独立应用
 
-**华为 HarmonyOS 4.2.0 和 Android**　从 [v2.0.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0) 下载 `uestc-campus-android.apk`。最低要求为 Android API 26，设备需支持安装 APK。仅支持原生鸿蒙应用的设备无法使用此包。安装后点击「成电校园」，选择账号登录或微信扫码，无需 Termux 或电脑。
+**华为 HarmonyOS 4.2.0 和 Android**　从 [v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 下载 `uestc-campus-android.apk`。最低要求为 Android API 26，设备需支持安装 APK。仅支持原生鸿蒙应用的设备无法使用此包。安装后点击「成电校园」，选择账号登录或微信扫码，无需 Termux 或电脑。
 
 APK 内置控制台。更新前请先备份重要记录，核对[安装包和签名](scripts/android/README.md)。自行构建的 APK 若签名不同，无法直接覆盖原应用。教务网页自动同步还需支持独立 WebView（API 28 及以上）。具体机型和系统 WebView 的兼容性以真机测试为准。
 
@@ -68,9 +67,19 @@ APK 内置控制台。更新前请先备份重要记录，核对[安装包和签
 
 ### 电脑独立应用
 
-**Windows x64 独立版**　可从 [v2.0.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0) 下载 `uestc-campus-2.0.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
+**Windows x64 独立版**　可从 [v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 下载 `uestc-campus-2.1.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
-**macOS 独立版**　支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [v1.3.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.1) 下载 `uestc-campus-1.3.1-macos-universal.dmg`，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
+**Linux x64 桌面版**　适用于能运行官方 Node.js 22 二进制文件的 glibc 系统。下载后在文件所在目录执行以下命令。`install.sh` 只安装到当前用户目录，启动后会用默认浏览器打开控制台。关闭启动终端或按 Ctrl+C 停止服务。
+
+```bash
+tar -xzf uestc-campus-2.1.0-linux-x64.tar.gz
+cd uestc-campus-2.1.0-linux-x64
+./install.sh
+```
+
+也可直接运行 `./campus`，或用 `./campus ui --demo` 试用。更新时先退出旧版，再从新解压目录运行安装脚本。
+
+**macOS 独立版**　支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 下载 `uestc-campus-2.1.0-macos-universal.dmg`，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
 
 Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证。若系统拦截，请先确认文件来源和同名 `.sha256` 校验值，再按 [Apple 的应用打开说明](https://support.apple.com/zh-cn/102445) 操作。
 
@@ -78,10 +87,10 @@ Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证�
 
 ### 使用 GitHub 发布包
 
-Windows、Linux 和 macOS 安装 Node.js 20+ 及 npm 后，可直接安装 [v2.0.0 命令行包](https://github.com/itknow666/uestc-cli/releases/tag/v2.0.0)。Linux 用户通过浏览器使用，无需 Windows 启动器。
+Windows、Linux 和 macOS 安装 Node.js 20+ 及 npm 后，可直接安装 [v2.1.0 命令行包](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0)。Linux 用户通过浏览器使用，无需 Windows 启动器。
 
 ```bash
-npm install -g https://github.com/itknow666/uestc-cli/releases/download/v2.0.0/uestc-cli-2.0.0.tgz
+npm install -g https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-cli-2.1.0.tgz
 uestc ui
 ```
 
@@ -594,14 +603,14 @@ npm ci
 npm run build
 python -m pip install pyinstaller==6.18.0 pywin32==311
 python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../release
-../release/uestc-campus-2.0.0-windows-x64-setup.exe --verify
+../release/uestc-campus-2.1.0-windows-x64-setup.exe --verify
 ```
 
 </details>
 
 ### Windows 内嵌窗口
 
-[v1.3.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v1.3.1) 提供 `uestc-campus-1.3.1-windows-x64-embedded.zip`。v2.0.0 的 Windows 下载项为安装程序，不含内嵌版 ZIP。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
+[v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 提供 `uestc-campus-2.1.0-windows-x64-embedded.zip`。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
 
 #### 从源码构建
 
@@ -638,11 +647,11 @@ npm run build
 
 可直接使用 [GitHub 发布包](#使用-github-发布包)的下载地址安装。需要最新功能时，请按[主分支安装步骤](#从主分支安装)构建。
 
-**为什么同样显示 2.0.0，界面却不同？**
+**为什么更新后仍然看见旧界面？**
 
 `uestc --version` 只显示包版本，无法区分同版本号下的不同提交。先看[各平台版本](#各平台版本)，核对启动的是独立应用、全局安装的 `uestc` 还是仓库里的 `node dist/bin/uestc.js ui`。使用源码版时先关闭旧服务，再从刚构建的目录启动。旧的离线 HTML 需重新导出。
 
-主分支 [3634861](https://github.com/itknow666/uestc-cli/commit/36348615d834ad7968ce7c2e55b6e6dffc82e964) 已有「成绩 → 学业规划中心 → 智能规划」。[全局搜索改版](https://github.com/itknow666/uestc-cli/pull/88) 属于另一项改动，在该提交中仍是原版搜索。
+v2.1.0 已包含「成绩 → 学业规划中心 → 智能规划」和新版全局搜索。若仍显示旧布局，请核对正在运行的安装目录，并重启对应设备上的应用。
 
 **浏览器提示缺少访问令牌，或返回 401，怎么办？**
 
