@@ -61,6 +61,59 @@ it('assistant requires separate opt-in, sends only current prompt, stops on insu
   assert.equal((await bot.request('one', owner, encode({ op: 'status' }))).configured, false);
 });
 
+it('checks only the saved account balance on demand without enabling chat or disclosing credentials', async () => {
+  const key = 'sk-' + randomBytes(20).toString('hex');
+  const config = { op: 'set', model: 'deepseek-flash', key, enabled: false };
+  const balance = encode({ op: 'balance' });
+  const cny = { currency: 'CNY', total_balance: '0.0075', granted_balance: '0.0075', topped_up_balance: '0' };
+  const usd = {
+    currency: 'USD',
+    total_balance: '11.80',
+    granted_balance: '1.80',
+    topped_up_balance: '10.00',
+  };
+  let response = Response.json({ is_available: true, balance_infos: [cny, usd], other: key });
+  let calls = 0;
+  const bot = createAssistant(async (url, init) => {
+    calls++;
+    assert.equal(url, 'https://api.deepseek.com/user/balance');
+    assert.equal(init?.method, 'GET');
+    assert.equal(init?.redirect, 'error');
+    assert.equal(new Headers(init?.headers).get('cache-control'), 'no-store');
+    assert.equal(init?.body, undefined);
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + key);
+    return response;
+  });
+  await bot.request('one', owner, encode(config));
+  await bot.request('two', owner, balance);
+  await assert.rejects(bot.request('one', 'wrong', balance));
+  assert.equal(calls, 0);
+  const data = await bot.request('one', owner, balance);
+  assert.ok('balances' in data);
+  assert.deepEqual(data.balances, [
+    { currency: 'CNY', total: '0.0075', paid: '0', granted: '0.0075' },
+    { currency: 'USD', total: '11.80', paid: '10.00', granted: '1.80' },
+  ]);
+  assert.equal(data.enabled, false);
+  assert.ok(!JSON.stringify(data).includes(key));
+  await bot.request('one', owner, encode({ ...config, enabled: true }));
+  response = Response.json({ is_available: true, balance_infos: [{ ...cny, total_balance: key }] });
+  const invalid = await bot.request('one', owner, balance);
+  assert.ok('reason' in invalid && invalid.enabled && !JSON.stringify(invalid).includes(key));
+  for (response of [
+    Response.json({ is_available: false, balance_infos: [] }),
+    new Response(null, { status: 402 }),
+  ]) {
+    const empty = await bot.request('one', owner, balance);
+    assert.ok('insufficientBalance' in empty && empty.insufficientBalance && !empty.enabled);
+  }
+  await bot.request('one', owner, encode({ op: 'forget' }));
+  const absent = await bot.request('one', owner, balance);
+  assert.equal(absent.configured, false);
+  assert.equal(calls, 4);
+  bot.clear();
+});
+
 it('desktop vault is encrypted, versioned, bound to the device and principal', () => {
   const dir = mkdtempSync(join(tmpdir(), 'campus-vault-'));
   try {

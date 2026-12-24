@@ -1,5 +1,33 @@
 import { AppError } from '../core/errors.js';
 
+// Keep the provider's decimal strings exact. Never pass through arbitrary response fields.
+function parseBalance(data: unknown) {
+  const { is_available, balance_infos } = (data ?? {}) as Record<string, unknown>;
+  if (
+    typeof is_available !== 'boolean' ||
+    !Array.isArray(balance_infos) ||
+    (is_available && !balance_infos.length) ||
+    balance_infos.length > 2
+  )
+    return;
+  const balances: { currency: 'CNY' | 'USD'; total: string; granted: string; paid: string }[] = [];
+  const amount = (v: unknown): v is string =>
+    typeof v === 'string' && v.length <= 32 && /^-?\d+(?:\.\d+)?$/.test(v);
+  for (const info of balance_infos) {
+    const { currency, total_balance: total, granted_balance: granted, topped_up_balance: paid } = info ?? {};
+    if (
+      (currency !== 'CNY' && currency !== 'USD') ||
+      balances.some((b) => b.currency === currency) ||
+      !amount(total) ||
+      !amount(granted) ||
+      !amount(paid)
+    )
+      return;
+    balances.push({ currency, total, granted, paid });
+  }
+  return { available: is_available, balances };
+}
+
 // No credentials or conversation history in the browser's persistent storage.
 // Isolate the optional API key by authenticated local session AND campus account.
 export function createAssistant(call: typeof fetch = fetch) {
@@ -69,19 +97,25 @@ export function createAssistant(call: typeof fetch = fetch) {
         configs.set(client, cfg);
         return state(cfg);
       }
+      const checking = req.op === 'balance';
       if (
-        req.op !== 'ask' ||
-        typeof req.question !== 'string' ||
-        !req.question.trim() ||
-        req.question.length > 1200
+        !checking &&
+        (req.op !== 'ask' ||
+          typeof req.question !== 'string' ||
+          !req.question.trim() ||
+          req.question.length > 1200)
       )
         throw invalid;
       const fallback = (reason: string, insufficientBalance = false) => ({
-        ...state(old), reason, insufficientBalance,
+        ...state(old),
+        reason,
+        insufficientBalance,
       });
-      if (!old?.enabled || !old.key) return fallback('当前使用本地问答');
-      if (old.busy) return fallback('上一条问题还在处理中');
+      if (!old?.key) return fallback(checking ? '请先保存 DeepSeek API 密钥' : '当前使用本地问答');
+      if (!checking && !old.enabled) return fallback('当前使用本地问答');
+      if (old.busy) return fallback('上一条请求还在处理中，请稍后再试');
       if (
+        !checking &&
         /(?:sk-[\w-]{8,}|密码[是为：:=]|验证码[是为：:=]|cookie\s*[:=]|bearer\s+|[?&]token=)/i.test(
           req.question
         )
@@ -90,26 +124,39 @@ export function createAssistant(call: typeof fetch = fetch) {
       const ctrl = (old.busy = new AbortController());
       const timer = setTimeout(() => ctrl.abort(), 18000);
       try {
-        const res = await call('https://api.deepseek.com/chat/completions', {
-          method: 'POST',
-          redirect: 'error',
-          signal: ctrl.signal,
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + old.key },
-          body: JSON.stringify({
-            model: old.model,
-            stream: false,
-            max_tokens: 750,
-            thinking: { type: 'disabled' },
-            messages: [
-              {
-                role: 'system',
-                content:
-                  '你是成电校园学习助手。用中文简明回答。你无法访问个人数据或代办校务，遇到学校时效信息提醒到官方渠道核实。不要索要密码、验证码或密钥。',
+        const authorization = 'Bearer ' + old.key;
+        const res = checking
+          ? await call('https://api.deepseek.com/user/balance', {
+              method: 'GET',
+              redirect: 'error',
+              signal: ctrl.signal,
+              headers: {
+                Authorization: authorization,
+                Accept: 'application/json',
+                'Cache-Control': 'no-store',
               },
-              { role: 'user', content: req.question.trim() },
-            ],
-          }),
-        });
+            })
+          : await call('https://api.deepseek.com/chat/completions', {
+              method: 'POST',
+              redirect: 'error',
+              signal: ctrl.signal,
+              headers: { 'Content-Type': 'application/json', Authorization: authorization },
+              body: JSON.stringify({
+                model: old.model,
+                stream: false,
+                max_tokens: 750,
+                thinking: { type: 'disabled' },
+                messages: [
+                  {
+                    role: 'system',
+                    content:
+                      '你是成电校园学习助手。用中文简明回答。你无法访问个人数据或代办校务，遇到学校时效信息提醒到官方渠道核实。不要索要密码、验证码或密钥。',
+                  },
+                  { role: 'user', content: req.question.trim() },
+                ],
+              }),
+            });
+        if (configs.get(client) !== old) return state(configs.get(client));
         if (!res.ok) {
           await res.body?.cancel().catch(() => {});
           if ([401, 402, 403].includes(res.status)) old.enabled = false;
@@ -123,6 +170,13 @@ export function createAssistant(call: typeof fetch = fetch) {
                   : 'DeepSeek 暂时不可用',
             res.status === 402
           );
+        }
+        if (checking) {
+          const result = parseBalance(await res.json().catch(() => null));
+          if (configs.get(client) !== old) return state(configs.get(client));
+          if (!result) return fallback('未收到有效的余额数据，请稍后重试');
+          if (!result.available) old.enabled = false;
+          return { ...state(old), balances: result.balances, insufficientBalance: !result.available };
         }
         const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
         const text = data?.choices?.[0]?.message?.content;
