@@ -1,3 +1,4 @@
+export { localElectionResults } from './selection.js';
 export {
   canAccessAuthModule,
   isAuthModule,

@@ -15,7 +15,7 @@ export async function handleEamsCommand(
   if (!action) {
     throw new AppError(
       'input',
-      '缺少 eams 子命令（sync / semesters / schedule / grades / gpa / exams / profile / classroom / plan / planner / courses / eval / textbooks / elect-log / restudy / payment）'
+      '缺少 eams 子命令（sync / semesters / schedule / grades / gpa / exams / profile / classroom / plan / planner / courses / eval / textbooks / elect-log / elect-results / restudy / payment）'
     );
   }
 
@@ -144,6 +144,11 @@ export async function handleEamsCommand(
 
   if (action === 'textbooks') {
     return eams.getTextbooks();
+  }
+
+  if (action === 'elect-results') {
+    const semesterId = getStringFlag(flags, 'semester');
+    return eams.getElectResults(semesterId ? { semesterId } : {});
   }
 
   if (action === 'elect-log') {

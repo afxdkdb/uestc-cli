@@ -7,7 +7,7 @@ export const queryControl = String.raw`
     'grad-notices':'研究生公告','lectures':'讲座','mooc-courses':'课程','mooc-todos':'课程待办','mooc-course':'课程详情',
     'flows':'办事服务','lib-seats':'图书馆座位','lib-rooms':'研讨间','resources':'资源','eval':'评教',
     'textbooks':'教材','apps':'校园应用','hot':'热门服务','calendar-holidays':'校历','elect-log':'选课记录',
-    'restudy':'重修','payment':'缴费','courses':'开课检索','grades.xlsx':'成绩导出','bills.xlsx':'流水导出'
+    'elect-results':'选课结果查询','restudy':'重修','payment':'缴费','courses':'开课检索','grades.xlsx':'成绩导出','bills.xlsx':'流水导出'
   };
   function stopQueries(parent) {
     for (const item of queries) if (!parent || item.parent === parent) item.controller.abort();

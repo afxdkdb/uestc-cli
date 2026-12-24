@@ -741,7 +741,8 @@ export async function startUiServer(
 
     if (req.method === 'GET' && url.pathname.startsWith('/api/campus/')) {
       const owner = deps.auth.getPrincipal();
-      const search = url.pathname === '/api/campus/courses' ? new AbortController() : undefined;
+      const search = ['/api/campus/courses', '/api/campus/elect-results'].includes(url.pathname)
+        ? new AbortController() : undefined;
       if (search) res.once('close', () => {
         if (!res.writableEnded) search.abort();
       });

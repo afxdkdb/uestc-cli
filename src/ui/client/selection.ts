@@ -1,3 +1,4 @@
+export { localElectionResults } from '../../modules/elect-results.js';
 import { draftProgress, remainingPlan, type PlanCourse } from './degree.js';
 import { parsePlannerSchedule, planCourses, type PlannerInput } from '../../modules/course-planner.js';
 
