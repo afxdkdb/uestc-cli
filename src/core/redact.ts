@@ -10,6 +10,7 @@ const SECRET_FIELD = /^(?:password|secret|passphrase|passwd|pwd|cardPassword|sav
 export const isSecretField = (key: string) => SECRET_FIELD.test(key);
 
 const SENSITIVE_KV_PATTERNS: ReadonlyArray<{ pattern: RegExp; replacement: string }> = [
+  { pattern: /\bsk-[A-Za-z0-9_-]{12,}/gi, replacement: '<redacted>' },
   {
     pattern: /\b(uestc_ui_token|CASTGC|JSESSIONID|iPlanetDirectoryPro|p_auth_token|MULTIFACTOR_BROWSER_FINGERPRINT|wengine_vpn_ticketwebvpn_uestc_edu_cn|route|SESSION|MOD_AUTH_CAS)=([^;\s,&"']+)/gi,
     replacement: '$1=<redacted>',

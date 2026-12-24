@@ -16,11 +16,16 @@ export const assistantView = String.raw`
     const heading = box(
       'helper-line',
       grip,
-      btn('设置', () => (settings.hidden = !settings.hidden)),
+      btn('设置', () => {
+        settings.hidden = !settings.hidden;
+        if (settings.hidden) key.value = '';
+      }),
       btn('收起', toggle)
     );
     const key = inp('password', '', {
-      autocomplete: 'new-password',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      autocapitalize: 'none',
       placeholder: 'DeepSeek API 密钥',
       'aria-label': 'DeepSeek API 密钥',
       maxlength: 240,
@@ -34,9 +39,7 @@ export const assistantView = String.raw`
         'deepseek-flash',
         'DeepSeek 模型'
       );
-    const note = help(
-      '密钥只在本机服务内存保留，最长两小时。启用后每次仅发送当前问题，可能产生费用。请勿输入隐私或口令。'
-    );
+    const note = help('请勿在问答中输入密钥或口令。');
     const checkBalance = btn('查询余额', queryBalance);
     const balanceInfo = el('div', { className: 'helper-balance', role: 'status', 'aria-live': 'polite' });
     const settings = box(
@@ -219,6 +222,23 @@ export const assistantView = String.raw`
         }
       }
     }
+    async function sealCredential(value, account) {
+      const data = new TextEncoder().encode(value);
+      try {
+        const { spki, label } = await apiPost('/api/assistant', { owner: account, op: 'prepare' });
+        const publicKey = await crypto.subtle.importKey(
+          'spki', Uint8Array.from(atob(spki), c => c.charCodeAt(0)), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']
+        );
+        const ciphertext = await crypto.subtle.encrypt(
+          { name: 'RSA-OAEP', label: new TextEncoder().encode(label) }, publicKey, data
+        );
+        return btoa(String.fromCharCode(...new Uint8Array(ciphertext)));
+      } catch {
+        throw Error('无法加密提交密钥，请重新打开控制台后再试');
+      } finally {
+        data.fill(0);
+      }
+    }
     async function configure(op) {
       clearBalance();
       const account = owner,
@@ -231,16 +251,27 @@ export const assistantView = String.raw`
         return;
       }
       const body = { owner, op };
-      if (op === 'set')
-        Object.assign(body, { key: key.value.trim(), enabled: use.checked, model: model.value });
+      const entered = op === 'set' ? key.value.trim() : '';
       key.value = '';
       try {
+        if (op === 'set') {
+          Object.assign(body, { enabled: use.checked, model: model.value });
+          if (entered) {
+            if (!/^sk-[A-Za-z0-9_-]{12,240}$/.test(entered)) throw Error('请检查 DeepSeek API 密钥格式');
+            note.textContent = '正在加密保存…';
+            body.sealed = await sealCredential(entered, account);
+            if (account !== owner || seq !== configSeq || !remoteAllowed()) return;
+          }
+        }
         const d = await apiPost('/api/assistant', body);
         if (account !== owner || seq !== configSeq) return;
         display(d);
         note.textContent =
-          (op === 'forget' ? '已移除密钥。' : op === 'set' ? '设置已保存。' : '') +
-          '密钥只在本机服务内存保留，最长两小时。启用后仅发送当前问题，可能产生费用。请勿输入隐私或口令。';
+          (op === 'forget' ? '已清除密钥。' : op === 'set' ? '设置已保存。' : '') +
+          (d.encrypted
+            ? (d.configured ? '密钥已在本机加密保存，更新后保留。' : '密钥将加密保存在本机。')
+            : '当前仅在会话内保留密钥，最长两小时。') +
+          '仅查余额或云端提问时向 DeepSeek 鉴权，提问可能产生费用。';
       } catch (e) {
         if (seq !== configSeq) return;
         display({});

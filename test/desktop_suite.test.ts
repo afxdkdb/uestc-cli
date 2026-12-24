@@ -1,10 +1,11 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, publicEncrypt } from 'node:crypto';
 import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ConfigStore } from '../src/core/config.js';
+import { sanitizeJsonValue } from '../src/core/output.js';
 import { createAssistant } from '../src/ui/assistant.js';
 import { desktopChannel } from '../src/ui/desktopService.js';
 import { academicQueue } from '../src/ui/tray.js';
@@ -12,6 +13,21 @@ import { academicQueue } from '../src/ui/tray.js';
 const principal = 'fixture',
   owner = 'uestc-campus-v1-' + createHash('sha256').update(principal).digest('base64');
 const encode = (arg: object) => Buffer.from(JSON.stringify({ owner, ...arg }));
+
+async function seal(bot: ReturnType<typeof createAssistant>, key: string, client = 'one') {
+  const result = await bot.request(client, owner, encode({ op: 'prepare' }));
+  assert.ok('spki' in result && 'label' in result);
+  assert.ok(typeof result.spki === 'string' && typeof result.label === 'string');
+  const sealed = publicEncrypt(
+    {
+      key: createPublicKey({ key: Buffer.from(result.spki, 'base64'), format: 'der', type: 'spki' }),
+      oaepHash: 'sha256',
+      oaepLabel: Buffer.from(result.label),
+    },
+    Buffer.from(key)
+  ).toString('base64');
+  return sealed;
+}
 
 it('assistant requires separate opt-in, sends only current prompt, stops on insufficient credit and isolates clients', async () => {
   let calls = 0,
@@ -29,12 +45,12 @@ it('assistant requires separate opt-in, sends only current prompt, stops on insu
     if (status !== 200) return new Response(null, { status });
     return Response.json({ choices: [{ message: { content: 'example' } }] });
   });
-  const set = { op: 'set', model: 'deepseek-flash', key, enabled: false };
+  const set = { op: 'set', model: 'deepseek-flash', enabled: false };
   const ask = encode({ op: 'ask', question: '课程学分怎么算' });
-  const config = await bot.request('one', owner, encode(set));
+  const config = await bot.request('one', owner, encode({ ...set, sealed: await seal(bot, key) }));
   assert.ok(!JSON.stringify(config).includes(key));
   await bot.request('one', owner, ask);
-  await bot.request('one', owner, encode({ ...set, key: '', enabled: true }));
+  await bot.request('one', owner, encode({ ...set, enabled: true }));
   await bot.request('two', owner, ask);
   await bot.request('one', owner, encode({ op: 'ask', question: '密码是example' }));
   assert.equal(calls, 0);
@@ -63,7 +79,7 @@ it('assistant requires separate opt-in, sends only current prompt, stops on insu
 
 it('checks only the saved account balance on demand without enabling chat or disclosing credentials', async () => {
   const key = 'sk-' + randomBytes(20).toString('hex');
-  const config = { op: 'set', model: 'deepseek-flash', key, enabled: false };
+  const config = { op: 'set', model: 'deepseek-flash', enabled: false };
   const balance = encode({ op: 'balance' });
   const cny = { currency: 'CNY', total_balance: '0.0075', granted_balance: '0.0075', topped_up_balance: '0' };
   const usd = {
@@ -84,7 +100,7 @@ it('checks only the saved account balance on demand without enabling chat or dis
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + key);
     return response;
   });
-  await bot.request('one', owner, encode(config));
+  await bot.request('one', owner, encode({ ...config, sealed: await seal(bot, key) }));
   await bot.request('two', owner, balance);
   await assert.rejects(bot.request('one', 'wrong', balance));
   assert.equal(calls, 0);
@@ -112,6 +128,67 @@ it('checks only the saved account balance on demand without enabling chat or dis
   assert.equal(absent.configured, false);
   assert.equal(calls, 4);
   bot.clear();
+});
+
+it('keeps desktop credentials encrypted across updates, isolates users, and requires a new opt-in', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'campus-credential-'));
+  try {
+    const device = randomBytes(32).toString('hex');
+    const credential = 'sk-' + randomBytes(20).toString('hex');
+    assert.equal(sanitizeJsonValue('error ' + credential), 'error <redacted>');
+    const setup = (secret = device, user = principal) => {
+      const channel = desktopChannel();
+      channel.receive('device ' + secret);
+      return channel.assistantStorage(new ConfigStore(dir), user);
+    };
+    let calls = 0;
+    const call: typeof fetch = async (url, init) => {
+      calls++;
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer ' + credential);
+      assert.equal(url, 'https://api.deepseek.com/user/balance');
+      return Response.json({ is_available: false, balance_infos: [] });
+    };
+    const bot = createAssistant(call);
+    const storage = setup();
+    const set = { op: 'set', enabled: true, model: 'deepseek-v4-pro' };
+    const request = encode({ ...set, sealed: await seal(bot, credential) });
+    assert.ok(!request.toString().includes(credential));
+    await assert.rejects(bot.request('one', owner, encode({ ...set, key: credential }), storage));
+    await assert.rejects(bot.request('other', owner, request, storage));
+    const saved = await bot.request('one', owner, request, storage);
+    assert.ok(saved.configured && saved.encrypted && saved.enabled);
+    assert.ok(!JSON.stringify(saved).includes(credential));
+    await assert.rejects(bot.request('one', owner, request, storage));
+    bot.clear();
+    assert.equal(readdirSync(dir).length, 1);
+    const path = join(dir, readdirSync(dir)[0]!);
+    const raw = readFileSync(path, 'utf8');
+    assert.ok(!raw.includes(credential) && !raw.includes(device));
+    assert.equal(setup(device, 'another').load(), null);
+    assert.throws(() => desktopChannel().assistantStorage(new ConfigStore(dir), principal).load());
+    const updated = createAssistant(call);
+    const wrong = setup(randomBytes(32).toString('hex'));
+    await assert.rejects(
+      updated.request('one', owner, encode({ ...set, sealed: await seal(updated, credential) }), wrong)
+    );
+    assert.equal(readFileSync(path, 'utf8'), raw);
+    const check = encode({ op: 'status' });
+    const restored = await updated.request('two', owner, check, setup());
+    assert.ok(restored.configured && !restored.enabled && restored.encrypted);
+    assert.equal(restored.model, set.model);
+    assert.ok(!JSON.stringify(restored).includes(credential));
+    await updated.request('two', owner, encode({ op: 'ask', question: 'test' }), setup());
+    assert.equal(calls, 0);
+    await updated.request('two', owner, encode({ op: 'balance' }), setup());
+    assert.equal(calls, 1);
+    await updated.request('two', owner, encode(set), setup());
+    await updated.request('one', owner, encode({ op: 'forget' }), setup());
+    assert.equal((await updated.request('two', owner, check, setup())).configured, false);
+    assert.equal(readdirSync(dir).length, 0);
+    updated.clear();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it('desktop vault is encrypted, versioned, bound to the device and principal', () => {
