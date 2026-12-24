@@ -151,8 +151,8 @@ export const assistantStyle = String.raw`
 .helper-symbol.blue {background:var(--sky);color:var(--sky-ink)}
 .helper-symbol.mint {background:var(--mint);color:var(--ok)}
 .helper-symbol.peach {background:var(--danger-soft);color:var(--danger)}
-.helper-symbol.sky {background:#e0f6fa;color:#147288}
-[data-theme=dark] .helper-symbol.sky {background:#193e4e;color:#90e1f2}
+.helper-symbol.sky {background:var(--cyan);color:var(--cyan-ink)}
+[data-theme=dark] .helper-symbol.sky {background:var(--cyan);color:var(--cyan-ink)}
 /* Conversations give space to long grade lists and keep the composer anchored. */
 .helper-thread.in-chat .helper-starters {order:1;display:block;flex:none;min-width:0;padding:4px var(--helper-gutter)}
 .in-chat .helper-prompts .helper-between,.in-chat .helper-prompt :is(.helper-symbol,.i-right) {display:none}
@@ -294,13 +294,17 @@ export const assistantStyle = String.raw`
 .helper-option {cursor:pointer}
 .helper-option input {
   appearance:none;-webkit-appearance:none;display:block;flex:none;cursor:pointer;
-  width:40px;height:24px;margin:0;background:#a1a9bf;border:none;border-radius:16px;padding:3px;
+  width:42px;height:24px;margin:0;background:color-mix(in srgb,var(--aux) 60%,var(--border));border:none;border-radius:16px;padding:3px;
+  transition:background-color var(--t-switch) var(--ease-out);
 }
 .helper-option input:checked {background:var(--action)}
 .helper-option input:before {
-  display:block;content:'';width:18px;height:18px;border-radius:50%;background:white;box-shadow:0 1px 4px #19234e30;
+  display:block;content:'';width:18px;height:18px;border-radius:50%;background:white;box-shadow:0 1px 4px rgba(25,33,59,.24);
+  transition:transform var(--t-switch) var(--ease-spring),width var(--t-tap) var(--ease-out);
 }
-.helper-option input:checked:before {transform:translateX(16px)}
+.helper-option input:active:before {width:22px}
+.helper-option input:checked:before {transform:translateX(18px)}
+.helper-option input:checked:active:before {transform:translateX(14px)}
 .helper-config :disabled {opacity:.65;cursor:default}
 .helper-key input,.helper-model select {
   border:1px solid var(--border);border-radius:10px;padding:8px;background:var(--surface-alt);

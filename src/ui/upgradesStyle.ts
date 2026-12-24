@@ -165,25 +165,16 @@ export const upgradesStyle = String.raw`
   font-variant-numeric: tabular-nums;
 }
 .grade-table .grade-score.low {
-  color: #c64542;
-  background: color-mix(in srgb, #e66a6c 10%, transparent);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 .grade-table .grade-score.high {
-  color: #007e61;
+  color: var(--ok);
   background: var(--mint);
 }
 .grade-table .grade-score.good {
-  color: #235fac;
+  color: var(--sky-ink);
   background: var(--sky);
-}
-[data-theme='dark'] .grade-table .grade-score.low {
-  color: #ff9894;
-}
-[data-theme='dark'] .grade-table .grade-score.good {
-  color: #95c9ff;
-}
-[data-theme='dark'] .grade-table .grade-score.high {
-  color: #6fdeb6;
 }
 .grade-table tr.fresh,
 .grade-table tr.new-mark {
@@ -364,14 +355,14 @@ export const upgradesStyle = String.raw`
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .view.active {
-    animation: campus-enter 0.22s ease-out;
-  }
   .kpi-val.changed {
-    animation: campus-enter 0.35s ease-out;
+    animation: campus-enter 0.35s var(--ease-out);
   }
   .tile.updating::after {
     animation: campus-load 1.2s linear infinite;
+  }
+  .distribution span {
+    transition: height var(--t-data) var(--ease-out), opacity var(--t-hover) var(--ease-out);
   }
   @keyframes campus-enter {
     from {

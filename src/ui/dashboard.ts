@@ -51,6 +51,7 @@ import { dashboardStyles } from './dashboard-styles.js';
 import { chargerStyle } from './chargerStyle.js';
 import { desktopCss, desktopRuntime } from './webAssets.js';
 import { gradeWidgets } from './gradeWidgets.js';
+import { motionRuntime } from './motion.js';
 import { clientRuntimeBundle } from './generated/clientRuntime.js';
 
 export interface StaticDashboardSnapshot {
@@ -284,6 +285,7 @@ ${desktop ? `<link rel="stylesheet" nonce="${nonce}" href="${desktopCss}">` : ''
   </div>
 </header>
 <main id="main" tabindex="-1" class="wrap" data-page="today">
+  ${staticSnapshot ? '' : `<div id="pullRefresh" class="ptr" aria-hidden="true"><div class="ptr-pill"><svg class="ptr-ring" viewBox="0 0 22 22"><circle class="ptr-track" cx="11" cy="11" r="8"/><circle class="ptr-arc" cx="11" cy="11" r="8"/><path class="ptr-check" d="M7.2 11.4l2.4 2.4 5.2-5.4"/></svg><span class="ptr-text">下拉刷新校园数据</span></div></div>`}
   <div class="hero">
     ${campus}
     ${staticSnapshot ? '' : '<button id="compactHero" type="button" aria-expanded="true">收起横幅</button>'}
@@ -645,6 +647,17 @@ ${staticSnapshot ? '' : deskModal}
     </div>
   </form>
 </dialog>
+<dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmDetail">
+  <div class="confirm-body">
+    <span class="confirm-icon">${icon('warning')}</span>
+    <h2 id="confirmTitle">确认操作</h2>
+    <p id="confirmDetail" class="meta"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn" id="confirmCancel">取消</button>
+      <button type="button" class="btn btn-danger" id="confirmOk">确认</button>
+    </div>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 ${dashboardTemplates}
 <script nonce="${nonce}">
@@ -698,9 +711,18 @@ ${bootstrapCode}
   }
 
   let toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, tone) {
     const t = document.getElementById('toast');
-    t.textContent = msg;
+    const inferred =
+      tone ||
+      (/失败|错误|无效|无法|未完成|中断|告急|拒绝/.test(msg)
+        ? 'err'
+        : /已更新|已标记|已下载|已复制|已完成|成功|已开始下载|已全部标为已读/.test(msg)
+          ? 'ok'
+          : 'info');
+    t.dataset.tone = inferred;
+    const sym = inferred === 'ok' ? 'check' : inferred === 'err' ? 'warning' : 'info';
+    t.replaceChildren(icon(sym), el('span', { text: msg }));
     t.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
@@ -931,6 +953,9 @@ ${bootstrapCode}
       if(pending) tile.classList.add('updating');
       tile.dataset.originalTitle = tile.title;
       target.append(tile);
+      if (!masked && !small) {
+        animateFigure(tile.querySelector('.kpi-val'), 'kpi:' + art, value, unit);
+      }
       desk?.markTile(tile,art);
       if (!masked) desk?.tileDetail(tile,art,value);
     }
@@ -1360,6 +1385,7 @@ ${bootstrapCode}
       const date = $('firstMonday').value;
       if (!date || new Date(date + 'T00:00:00Z').getUTCDay() !== 1) {
         exportStatus.textContent = '请选择第 1 周的周一。';
+        triggerErrorShake($('firstMonday'));
         $('firstMonday').focus();
         return;
       }
@@ -1367,10 +1393,13 @@ ${bootstrapCode}
     }
     const request = new AbortController();
     pendingDownload = request;
+    ensureActionRing(download);
+    setActionProgress(download, 0.25);
     updateExportButton();
     exportStatus.textContent = '';
     try {
       const response = await fetch(url, { signal: request.signal });
+      setActionProgress(download, 0.72);
       if (!response.ok) {
         const error = await response.json().catch(() => null);
         if (request.signal.aborted) return;
@@ -1383,6 +1412,7 @@ ${bootstrapCode}
       if (response.headers.get('content-type')?.split(';')[0] !== formats[format].mime)
         throw new Error('文件格式异常，请重新打开控制台');
       const blob = await response.blob();
+      setActionProgress(download, 1);
       if (request.signal.aborted || !dialog.open) return;
       if (!blob.size) throw new Error('没有可下载的内容');
       const filename = 'uestc-' + kind + '.' + format;
@@ -1391,10 +1421,14 @@ ${bootstrapCode}
       const skipped = Number(response.headers.get('X-Skipped-Events'));
       showToast(skipped ? '已跳过 ' + skipped + ' 条日期或时间不明的考试' : '已开始下载 ' + filename);
     } catch (err) {
-      if (!request.signal.aborted) exportStatus.textContent = err.message;
+      if (!request.signal.aborted) {
+        exportStatus.textContent = err.message;
+        triggerErrorShake(download);
+      }
     } finally {
       if (pendingDownload === request) {
         pendingDownload = null;
+        setActionProgress(download, null);
         updateExportButton();
       }
     }
@@ -1577,25 +1611,38 @@ ${bootstrapCode}
   const navButtons = Array.from($('mainNav').querySelectorAll('button'));
 
   const navInk = el('i', {className:'nav-ink','aria-hidden':'true'});
+  let lastNavIndex = 0;
   function moveInk(tab, from) {
     if (navInk.parentNode === tab) return;
     navInk.getAnimations?.().forEach(a=>a.cancel());
-    tab.append(navInk);
+    tab.prepend(navInk);
     $('mainNav').classList.add('has-ink');
     if (!from || !navInk.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const to = navInk.getBoundingClientRect();
     if (!from.width || !to.width) return;
+    const vertical = getComputedStyle($('mainNav')).flexDirection === 'column';
+    if (vertical) {
+      const dy = from.top - to.top + (from.height - to.height) / 2;
+      navInk.animate([
+        { transform: 'translateY(' + dy + 'px) scaleY(' + (from.height / to.height) + ')' },
+        { transform: 'translateY(' + (dy * 0.28) + 'px) scaleY(1.12)', offset: 0.45 },
+        { transform: 'none' }
+      ], { duration: 280, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' });
+      return;
+    }
     const dx = from.left - to.left + (from.width - to.width)/2;
     navInk.animate([
       {transform:'translateX('+dx+'px) scaleX('+(from.width/to.width)+')'},
-      {transform:'translateX('+(dx*.42)+'px) scaleX(1.35)',offset:.43},
-      {transform:'translateX('+(-Math.sign(dx)*3)+'px) scaleX(.94)',offset:.8},
+      {transform:'translateX('+(dx*.34)+'px) scaleX(1.18)',offset:.42},
       {transform:'none'}
-    ],{duration:300,easing:'cubic-bezier(.24,.64,.32,1)'});
+    ],{duration:280,easing:'cubic-bezier(0.34, 1.56, 0.64, 1)'});
   }
   function navigate(key, anchor, scroll = true) {
     const tab = navButtons.find((b) => b.dataset.view === key);
     if (!tab) return;
+    const nextIndex = navButtons.indexOf(tab);
+    const dir = nextIndex === lastNavIndex ? 'none' : nextIndex > lastNavIndex ? 'forward' : 'back';
+    lastNavIndex = nextIndex;
     const inkStart = navInk.isConnected ? navInk.getBoundingClientRect() : null;
     desk?.routeTo(key, scroll);
     $('main').dataset.page = key;
@@ -1606,8 +1653,13 @@ ${bootstrapCode}
       btn.tabIndex = btn === tab ? 0 : -1;
       btn.setAttribute('aria-selected', btn === tab ? 'true' : 'false');
     });
-    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + key));
+    document.querySelectorAll('.view').forEach((v) => {
+      const on = v.id === 'view-' + key;
+      if (on) v.dataset.dir = dir;
+      v.classList.toggle('active', on);
+    });
     moveInk(tab, inkStart);
+    requestAnimationFrame(syncAllLeafGroups);
     pageFeatures(key);
     updateHero();
     if (key !== 'schedule') desk?.expandWeek(false);
@@ -1698,6 +1750,8 @@ ${bootstrapCode}
   function setTheme(next) {
     const dark = next === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', dark ? '#171a2b' : '#f6f7fc');
     $('campusIcon').href = $('emblem-' + document.documentElement.dataset.theme).src;
     $('btnTheme').replaceChildren(icon(dark ? 'sun' : 'moon'));
     $('btnTheme').title = dark ? '切换浅色模式' : '切换深色模式';
@@ -1821,7 +1875,7 @@ ${bootstrapCode}
 
   const resultTimers = new WeakMap();
   async function refresh(type) {
-    if (busy || pendingMessageReads.size || (state.isStatic && type !== 'init')) return;
+    if (busy || pendingMessageReads.size || (state.isStatic && type !== 'init')) return 'skipped';
     setBusy(true);
     if (type === 'sync' && desk?.phoneConnected()) {
       setBusy(false);
@@ -1831,6 +1885,8 @@ ${bootstrapCode}
     const trigger = $(key);
     clearTimeout(resultTimers.get(trigger));
     trigger.removeAttribute('data-result');
+    ensureActionRing(trigger);
+    setActionProgress(trigger, type === 'init' ? null : 0.22);
     trigger.setAttribute('aria-busy', 'true');
     $('problem').hidden = true;
     delete $('problem').dataset.module;
@@ -1862,14 +1918,21 @@ ${bootstrapCode}
         $('problem').hidden = false;
       }
       if (type === 'refresh' && !data.local) await desk?.refreshMailbox();
-      if(data.local && desk.moduleErrors.size) note = (note?note+'。':'')+'部分数据未更新，可单独重试';
       const partial = warning || (data.local ? desk.moduleErrors.size : data.brief?.degraded?.length);
-      if (type !== 'init' && !partial && !state.mode && state.health === 'active') {
+      const result = partial ? 'partial' : state.mode === 'offline' ? 'offline'
+        : state.health === 'active' ? 'updated' : 'unavailable';
+      if (type !== 'init' && result === 'updated' && !state.mode) {
+        setActionProgress(trigger, 1);
         trigger.setAttribute('data-result','ok');
-        resultTimers.set(trigger,setTimeout(()=>trigger.removeAttribute('data-result'),1500));
+        resultTimers.set(trigger,setTimeout(()=>{trigger.removeAttribute('data-result');setActionProgress(trigger,null);},1600));
       }
-      if (type !== 'init') showToast(note || (partial ? '部分数据未更新，请查看提示' : '校园数据已更新'));
+      if (type !== 'init') {
+        if (result !== 'updated' && !warning && note) note += '。' + refreshLabels[result];
+        showToast(note || refreshLabels[result], result === 'updated' ? 'ok' : 'info');
+      }
+      return result;
     } catch (e) {
+      triggerErrorShake(trigger);
       if (!state.brief) {
         $('main').classList.add('failed');
         $('hdrMeta').textContent = '数据暂时不可用';
@@ -1889,12 +1952,14 @@ ${bootstrapCode}
         if (!schoolPort) desk.syncFeedback(syncResult, !syncResult);
         academicHelp($('problem'), e);
       }
-      if (state.brief) showToast('更新未完成，仍显示上次数据。');
+      if (state.brief) showToast(refreshLabels.failed, 'err');
+      return 'failed';
     } finally {
       setBusy(false);
       $('loading').hidden = true;
       $('main').classList.remove('loading');
       $(key).removeAttribute('aria-busy');
+      if (!$(key).hasAttribute('data-result')) setActionProgress($(key), null);
       $('status').textContent = '';
     }
   }
@@ -2107,6 +2172,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
+  ${motionRuntime}
   ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);

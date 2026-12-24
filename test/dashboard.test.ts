@@ -1938,6 +1938,70 @@ function exerciseWorkspace(code: string, width = 1440, setup = '') {
     'workspace passed', ['--window-size='+width+',900','--virtual-time-budget=6000']);
 }
 
+it('applies custom filters immediately and keeps keyboard navigation in the active dialog', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('#mainNav [data-view="inbox"]').click();
+    const filter = field('feedFilter');
+    await ready(()=>q('#feedFilter ~ .cselect-trigger') && q('#campusFeed .feed-row'), 'feed not ready');
+    const events = [];
+    for (const type of ['input','change']) filter.addEventListener(type, () => events.push(type));
+    filter.nextElementSibling.click();
+    q('#feedFilter ~ .cselect-menu [data-value="mail"]').click();
+    expect(filter.value==='mail' && events.join()==='input,change', 'filter events');
+    expect(!q('#campusFeed .feed-row'), 'stale notices in mail filter');
+
+    q('#mainNav [data-view="today"]').click();
+    q('button[data-desk="room"]').click();
+    const selector = '#campusDesk select[aria-label="结束节次"]';
+    await ready(()=>q(selector + ' ~ .cselect-trigger'), 'room form not ready');
+    const period = q(selector);
+    const trigger = period.nextElementSibling;
+    const menu = field(trigger.getAttribute('aria-controls'));
+    const key = key => trigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    await delay(450);
+    key('Enter');
+    await delay(300);
+    const anchor = trigger.getBoundingClientRect(), list = menu.getBoundingClientRect();
+    expect(list.width>0 && Math.abs(anchor.left-list.left)<6 && list.right<=innerWidth, 'misplaced room menu');
+    key('ArrowDown');
+    expect(field(trigger.getAttribute('aria-activedescendant')).dataset.value==='3', 'missing active period');
+    key('Enter');
+    expect(period.value==='3' && trigger.getAttribute('aria-expanded')==='false', 'keyboard selection');
+    key('Enter');
+    expect(!key('Escape') && field('campusDesk').open && trigger.getAttribute('aria-expanded')==='false',
+      'escape should only dismiss the menu');
+  `, 2560);
+});
+
+it('reports failed, partial and successful pull refreshes separately', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    const indicator = field('pullRefresh');
+    const send = (type, y) => {
+      const event = new Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperty(event,'touches',{value:y?[{clientX:110,clientY:y}]:[]});
+      field('main').dispatchEvent(event);
+    };
+    const pull = async (status, message) => {
+      await ready(()=>!indicator.classList.contains('active'), 'previous pull still visible');
+      window.scrollTo(0,0);
+      send('touchstart',80);
+      send('touchmove',400);
+      send('touchend',0);
+      await ready(()=>indicator.classList.contains(status), 'missing outcome ' + message);
+      expect(indicator.textContent.includes(message), 'incorrect refresh text ' + indicator.textContent);
+      expect(indicator.classList.contains('done') === (status==='done'), 'incorrect success mark');
+    };
+    const fetchDemo = window.fetch;
+    window.fetch = async () => { throw Error('offline'); };
+    await pull('incomplete','更新未完成');
+    window.fetch = fetchDemo;
+    dashboard.brief.degraded = ['power(unavailable)'];
+    await pull('incomplete','部分数据未更新');
+    dashboard.brief.degraded = [];
+    await pull('done','校园数据已更新');
+  `, 390);
+});
+
 it('keeps week, month and filters across reloads and locates the next class on mobile', {skip:!browser}, () => {
   exerciseWorkspace(`
     if (!sessionStorage.getItem('again')) {

@@ -677,14 +677,14 @@ class TrayPanel:
     """DPI-aware tray flyout. All real actions go through Campus.command."""
     profile_colors = (('purple', 'lilac'), ('blue', 'sky'), ('green', 'mint'))
     palettes = (
-        dict(bg='#ffffff', wash='#efedff', text='#19213b', sub='#596580', rule='#e6e9f4', hover='#eef0fc',
-             soft='#f5f6fc', action='#6253de', active='#5042c3', purple='#5949cb', lilac='#eeeaff',
-             blue='#2966ba', sky='#e6f2ff', green='#137d69', mint='#dff7ef', amber='#99600c',
-             sun='#fff4d9', red='#bf4054', off='#bac3d5', rose='#ffeaef', danger='#c83453', pressed='#ae2443'),
-        dict(bg='#202336', wash='#353455', text='#f1f3ff', sub='#b4bedb', rule='#393f5a', hover='#373950',
-             soft='#2b3046', action='#6855d9', active='#7867e5', purple='#c2b5ff', lilac='#393455',
-             blue='#9fcaff', sky='#283c59', green='#72e2bd', mint='#1b413f', amber='#ffda87',
-             sun='#493a27', red='#ffacb7', off='#626e89', rose='#502f43', danger='#c83453', pressed='#ae2443')
+        dict(bg='#ffffff', wash='#efecff', text='#19213b', sub='#596580', rule='#e6e9f4', hover='#f2f4fb',
+             soft='#f6f7fc', action='#6755df', active='#5042c3', purple='#5042c3', lilac='#efecff',
+             blue='#2966ba', sky='#e6f3ff', green='#137d69', mint='#e0f8ef', amber='#ad6800',
+             sun='#fff4d6', red='#c83453', off='#8792ab', rose='#ffe9ef', danger='#c83453', pressed='#ad2643'),
+        dict(bg='#202336', wash='#2e2b4e', text='#f1f3ff', sub='#b4bedb', rule='#393f5a', hover='#323750',
+             soft='#2b3046', action='#6755df', active='#7968eb', purple='#a99aff', lilac='#2e2b4e',
+             blue='#99c8ff', sky='#1e3454', green='#6ce0be', mint='#183a38', amber='#ffd37a',
+             sun='#3e321f', red='#ff94a8', off='#697493', rose='#442537', danger='#c83453', pressed='#ad2643')
     )
     # Segoe Fluent Icons and its Windows 10 counterpart share these code points.
     icons = dict(calendar='\ue787', sync='\ue895', settings='\ue713', update='\ue72c',
@@ -1248,16 +1248,16 @@ class Timetable:
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title('成电校园 · 桌面课表')
-        self.root.configure(bg='#f5f6fe')
+        self.root.configure(bg='#f6f7fc')
         self.root.resizable(False, False)
         self.root.protocol('WM_DELETE_WINDOW', self.root.withdraw)
         self.root.bind('<Escape>', lambda _: self.root.withdraw())
         self.root.bind('<Double-Button-1>', lambda _: campus.command(1))
-        self.heading = tk.Label(self.root, bg='#f5f6fe', fg='#242950', font=('Microsoft YaHei UI', 12, 'bold'))
+        self.heading = tk.Label(self.root, bg='#f6f7fc', fg='#19213b', font=('Microsoft YaHei UI', 12, 'bold'))
         self.heading.pack(anchor='w', padx=16, pady=12)
-        self.content = tk.Frame(self.root, bg='#f5f6fe')
+        self.content = tk.Frame(self.root, bg='#f6f7fc')
         self.content.pack(fill='x', padx=12)
-        tk.Button(self.root, text='打开成电校园', bg='#e9e6ff', fg='#4839b9',
+        tk.Button(self.root, text='打开成电校园', bg='#efecff', fg='#5042c3',
                   relief='flat', command=lambda: campus.command(1)).pack(padx=12, pady=12, fill='x', ipady=5)
         self.previous = None
 
@@ -1341,14 +1341,14 @@ class Timetable:
         for child in self.content.winfo_children():
             child.destroy()
         def row(text, bg):
-            tk.Label(self.content, text=text, bg=bg, fg='#222d50', font=('Microsoft YaHei UI', -font),
+            tk.Label(self.content, text=text, bg=bg, fg='#19213b', font=('Microsoft YaHei UI', -font),
                      width=34, wraplength=wrap, padx=pad+3, pady=pad, justify='left', anchor='w').pack(fill='x', pady=3)
         for ts, end, kind, text in rows:
             start = datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
             stop = datetime.datetime.fromtimestamp(end/1000, BEIJING).strftime('–%H:%M') if end > ts else ''
             mins = math.ceil((ts-now)/60000)
             left = '进行中' if mins <= 0 else f'{mins//60} 时 {mins%60} 分后' if mins >= 60 else f'{mins} 分后'
-            color = '#ddf7ec' if mins <= 0 else '#fff2ce' if kind == '考试' else '#e2f1ff'
+            color = '#e0f8ef' if mins <= 0 else '#fff4d6' if kind == '考试' else '#e6f3ff'
             row(f'{kind} · {start}{stop} · {left}\n{text}', color)
         if self.campus.masked:
             row('隐私保护已开启', '#ffffff')
@@ -1360,13 +1360,13 @@ class Timetable:
             if '余额' in self.parts and agenda.balance:
                 meters.append('余额 ¥' + agenda.balance)
             if meters:
-                row('上次刷新 · ' + '    '.join(meters), '#eae5ff')
+                row('上次刷新 · ' + '    '.join(meters), '#efecff')
             if '待办' in self.parts:
-                row(f'今日待办  {agenda.tasks} 项', '#ddf7ec')
+                row(f'今日待办  {agenda.tasks} 项', '#e0f8ef')
             if '班车' in self.parts:
                 bus = min((r for r in agenda.events if r[0]=='班车' and r[1]>now), key=lambda r:r[1],default=None)
                 if bus:
-                    row('班车 ' + datetime.datetime.fromtimestamp(bus[1]/1000, BEIJING).strftime('%m/%d %H:%M ') + bus[2], '#fff2ce')
+                    row('班车 ' + datetime.datetime.fromtimestamp(bus[1]/1000, BEIJING).strftime('%m/%d %H:%M ') + bus[2], '#fff4d6')
         if not agenda.details or (not rows and self.parts.intersection(['上课','考试'])):
             row('最近同步的课表中暂无待上课程或考试' if agenda.details else
                 '打开控制台，在偏好中开启托盘详情。\n隐私模式下不显示课程和考试。', '#ffffff')

@@ -213,7 +213,12 @@ export const personalize = String.raw`
         academic: '清空当前账号本机课表、考表及校历校正',
         power: '清空本机所有宿舍用电历史（含其他账号的记录）',
       };
-      if (!confirm(msg[area] + '？此操作无法撤销。')) return;
+      const titlesMap = {
+        browser: '清空浏览器本地数据？',
+        academic: '清空本机教务缓存？',
+        power: '清空本机用电历史？',
+      };
+      if (!(await askConfirm(titlesMap[area] || '确认清空？', msg[area] + '。此操作无法撤销。', '确认清空', true))) return;
       try {
         if (area === 'browser') {
           indexed.clear();
@@ -240,7 +245,7 @@ export const personalize = String.raw`
           owner &&
           account === owner &&
           file.isConnected &&
-          confirm('覆盖外观与个人偏好？保留日程、收藏、提醒授权和本地课程。')
+          (await askConfirm('导入外观与偏好设置？', '将覆盖外观与个人偏好，同时保留日程、收藏、提醒授权和本地课程。', '确认导入', false))
         )
           apply(backup.appearance, { ...prefs, ...backup.options });
       } catch (e) {

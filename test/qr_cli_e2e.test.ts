@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { linkFixture, sentinelFile } from './helpers/link-fixture.js';
 import { getCalendarOutput } from '../src/cli/args.js';
 import { AppError } from '../src/core/errors.js';
 import { ConfigStore } from '../src/core/config.js';
@@ -301,22 +302,23 @@ describe('core/qr + CLI E2E + postinstall', () => {
       assert.equal(fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'uestc-cli', 'SKILL.md')), true);
 
       // 3) Symlink target file AND ancestor symlink directory are skipped safely
-      const outside = path.join(fakeHome, 'do-not-overwrite.txt');
-      fs.writeFileSync(outside, 'ORIGINAL');
+      const outside = sentinelFile(fakeHome, 'do-not-overwrite.txt', 'ORIGINAL');
       const claudeSkill = path.join(fakeHome, '.claude', 'skills', 'uestc-cli', 'SKILL.md');
       fs.unlinkSync(claudeSkill);
-      fs.symlinkSync(outside, claudeSkill);
+      linkFixture(outside, claudeSkill);
 
       const outsideDir = path.join(fakeHome, 'outside-dir');
       fs.mkdirSync(outsideDir);
       const agentsSkillsDir = path.join(fakeHome, '.agents', 'skills');
       fs.rmSync(agentsSkillsDir, { recursive: true, force: true });
-      fs.symlinkSync(outsideDir, agentsSkillsDir, 'dir');
+      linkFixture(outsideDir, agentsSkillsDir, 'dir');
 
       execFileSync(process.execPath, [POSTINSTALL_JS], {
         env: localEnv,
       });
       assert.equal(fs.readFileSync(outside, 'utf8'), 'ORIGINAL');
+      assert.ok(fs.lstatSync(claudeSkill).isSymbolicLink());
+      assert.ok(fs.lstatSync(agentsSkillsDir).isSymbolicLink());
       assert.equal(fs.existsSync(path.join(outsideDir, 'uestc-cli', 'SKILL.md')), false);
     } finally {
       fs.rmSync(fakeHome, { recursive: true, force: true });

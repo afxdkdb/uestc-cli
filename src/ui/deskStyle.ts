@@ -284,20 +284,13 @@ html.private .mail-connect input[type='text'] {
 #campusDesk[open] {
   display: flex;
   flex-direction: column;
-  animation: desk-pop 0.2s ease-out;
 }
 #campusDesk::backdrop {
-  background: #15183966;
-  backdrop-filter: blur(4px);
+  background: rgba(25, 33, 59, 0.34);
+  backdrop-filter: blur(6px);
 }
 body:has(#campusDesk[open]) {
   overflow: hidden;
-}
-@keyframes desk-pop {
-  from {
-    opacity: 0.7;
-    transform: translateY(9px);
-  }
 }
 .desk-head {
   padding: 14px 22px;
@@ -385,8 +378,47 @@ body:has(#campusDesk[open]) {
 }
 #deskContent input[type='checkbox'],
 .desk-flex input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  border: 0;
+  padding: 2px;
+  background: color-mix(in srgb, var(--aux) 55%, var(--border));
+  cursor: pointer;
+  flex: none;
+  transition: background-color var(--t-switch) var(--ease-out);
+}
+#deskContent input[type='checkbox']::before,
+.desk-flex input[type='checkbox']::before {
+  content: '';
+  display: block;
   width: 18px;
   height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(25, 33, 59, 0.24);
+  transition:
+    transform var(--t-switch) var(--ease-spring),
+    width var(--t-tap) var(--ease-out);
+}
+#deskContent input[type='checkbox']:checked,
+.desk-flex input[type='checkbox']:checked {
+  background: var(--action);
+}
+#deskContent input[type='checkbox']:active::before,
+.desk-flex input[type='checkbox']:active::before {
+  width: 22px;
+}
+#deskContent input[type='checkbox']:checked::before,
+.desk-flex input[type='checkbox']:checked::before {
+  transform: translateX(18px);
+}
+#deskContent input[type='checkbox']:checked:active::before,
+.desk-flex input[type='checkbox']:checked:active::before {
+  transform: translateX(14px);
 }
 #deskContent input[type='search'],
 .desk-flex input[type='search'] {
@@ -870,6 +902,7 @@ body:has(#campusDesk[open]) {
 #nowStrip progress::-webkit-progress-value {
   background: var(--ok);
   border-radius: 9px;
+  transition: width var(--t-data) var(--ease-out);
 }
 #deskNoticeFilters input[type='date'] {
   max-width: 145px;
