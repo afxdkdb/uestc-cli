@@ -85,6 +85,7 @@ interface StationGroup {
   freeSum: number;
 }
 
+const REFRESH_INTERVAL_MS = 1_000;
 const TILE_SIZE = 256;
 const MIN_ZOOM = 14;
 const MAX_ZOOM = 18;
@@ -275,11 +276,17 @@ export function initCharger(): void {
   };
 
   const demo = root.dataset.demo === 'true';
-  const preference = demo ? 'charger-campus-demo' : 'charger-campus';
-  let campus: Campus = 'qsh';
-  try {
-    if (localStorage.getItem(preference) === 'sh') campus = 'sh';
-  } catch { /* Storage may be disabled in a WebView. */ }
+  // Keep the existing campus key. A demo must not change the real dashboard's preferences.
+  const campusKey = demo ? 'charger-campus-demo' : 'charger-campus';
+  const refreshKey = demo ? 'charger-auto-refresh-demo' : 'charger-auto-refresh';
+  function readSetting(key: string): string | null {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function remember(key: string, value: string): void {
+    try { localStorage.setItem(key, value); } catch { /* WebViews may only support in-memory choices. */ }
+  }
+  let campus: Campus = readSetting(campusKey) === 'sh' ? 'sh' : 'qsh';
+  let autoRefresh = readSetting(refreshKey) !== 'false';
   let campusVersion = 0;
   const campusName = () => CAMPUS_LABELS[campus];
   const source = demo ? '演示模式 · 模拟数据' : '闪开来电';
@@ -290,7 +297,6 @@ export function initCharger(): void {
   let stationSort: StationSort = 'free';
   let outletSort: OutletSort = 'serial';
   let searchQuery = '';
-  let autoRefresh = false;
   let darkTilesManual: boolean | null = null;
   const isGlobalDark = () => document.documentElement.dataset.theme === 'dark';
   const isDarkTiles = () => (darkTilesManual !== null ? darkTilesManual : isGlobalDark());
@@ -351,9 +357,8 @@ export function initCharger(): void {
 
   const btnAuto = el('button', 'chg-btn chg-auto', '自动刷新');
   btnAuto.setAttribute('role', 'switch');
-  btnAuto.setAttribute('aria-checked', 'false');
-  btnAuto.setAttribute('aria-label', '自动刷新，每 30 秒更新一次');
-  btnAuto.title = '在此页面每 30 秒自动刷新';
+  btnAuto.setAttribute('aria-label', '自动刷新，每 1 秒更新一次');
+  btnAuto.title = '仅在充电站页面可见时每 1 秒刷新';
   btnAuto.append(el('span', 'chg-track'));
   btnAuto.type = 'button';
   const btnRefresh = el('button', 'chg-btn primary');
@@ -1116,7 +1121,8 @@ export function initCharger(): void {
       lastFee: outlet.fee,
       lastUsedMin: outlet.usedMin,
     };
-    setAutoRefresh(true);
+    // Choosing an outlet must not override an explicit pause.
+    renderTracker();
     renderDetailView();
   }
 
@@ -1232,9 +1238,10 @@ export function initCharger(): void {
         if (o.status === 2) {
           const isMine = !tracked?.done && tracked?.stationId === station.stationId && tracked?.outletNo === o.outletNo;
           const myBtn = el('button', `chg-my-btn${isMine ? ' active' : ''}`);
-          myBtn.append(chgIcon('bolt', 14), document.createTextNode(isMine ? ' 监控中' : ' 我的插座'));
+          const label = isMine ? (autoRefresh ? '监控中' : '已暂停') : '我的插座';
+          myBtn.append(chgIcon('bolt', 14), document.createTextNode(' ' + label));
           myBtn.type = 'button';
-          myBtn.setAttribute('aria-label', (isMine ? '监控中' : '我的插座') + ' · 插座 ' + o.serial);
+          myBtn.setAttribute('aria-label', label + ' · 插座 ' + o.serial);
           myBtn.disabled = isMine || !o.outletNo;
           myBtn.addEventListener('click', () => startTrackingOutlet(station, o));
           row.append(myBtn);
@@ -1246,24 +1253,30 @@ export function initCharger(): void {
   }
 
   let outletRequest = 0;
-  async function loadOutlets(station: ChargerStationItem): Promise<void> {
+  let loadingOutlet = false;
+  async function loadOutlets(station: ChargerStationItem, polling = false): Promise<void> {
+    loadingOutlet = true;
     const version = campusVersion;
     const request = ++outletRequest;
     const isCurrent = () => request === outletRequest && version === campusVersion && selectedStation === station;
     const pending = contentBox.querySelector('.chg-outlet-loading');
     if (pending) pending.textContent = '正在读取插座实时功率与状态…';
     const reload = contentBox.querySelector<HTMLButtonElement>('.chg-detail-head .primary');
-    if (reload) {
+    if (reload && !polling) {
       reload.disabled = true;
       reload.querySelector('svg')?.classList.add('chg-spin');
     }
-    showError(null);
+    if (!polling) showError(null);
     try {
       const data = await apiGet<ChargerOutletsPayload>(`/api/charger/outlets?stationId=${station.stationId}`);
       if (isCurrent()) {
+        showError(null);
+        const unchanged = polling && currentOutlets &&
+          JSON.stringify(currentOutlets.outlets) === JSON.stringify(data.outlets);
+        const wasDone = tracked?.done;
         currentOutlets = data;
         updateTrackedFromOutlets(station, data.outlets);
-        renderDetailView();
+        if (!unchanged || wasDone !== tracked?.done) renderDetailView();
       }
     } catch (err) {
       if (!isCurrent()) return;
@@ -1274,6 +1287,8 @@ export function initCharger(): void {
       }
       markStale(station.stationId);
       showError(`插座数据加载失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (request === outletRequest) loadingOutlet = false;
     }
   }
 
@@ -1320,11 +1335,12 @@ export function initCharger(): void {
     paused.delete(next);
     campus = next;
     campusVersion++;
-    try { localStorage.setItem(preference, campus); } catch { /* keep this tab's selection */ }
+    remember(campusKey, campus);
     for (const button of campusSeg.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.campus === campus));
     }
-    loading = loadedOnce = hasAutoFitted = false;
+    outletRequest++;
+    loadingOutlet = loading = loadedOnce = hasAutoFitted = false;
     selectedStation = currentOutlets = selectedGroupKey = null;
     stations = [];
     currentGroups = [];
@@ -1334,14 +1350,16 @@ export function initCharger(): void {
     void loadStations();
   }
 
-  async function loadStations(): Promise<void> {
+  async function loadStations(polling = false): Promise<void> {
     if (loading) return;
     const version = campusVersion;
     loading = true;
-    btnRefresh.disabled = true;
-    refreshIcon.classList.add('chg-spin');
-    showError(null);
-    if (!loadedOnce) {
+    if (!polling) {
+      btnRefresh.disabled = true;
+      refreshIcon.classList.add('chg-spin');
+      showError(null);
+    }
+    if (!loadedOnce && !polling) {
       statusDot.className = 'chg-dot';
       subEl.textContent = `${source} · ${campusName()} · 正在查询`;
       renderMain();
@@ -1354,7 +1372,11 @@ export function initCharger(): void {
         mapCenter = { lat: data.center.latitude, lng: data.center.longitude };
         mapZoom = campus === 'sh' ? 16 : 15;
       }
-      stations = data.stations ?? [];
+      // Do not replace identical map markers, focused controls or list rows every second.
+      const incoming = data.stations ?? [];
+      const unchanged = polling && loadedOnce && JSON.stringify(stations) === JSON.stringify(incoming);
+      if (!unchanged) stations = incoming;
+      if (!selectedStation) showError(null);
       updatedAt = data.updatedAt ?? new Date().toISOString();
       statusDot.className = 'chg-dot ok';
       loadedOnce = true;
@@ -1365,15 +1387,17 @@ export function initCharger(): void {
 
       if (selectedStation) {
         const fresh = stations.find((s) => s.stationId === selectedStation!.stationId);
-        if (fresh) selectedStation = fresh;
+        if (fresh && !loadingOutlet) selectedStation = fresh;
         renderStats();
-        await loadOutlets(selectedStation);
+        if (!loadingOutlet) await loadOutlets(selectedStation, polling && unchanged);
         if (version !== campusVersion) return;
       } else if (stations.length && contentBox.contains(modeSeg)) {
         // Preserve keyboard focus, IME composition and map position during polling.
         renderStats();
-        renderTracker();
-        updateResults();
+        if (!unchanged) {
+          renderTracker();
+          updateResults();
+        }
       } else {
         renderMain();
       }
@@ -1428,39 +1452,41 @@ export function initCharger(): void {
     void loadStations();
   });
 
-  const setAutoRefresh = (enabled: boolean): void => {
-    autoRefresh = enabled;
-    renderTracker();
+  const visible = () => !document.hidden && root.classList.contains('active');
+  function syncPolling(): void {
     btnAuto.classList.toggle('on', autoRefresh);
     btnAuto.setAttribute('aria-checked', String(autoRefresh));
     if (autoTimer !== null) {
       window.clearInterval(autoTimer);
       autoTimer = null;
     }
-    if (autoRefresh) {
+    if (autoRefresh && visible()) {
       autoTimer = window.setInterval(() => {
-        if (!document.hidden && root.classList.contains('active')) {
-          void loadStations();
-        }
-      }, 30_000);
+        if (visible() && !loadingOutlet) void loadStations(true);
+      }, REFRESH_INTERVAL_MS);
     }
-  };
+  }
 
   btnAuto.addEventListener('click', () => {
-    setAutoRefresh(!autoRefresh);
-    if (autoRefresh) void loadStations();
+    autoRefresh = !autoRefresh;
+    remember(refreshKey, String(autoRefresh));
+    syncPolling();
+    renderTracker();
+    if (tracked && selectedStation && currentOutlets) renderDetailView();
+    if (autoRefresh && visible() && !loadingOutlet) void loadStations(true);
   });
 
   const onActivate = () => {
-    if (!root.classList.contains('active') || document.hidden) return markStale();
+    syncPolling();
+    if (!visible()) return markStale();
     if (!loadedOnce || autoRefresh) {
-      void loadStations();
+      if (!loadingOutlet) void loadStations(loadedOnce);
     } else if (mode === 'map' && !selectedStation) {
       requestAnimationFrame(() => renderMapViewport());
     }
   };
 
-  if (root.classList.contains('active')) onActivate();
+  onActivate();
   document.addEventListener('visibilitychange', onActivate);
   const obs = new MutationObserver(onActivate);
   obs.observe(root, { attributes: true, attributeFilter: ['class'] });
