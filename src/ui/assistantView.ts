@@ -1,8 +1,18 @@
 export const assistantView = String.raw`
   function campusAssistant() {
     const root = box('campus-helper');
-    const bubble = btn('校园问答', toggle, 'helper-bubble');
-    bubble.prepend(icon('search'));
+    // Real text stays available to screen readers and keyboard users.
+    function action(text, symbol, run, cls = '') {
+      const button = btn('', run, 'helper-icon ' + cls);
+      button.append(icon(symbol), node('span', text, 'helper-sr'));
+      button.title = text;
+      button.setAttribute('aria-label', text);
+      return button;
+    }
+    const mascot = () => el('span', { className: 'helper-bot', 'aria-hidden': 'true' });
+    const bubble = btn('', toggle, 'helper-bubble');
+    bubble.append(mascot(), node('span', '校园问答', 'helper-sr'));
+    bubble.title = '校园问答 · 拖动调整位置';
     bubble.setAttribute('aria-controls', 'campusAssistant');
     bubble.setAttribute('aria-expanded', 'false');
     const panel = el('section', {
@@ -12,16 +22,16 @@ export const assistantView = String.raw`
       hidden: true,
     });
     const status = node('span', '本地问答', 'helper-mode');
-    const grip = box('helper-title', node('strong', '校园问答'), status);
-    const heading = box(
-      'helper-line',
-      grip,
-      btn('设置', () => {
-        settings.hidden = !settings.hidden;
-        if (settings.hidden) key.value = '';
-      }),
-      btn('收起', toggle)
-    );
+    const title = node('strong', '校园问答');
+    const grip = box('helper-title', title, status);
+    grip.title = '拖动调整位置';
+    const back = action('返回问答', 'left', () => showSettings(false));
+    const clear = action('清空', 'bin', () => reset(false));
+    clear.title = '清空对话';
+    const gear = action('设置', 'sliders', () => showSettings(true));
+    gear.setAttribute('aria-controls', 'assistantSettings');
+    const fold = action('收起', 'minimize', toggle);
+    const heading = box('helper-top', back, grip, clear, gear, fold);
     const key = inp('password', '', {
       autocomplete: 'off',
       spellcheck: 'false',
@@ -72,57 +82,135 @@ export const assistantView = String.raw`
     const note = help('请勿在问答中输入密钥或口令。');
     const checkBalance = btn('查询余额', queryBalance);
     const balanceInfo = el('div', { className: 'helper-balance', role: 'status', 'aria-live': 'polite' });
+    const toggleRow = (name, message, field) =>
+      el('label', { className: 'helper-option' }, [
+        box('', node('strong', name), node('small', message)),
+        field,
+      ]);
+    const getKey = el(
+      'a',
+      {
+        href: 'https://platform.deepseek.com/api_keys',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        text: '获取密钥',
+      },
+      [icon('external')]
+    );
+    key.id = 'assistantApiKey';
+    const keyLabel = el('label', { for: key.id, text: 'API 密钥' });
+    const preference = box(
+      'helper-options',
+      toggleRow('启用 DeepSeek', '关闭后使用本地问答', use),
+      el('label', { className: 'helper-model' }, [node('strong', '模型'), model]),
+      toggleRow('发送相关校园摘要', '仅发送与本次问题有关的数据，可能包含成绩、时间和地点。', analyze)
+    );
+    const keyCard = box(
+      'helper-key',
+      box('helper-between', keyLabel, getKey),
+      key,
+      box(
+        'helper-between',
+        checkBalance,
+        btn('清除密钥', () => configure('forget'), 'helper-forget')
+      ),
+      balanceInfo
+    );
     const settings = box(
       'helper-config',
-      note,
-      key,
-      flex(label('启用 DeepSeek', use), model),
-      label('向 DeepSeek 发送与问题相关的校园摘要', analyze),
-      flex(
-        btn('保存设置', () => configure('set'), 'primary'),
-        checkBalance,
-        btn('清除密钥', () => configure('forget'))
-      ),
-      balanceInfo,
-      flex(
-        el('a', {
-          href: 'https://platform.deepseek.com/api_keys',
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          text: '获取密钥',
-        })
+      box('helper-options-scroll', preference, keyCard, box('helper-notice', icon('shield'), note)),
+      box(
+        'helper-actions',
+        btn('恢复位置', () => position(null), 'helper-restore'),
+        btn('保存设置', () => configure('set'), 'primary')
       )
     );
-    settings.hidden = true;
-    const messages = el('div', { className: 'helper-messages', role: 'log', 'aria-live': 'polite' });
-    const question = el('textarea', {
-      rows: 2,
-      maxlength: 1200,
-      placeholder: '输入问题，Enter 发送',
-      'aria-label': '向校园助手提问',
+    settings.id = 'assistantSettings';
+    note.setAttribute('role', 'status');
+    const messages = el('div', {
+      className: 'helper-messages',
+      role: 'log',
+      'aria-label': '问答记录',
+      'aria-live': 'polite',
+      tabindex: 0,
     });
-    const send = btn('发送', ask, 'primary');
-    const quick = flex(
-      ...['下一节课', '近期考试', '班车', '待办', '我的成绩'].map((q) =>
-        btn(q, () => {
-          question.value = q;
-          ask(true);
+    const question = el('textarea', {
+      rows: 1,
+      maxlength: 1200,
+      placeholder: '输入你的问题…',
+      'aria-label': '向校园助手提问',
+      title: 'Enter 发送，Shift + Enter 换行',
+    });
+    const send = action('发送', 'sendUp', () => ask(), 'helper-send');
+    const welcome = box(
+      'helper-welcome',
+      box('helper-scene', mascot()),
+      el('h2', {}, ['你好，我是', node('span', '成电小助手')]),
+      node('p', '今天想了解什么？')
+    );
+    const shortcuts = [
+      ['下一节课', 'calendar', 'lilac'],
+      ['近期考试', 'exam', 'amber'],
+      ['我的成绩', 'cap', 'blue'],
+      ['班车', 'bus', 'mint'],
+      ['待办', 'tasks', 'peach'],
+      ['一卡通', 'card', 'sky'],
+    ];
+    const quick = box(
+      'helper-prompts',
+      box('helper-between', node('strong', '快捷查询'), box('helper-local', icon('shield'), '仅在本机查询')),
+      box(
+        'helper-grid',
+        ...shortcuts.map(([q, symbol, tint]) => {
+          const choice = btn(
+            '',
+            () => {
+              if (send.disabled) return;
+              ask(true, q);
+            },
+            'helper-prompt'
+          );
+          choice.append(box('helper-symbol ' + tint, icon(symbol)), node('span', q), icon('right'));
+          return choice;
         })
       )
     );
-    const clear = btn('清空', () => reset(false));
-    panel.append(
-      heading,
-      settings,
-      messages,
-      quick,
-      box('helper-line', question, send),
-      flex(
-        scope,
-        clear,
-        btn('恢复位置', () => position(null))
-      )
-    );
+    const starters = box('helper-starters', welcome, quick);
+    const scopeName = el('output', { 'aria-hidden': 'true', text: scope.selectedOptions[0].text });
+    const range = box('helper-range', icon('layers'), scopeName, scope, icon('chevron'));
+    scope.onchange = () => {
+      scopeName.textContent = scope.selectedOptions[0].text;
+    };
+    const composer = box('helper-compose', question, box('helper-between', range, send));
+    const thread = box('helper-thread', messages, starters, box('helper-foot', composer));
+    function showSettings(open, focus = true) {
+      settings.hidden = !open;
+      gear.hidden = thread.hidden = open;
+      back.hidden = !open;
+      clear.hidden = open || !messages.childElementCount;
+      title.textContent = open ? '问答设置' : '校园问答';
+      if (!open) key.value = '';
+      if (focus) {
+        if (open) back.focus({ preventScroll: true });
+        else gear.focus({ preventScroll: true });
+      }
+      resizeInput();
+    }
+    function resizeInput() {
+      if (thread.hidden || panel.hidden) return;
+      question.style.height = 'auto';
+      question.style.height = question.scrollHeight + 'px';
+      composer.classList.toggle('has-text', !!question.value.trim());
+    }
+    question.oninput = resizeInput;
+    function showThread(active) {
+      thread.classList.toggle('in-chat', active);
+      welcome.hidden = active;
+      clear.hidden = !active || !settings.hidden;
+      messages.hidden = !active;
+      if (!active) starters.scrollTop = 0;
+    }
+    panel.append(heading, settings, thread);
     root.append(bubble, panel);
     const creditDialog = el('dialog', {
       id: 'assistantCredit',
@@ -130,11 +218,11 @@ export const assistantView = String.raw`
       'aria-labelledby': 'assistantCreditTitle',
       'aria-describedby': 'assistantCreditNote',
     });
-    function dismissCredit(showSettings) {
+    function dismissCredit(openSettings) {
       creditDialog.close();
       if (panel.hidden) toggle();
-      settings.hidden = !showSettings;
-      if (showSettings) key.focus();
+      showSettings(openSettings, false);
+      if (openSettings) key.focus();
       else question.focus();
     }
     const resume = btn('继续本地问答', () => dismissCredit(false));
@@ -155,6 +243,7 @@ export const assistantView = String.raw`
       resume.focus();
     }
     creditDialog.append(
+      box('helper-credit-icon', icon('card')),
       el('h2', { id: 'assistantCreditTitle', text: 'DeepSeek 余额不足' }),
       creditNote,
       flex(
@@ -169,43 +258,65 @@ export const assistantView = String.raw`
       configSeq = 0,
       drag = null,
       moved = false;
+    // Use the visible viewport so scrollbars, phone keyboards and zoom do not
+    // move the close button or composer beyond the edge of the screen.
     function position(point) {
-      const small = innerWidth <= 860;
-      const x = Math.min(innerWidth - root.offsetWidth - 10, Math.max(10, (point?.x ?? 1) * innerWidth));
-      const y = Math.min(
-        innerHeight - root.offsetHeight - (small ? 94 : 20),
-        Math.max(10, (point?.y ?? 1) * innerHeight)
-      );
-      root.style.left = Math.max(8, x) + 'px';
-      root.style.top = Math.max(8, y) + 'px';
+      const view = window.visualViewport;
+      const width = Math.floor(view?.width || document.documentElement.clientWidth);
+      const height = Math.floor(view?.height || innerHeight);
+      const left = view?.offsetLeft || 0,
+        top = view?.offsetTop || 0;
+      const edge = width < 500 ? 8 : 20;
+      const bottom = panel.hidden && innerWidth <= 860 ? 92 : edge;
+      root.style.setProperty('--helper-width', Math.max(1, width - edge * 2) + 'px');
+      root.style.setProperty('--helper-height', Math.max(1, height - edge * 2) + 'px');
+      panel.classList.toggle('helper-short', height - 2 * edge < 605);
+      panel.classList.toggle('helper-tiny', height - 2 * edge < 385);
+      const clamp = (n, start, end) => Math.max(start, Math.min(end, n));
+      const x = clamp((point?.x ?? 1) * innerWidth, left + edge, left + width - root.offsetWidth - edge);
+      const y = clamp((point?.y ?? 1) * innerHeight, top + edge, top + height - root.offsetHeight - bottom);
+      root.style.left = Math.round(x) + 'px';
+      root.style.top = Math.round(y) + 'px';
       if (!point) store('campus-helper-pos', null);
     }
-    const fit = () => position(read('campus-helper-pos', {}) || {});
+    function fit() {
+      if (drag) return;
+      position(read('campus-helper-pos', {}) || {});
+      resizeInput();
+    }
     new ResizeObserver(fit).observe(root);
     window.addEventListener('resize', fit);
+    window.visualViewport?.addEventListener('resize', fit);
+    window.visualViewport?.addEventListener('scroll', fit);
     for (const handle of [grip, bubble]) {
       handle.onpointerdown = (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || drag) return;
         moved = false;
-        drag = { x: e.clientX, y: e.clientY, left: root.offsetLeft, top: root.offsetTop };
+        drag = { x: e.clientX, y: e.clientY, left: root.offsetLeft, top: root.offsetTop, id: e.pointerId };
         handle.setPointerCapture(e.pointerId);
       };
       handle.onpointermove = (e) => {
-        if (!drag || !handle.hasPointerCapture(e.pointerId)) return;
+        if (!drag || drag.id !== e.pointerId || !handle.hasPointerCapture(e.pointerId)) return;
         const dx = e.clientX - drag.x,
           dy = e.clientY - drag.y;
         if (!moved && Math.hypot(dx, dy) < 5) return;
         moved = true;
+        root.classList.add('is-dragging');
         position({ x: (drag.left + dx) / innerWidth, y: (drag.top + dy) / innerHeight });
       };
-      handle.onpointercancel = () => {
+      handle.onpointercancel = handle.onlostpointercapture = (e) => {
+        if (drag?.id !== e.pointerId) return;
         drag = null;
         moved = false;
+        root.classList.remove('is-dragging');
+        fit();
       };
-      handle.onpointerup = () => {
-        if (drag && moved)
+      handle.onpointerup = (e) => {
+        if (drag?.id !== e.pointerId) return;
+        if (moved)
           store('campus-helper-pos', { x: root.offsetLeft / innerWidth, y: root.offsetTop / innerHeight });
         drag = null;
+        root.classList.remove('is-dragging');
       };
     }
     const remoteAllowed = () => !!owner && !state.mode && !layout.private;
@@ -216,6 +327,7 @@ export const assistantView = String.raw`
       model.value = d.model || 'deepseek-flash';
       key.placeholder = d.configured ? '已配置，留空则保留' : 'DeepSeek API 密钥';
       status.textContent = remote ? 'DeepSeek' : '本地问答';
+      status.classList.toggle('is-cloud', remote);
     }
     function clearBalance() {
       balanceInfo.replaceChildren();
@@ -338,22 +450,31 @@ export const assistantView = String.raw`
       key.value = '';
       fit();
       if (!panel.hidden) {
-        question.focus();
+        showSettings(false, false);
+        if (matchMedia('(pointer:fine)').matches) question.focus({ preventScroll: true });
+        else gear.focus({ preventScroll: true });
         configure('status');
       } else {
         clearBalance();
         bubble.focus();
       }
     }
-    function say(who, text) {
-      const row = box(who === '我' ? 'helper-me' : 'helper-answer', node('small', who), node('div', text));
+    function say(who, text, sections = []) {
+      showThread(true);
+      const mine = who === '我';
+      const pending = who === '校园助手';
+      const body = node('div', text, 'helper-copy');
+      for (const part of sections) body.append(node('strong', part.title, 'helper-fact'), part.text);
+      const row = mine
+        ? box('helper-me', body)
+        : box('helper-answer', box('helper-attribution', mascot(), node('small', who)), body);
+      row.classList.toggle('helper-pending', pending);
       messages.append(row);
       while (messages.children.length > 24) messages.firstElementChild.remove();
+      // Let the start of a long answer stay readable.
       messages.scrollTop = messages.scrollHeight;
-      // Keep the summary visible when a grade report is taller than the chat.
-      if (row.offsetHeight > messages.clientHeight) {
+      if (row.offsetHeight > messages.clientHeight)
         messages.scrollTop += row.getBoundingClientRect().top - messages.getBoundingClientRect().top;
-      }
       return row;
     }
     function local(q) {
@@ -387,8 +508,8 @@ export const assistantView = String.raw`
         return '在窗口上方点「设置」，可以只配置密钥，也可以同时勾选启用 DeepSeek。关闭或额度不足会继续用本地问答。';
       return '可以在下方选择「成绩与绩点」「我的课表」等查询范围，或输入「明天有什么课」「上学期绩点是多少」。';
     }
-    async function ask(forceLocal) {
-      const q = question.value.trim(),
+    async function ask(forceLocal, shortcut) {
+      const q = shortcut || question.value.trim(),
         seq = generation,
         configAtSend = configSeq;
       if (!q || send.disabled || !state.brief) return;
@@ -398,10 +519,12 @@ export const assistantView = String.raw`
         )
       ) {
         question.value = '';
+        resizeInput();
         return say('本地问答', '疑似包含口令或密钥，已清除。请在「设置」里单独配置 API 密钥。');
       }
       if (layout.private) return notifyUI('请先退出隐私模式再提问。');
-      question.value = '';
+      if (!shortcut) question.value = '';
+      resizeInput();
       say('我', q);
       send.disabled = true;
       const pending = say('校园助手', '正在查询…');
@@ -414,8 +537,10 @@ export const assistantView = String.raw`
       try {
         const parts = await campusFacts(q, forceLocal === true ? 'auto' : scope.value, controller.signal);
         if (!active()) return;
-        const sources = parts.filter((p)=>p.share).map((p) => p.title).join('、');
-        const facts = parts.map((p) => '【' + p.title + '】\n' + p.text).join('\n\n');
+        const sources = parts
+          .filter((p) => p.share)
+          .map((p) => p.title)
+          .join('、');
         const summary = assistantSummary(parts, q);
         const share = parts.length && analyze.checked ? summary : null;
         const general = !parts.length && summary.question && !/我的|我今天|我明天|余额|邮箱|授权码/.test(q);
@@ -440,11 +565,11 @@ export const assistantView = String.raw`
               pending.remove();
               if (!active() || configAtSend !== configSeq) return;
               const answer = say(sources ? 'DeepSeek · ' + sources : 'DeepSeek', res.answer);
-              if (facts)
+              if (parts.length)
                 answer.append(
                   el('details', { className: 'helper-references' }, [
                     node('summary', '查看本机依据'),
-                    node('div', facts),
+                    ...parts.map((part) => box('', node('strong', part.title, 'helper-fact'), part.text)),
                   ])
                 );
               return;
@@ -456,7 +581,12 @@ export const assistantView = String.raw`
           }
         }
         pending.remove();
-        if (active()) say('本地问答', (reason ? reason + '，已切换到本地问答。\n' : '') + (facts || local(q)));
+        if (active())
+          say(
+            '本地问答',
+            (reason ? reason + '，已切换到本地问答。\n' : '') + (parts.length ? '' : local(q)),
+            parts
+          );
       } catch {
         if (active()) say('本地问答', '本次查询未完成，请检查登录状态或选择数据范围后重试。');
       } finally {
@@ -476,15 +606,17 @@ export const assistantView = String.raw`
       }
     };
     panel.onkeydown = (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.isComposing) {
         e.stopPropagation();
-        toggle();
+        if (!settings.hidden) showSettings(false);
+        else toggle();
       }
     };
     function reset(close = true) {
       generation++;
       reading?.abort();
       scope.value = 'auto';
+      scope.onchange();
       if (creditDialog.open) creditDialog.close();
       messages.replaceChildren();
       question.value = key.value = '';
@@ -498,7 +630,9 @@ export const assistantView = String.raw`
         settings.hidden = true;
         display({});
       }
-      say('校园助手', '可以问我上学期绩点、明天的课或本月消费。下方可选数据范围，快捷问题只在本机回答。');
+      showSettings(false, false);
+      showThread(false);
+      resizeInput();
     }
     reset();
     return { reset };

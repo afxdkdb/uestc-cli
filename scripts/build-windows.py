@@ -62,7 +62,10 @@ def build(node_zip, out):
             shutil.copyfile(ROOT / name,runtime / name)
         shutil.copytree(ROOT / 'dist',runtime / 'dist',ignore=shutil.ignore_patterns('*.map'))
         shutil.copytree(ROOT / 'assets',runtime / 'assets')
+        icon = ROOT / 'scripts/windows/uestc.ico'
+        shutil.copyfile(icon, runtime / 'uestc.ico')
         run(['--onefile','--windowed','--noupx','--noconfirm',
+             '--icon', str(icon),
              '--name','uestc-campus-'+version+'-windows-x64-setup',
              '--workpath',str(target / 'work'),'--specpath',str(target),
              '--distpath',str(out.resolve()),'--add-data',str(runtime)+';runtime',
