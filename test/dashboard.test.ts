@@ -2719,6 +2719,58 @@ it('links spending charts to local transaction filters, keeping power and budget
   `);
 });
 
+it('keeps known recent expenses in annual reports without double counting overlapping dates', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=bill]').click();
+    const report = ()=>q('[data-bill-view=report]').click();
+    report();
+    expect(q('.annual') && !q('.annual-chart'),'report should be available before querying');
+    const load = q('.bill-query .primary');
+    load.click();
+    await ready(()=>!load.disabled,'load reports');
+    q('.expense-tools summary').click();
+    expect(q('.expense-peaks').textContent.includes('¥8.00'),'even median');
+    expect(q('.expense-days button').textContent.includes('12-16'),'peak day');
+    const run = q('.annual-actions .primary');
+    const queries = ()=>requests.filter(path=>path==='/api/campus/bills').length;
+    const generate = async ()=>{
+      run.click();
+      await ready(()=>!run.disabled,'generate report');
+    };
+    const amount = ()=>q('.annual-totals strong')?.textContent;
+    const data = pages['/api/campus/bills'];
+    const entry = (date,amt)=>({商户:'模拟食堂',交易时间:date,交易金额:String(-amt),交易类型:'消费'});
+    data.bills = [entry('2026-12-16',4),entry('2026-12-21',1.3),
+      {...entry('2026-12-22',200),交易类型:'退款'},entry('2026-11-31',9)];
+    await generate();
+    expect(queries()===2 && amount()==='¥28.30','missed latest quarter or lost current dates');
+    expect(q('.annual-notice.limited') && q('.annual-bars button').textContent==='12月' &&
+      document.querySelectorAll('.annual-blank').length===11,'recent-only coverage');
+    button('生活',q('.expense-chips')).click();
+    q('.expense-save button').click();
+    expect(q('.expense-rule').textContent.includes('自定义 · 生活') && amount()==='¥28.30','save lost annual result');
+    q('.expense-reset').click();
+    expect(q('.expense-rule').textContent.includes('自动 · 餐饮') && queries()===2,'local category reset');
+    q('.expense-days button').click();
+    expect(!field('bill-ledger').hidden && document.querySelectorAll('.bill-table tbody tr').length===1,'peak drill');
+    report();
+    q('.annual-picker button').click();
+    expect(!q('.annual-chart') && q('.annual-picker input').value==='2025','old chart retained');
+    await generate();
+    expect(!q('.annual-chart') && q('.annual-result').textContent.includes('暂无可核实'),'unknown shown as zero');
+    data.recentOnly=false;
+    data.bills=[entry('2025-01-10',6.01),entry('2025-03-31',3),entry('2025-04-01',2),entry('2025-12-31',4)];
+    await generate();
+    expect(amount()==='¥15.01' && queries()===7 && !q('.annual-notice.limited'),'quarter boundaries');
+    q('.annual-bars button').click();
+    expect(q('.annual-totals output').textContent.includes('¥6.01'),'inspect monthly amount');
+  `,390,`
+    pages['/api/campus/bills']={recentOnly:true,bills:[1,2,3,5,6,10].map((n,i)=>({
+      商户:'模拟食堂',交易时间:'2026-12-'+(11+i),交易类型:'消费',交易金额:String(-n)
+    }))};
+  `);
+});
+
 it('explores electricity history by Beijing day and keeps the campus card private', {skip:!browser}, () => {
   exerciseWorkspace(`
     q('[data-view=power]').click();

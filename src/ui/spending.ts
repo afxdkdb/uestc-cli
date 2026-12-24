@@ -28,7 +28,7 @@ export const spending = String.raw`
               : /打印|图书|复印/.test(text)
                 ? '学习'
                 : '其他';
-      return { desc, type, date, amt, expense, incoming, cat: prefs.merchantRules?.['m:' + desc] || cat, record };
+      return { desc, type, date, amt, expense, incoming, autoCat: cat, cat: prefs.merchantRules?.['m:' + desc] || cat, record };
     });
   }
   panels.bill = () => {
@@ -42,7 +42,7 @@ export const spending = String.raw`
     const totals = box('bill-totals'), query = box('bill-query');
     const status = el('div',{role:'status',className:'bill-status'});
     const note = box('bill-note');
-    const details = box('bill-grid');
+    const forecasts = box('bill-grid'), details = box('bill-grid');
     const wallet = box('bill-grid desk-sensitive',tabs,query,status,note,totals,overview,ledger,reports,energy);
     const views = [
       ['overview','消费概览','home',overview],['ledger','交易明细','list',ledger],
@@ -160,7 +160,7 @@ export const spending = String.raw`
     }
     updateBudget();
     reports.append(box('bill-panel bill-budget',billHeading('card','月预算',saved),
-      flex(label('月预算（元）',limit),budget),progress),details);
+      flex(label('月预算（元）',limit),budget),progress),forecasts,details);
     function placeholder(message) {
       const blank = box('bill-empty',art('purse'),box('',node('strong',message),
         help('选择日期后点击「查询流水」，每次最多查询 93 天。')));
@@ -168,7 +168,18 @@ export const spending = String.raw`
       ledger.replaceChildren(blank.cloneNode(true));
     }
     placeholder('查看校园卡消费');
-    function paint(selectedShop) {
+    let drillReport;
+    function renderReport(spent) {
+      const open = details.querySelector('details')?.open;
+      const report = expenseReport(spent,()=>{
+        bills = billRows(bills.map(b=>b.record));
+        paint(true);
+      },(name,predicate)=>drillReport(name,predicate),art('receipt'));
+      report.open = !!open;
+      details.replaceChildren(report);
+    }
+    renderReport([]);
+    function paint(keepReport = false) {
       const {from:start,to:end,recentOnly} = range;
       const counted = r=>r.amt!==null && r.expense && examDate(r.date)===r.date && r.date>=start && r.date<=end;
       const spent = bills.filter(counted);
@@ -186,15 +197,15 @@ export const spending = String.raw`
       if (recentOnly) note.append(node('span','门户仅返回近期流水，仅统计已知支出。'),
         el('a',{href:'https://ecard.uestc.edu.cn/web/guest/personal',target:'_blank',rel:'noopener noreferrer',text:'查看一卡通门户',className:'link'}));
       totals.replaceChildren();
-      details.replaceChildren();
       if (!bills.length) {
         refreshBudget = () => updateBudget();
         refreshBudget();
+        forecasts.replaceChildren();
+        renderReport([]);
         placeholder(recentOnly?'近期记录未覆盖所选时段，请在一卡通门户核对':'这个时段没有可读取的流水');
         return;
       }
       const suffix = recentOnly?'已知支出':'支出';
-      const forecasts = box('bill-grid');
       // Saving the budget must not reset ledger filters, chart period or the annual report.
       refreshBudget = () => {
         updateBudget(spent);
@@ -221,17 +232,14 @@ export const spending = String.raw`
         tabs.scrollIntoView({block:'nearest',behavior:reducedMotion()?'auto':'smooth'});
       };
       const drill = (name,predicate)=>showRows(name,r=>counted(r) && predicate(r));
+      drillReport = drill;
       overview.replaceChildren(
         box('bill-pair',periodTrend(Object.entries(days),'支出趋势 · 元','消费趋势粒度',
           '仅汇总有记录的已知支出，未返回日期不计为零。',100,drill),billCategories(cats,drill)),
         box('bill-pair',billCalendar(range,days,showRows),frequentShops(spent,drill)),
         help('分类按商户和交易文字估算。仅统计所选区间，未覆盖的时段显示为「—」。'));
-      const report = expenseReport(spent,shop=>{
-        bills = billRows(bills.map(b=>b.record));
-        paint(shop);
-      },selectedShop);
-      report.open = !!selectedShop;
-      details.append(forecasts,report);
+      // Category changes only affect the ledger and breakdown, not the open report or its request.
+      if (!keepReport) renderReport(spent);
     }
     const samples = [...state.powerHistory].sort((a,b)=>a.ts-b.ts);
     const changes = [];

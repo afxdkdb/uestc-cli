@@ -1,3 +1,4 @@
+import { expenseStyle } from './expenseStyle.js';
 import { dormPowerStyle } from './dormPowerStyle.js';
 
 export const spendingStyle = String.raw`
@@ -65,7 +66,7 @@ html.private .bill .bill-private { display:flex!important; padding:28px; backgro
 .bill-long>.tile-art { display:none }
 .bill-totals .tile-art { z-index:auto; position:absolute; top:50%; translate:0 -50%; right:4%; width:31%; max-width:83px }
 .bill-pair { display:grid; grid-template-columns:1.17fr 1fr; gap:16px }
-.bill-panel,.bill details.desk-box {
+.bill-panel {
   min-width:0; border:var(--bil-line); border-radius:18px; padding:18px; margin:0;
   background:var(--surface); overflow-wrap:anywhere; box-shadow:0 3px 12px #3b427805
 }
@@ -84,15 +85,6 @@ html.private .bill .bill-private { display:flex!important; padding:28px; backgro
 .bill .desk-table :is(th,td):last-child { text-align:right }
 .bill .desk-table th { background:var(--surface-alt) }
 .bill .desk-line { margin:0; padding:10px 0 }
-.bill details.desk-box { background:var(--surface-alt); border-color:transparent }
-.bill details.desk-box summary { display:flex; align-items:center; gap:9px; cursor:pointer; color:var(--text); font-weight:650; font-size:15px }
-.bill details.desk-box[open]>:not(summary) { margin-top:14px }
-.bill details.desk-box summary::-webkit-details-marker { display:none }
-.bill details.desk-box summary .i-chevron { margin-left:auto }
-.bill details.desk-box[open] > summary .i-chevron { transform:rotate(180deg) }
-.bill details.desk-box>.desk-flex>.desk-btn { color:var(--accent-text); background:var(--surface); box-shadow:var(--shadow) }
-#deskContent .bill details.desk-box h3 { font-size:14px; border-top:var(--bil-line); padding-top:16px }
-.bill details.desk-box[open] summary { color:var(--accent-text) }
 .bill .bill-share,.bill .bill-budget { background:linear-gradient(122deg,var(--accent-soft),var(--surface) 86%) }
 .bill-share .desk-help { color:var(--accent-text); font-size:16px; font-weight:650 }
 .bill-budget { display:grid; align-items:center; grid-template-columns:auto 1fr; column-gap:8% }
@@ -194,7 +186,7 @@ html.private .bill .bill-private { display:flex!important; padding:28px; backgro
 .bill-pages { margin-top:16px; gap:16px; color:var(--sub); font-size:13px }
 @container bill (max-width:930px) {
   .bill-pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .bill-panel,.bill details.desk-box { padding:14px }
+  .bill-panel { padding:14px }
   .bill-grid,.bill-pair,.bill-energy,.bill .desk-stats { gap:12px }
   .bill-query { gap:8px }
   .bill-presets .desk-btn { padding-inline:12px }
@@ -257,11 +249,8 @@ html.private .bill .bill-private { display:flex!important; padding:28px; backgro
   .bill .desk-flex label { flex:1 0 auto }
   .bill .desk-flex label input { flex:1 }
   .bill .desk-flex>* { max-width:100% }
-  .bill details.desk-box>.desk-flex>:is(.desk-btn,.cselect,input),
-  #deskContent .bill details.desk-box>.desk-flex>input,.bill .bill-budget button { width:100% }
-  .bill details.desk-box>.desk-flex>label { flex-basis:100% }
-  #deskContent .bill details.desk-box>.desk-flex>label>input { width:90px }
-  .bill-panel,.bill details.desk-box { padding:12px; gap:12px; border-radius:15px }
+  .bill .bill-budget button { width:100% }
+  .bill-panel { padding:12px; gap:12px; border-radius:15px }
   .bill-heading { gap:6px }
   #deskContent .bill-heading h3 { font-size:15px; gap:6px }
   .bill-heading h3 .ic { width:26px; height:26px; padding:5px }
@@ -287,7 +276,6 @@ html.private .bill .bill-private { display:flex!important; padding:28px; backgro
   .bill-month { margin-left:auto }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .bill details.desk-box > summary .i-chevron { transition:transform var(--t-switch) var(--ease-out) }
   .bill-tabs i { transition:transform .32s cubic-bezier(.22,1,.36,1) }
   .bill-tabs button,.bill .tile-art,.bill :is(.bill-key-row,.bill-shop) .ic,.bill-calendar .heat button { transition:transform .24s var(--ease-spring),background .2s,color .2s }
   .bill-totals .desk-stats>div,.bill-empty .tile-art { animation:campus-enter .38s var(--ease-out) backwards }
@@ -305,4 +293,5 @@ html.private .bill .bill-private { display:flex!important; padding:28px; backgro
   @keyframes bill-orbit { from {opacity:0;transform:scale(.88) rotate(-12deg)} }
 }
 ${dormPowerStyle}
+${expenseStyle}
 `;
