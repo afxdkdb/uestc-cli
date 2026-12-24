@@ -14,7 +14,10 @@ export const workbench = String.raw`
     }
     activeTool = view = key;
     fetchId++;
-    $('view-' + key).prepend(main);
+    const target = $('view-' + key);
+    const guide = target.querySelector('.page-guide');
+    if (guide) guide.after(main);
+    else target.prepend(main);
     main.replaceChildren(node('h2', titles[key]));
     panels[key]();
   }

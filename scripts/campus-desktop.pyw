@@ -712,12 +712,13 @@ class TrayPanel:
         self.hwnd = gui.GetParent(root.winfo_id()) or root.winfo_id()
         self.font = 'Segoe Fluent Icons' if 'Segoe Fluent Icons' in font.families(root) else 'Segoe MDL2 Assets'
         self.fade = None
+        self.transitions = {}
         self.logo = None
         self.canvas.bind('<Motion>', lambda e: self.highlight(self.hit(e)))
         self.canvas.bind('<Leave>', lambda e: self.highlight(None))
         self.canvas.bind('<ButtonPress-1>', self.press)
         # A second click on a list trash icon must not confirm a new page underneath.
-        self.canvas.bind('<Double-ButtonPress-1>', lambda e: self.press(e) if self.page != 'remove' else None)
+        self.canvas.bind('<Double-ButtonPress-1>', lambda e: self.press(e) if self.page not in ('remove', 'add', 'enable') else None)
         self.canvas.bind('<ButtonRelease-1>', self.release)
         self.canvas.bind('<MouseWheel>', self.scroll)
         root.bind('<KeyPress>', self.key)
@@ -744,10 +745,20 @@ class TrayPanel:
         self.text(x, y, name, size, color, 'center', icon=True)
 
     def wash(self):
-        start, end = (bytes.fromhex(self.colors[k][1:]) for k in ('wash', 'bg'))
+        start, end = (bytes.fromhex(self.colors[k][1:]) for k in ('wash', 'soft'))
         for y in range(0, 86, 2):
             color = '#' + bytes(round(a+(b-a)*y/86) for a, b in zip(start, end)).hex()
             self.canvas.create_rectangle(0, self.px(y), self.px(320), self.px(y+2), fill=color, outline='')
+
+        if self.page == 'remove':
+            return
+        # The flight path repeats the campus banner on the desktop.
+        self.canvas.create_line(*map(self.px, (161, 2, 172, 19, 202, 18, 191, 6, 176, 24, 201, 45, 242, 34, 320, 2)),
+                                smooth=True, dash=(self.px(3), self.px(4)), fill=self.colors['off'])
+        for x, y, r, color in [(171, 32, 3, 'action'), (205, 12, 3, 'blue'), (211, 49, 2, 'green')]:
+            self.canvas.create_polygon(*map(self.px, (x, y-r*2, x+r/2, y-r/2, x+r*2, y, x+r/2, y+r/2,
+                                                       x, y+r*2, x-r/2, y+r/2, x-r*2, y, x-r/2, y-r/2)),
+                                       fill=self.colors[color], outline='')
 
     def crest(self):
         # Tk reads PNGs directly from the existing multi-resolution ICO.
@@ -767,21 +778,31 @@ class TrayPanel:
         bg = self.rect(x, y, x+width, y+height, 10, base)
         self.items.append((action, (x, y, x+width, y+height), bg, base, hover))
 
+    def group(self, label, rows):
+        self.text(20, self.y+14, label, 12, 'sub', bold=True)
+        self.y += 28
+        self.rect(12, self.y, 308, self.y+44*rows+6, 15, 'bg')
+        self.y += 3
+
     def row(self, action, label, icon, color='purple', hint='', checked=None):
         y = self.y + 22
-        self.button(action, 9, self.y+1, 302, 42)
+        selected = action in (10, 11) and action == self.active
+        self.button(action, 15, self.y+1, 290, 42, 'lilac' if selected else 'bg')
         tint = {'purple':'lilac', 'blue':'sky', 'green':'mint', 'amber':'sun'}[color]
-        self.rect(17, y-14, 45, y+14, 8, tint)
-        self.glyph(31, y, icon, color)
-        self.text(56, y, label)
+        self.rect(22, y-14, 50, y+14, 8, tint)
+        self.glyph(36, y, icon, color)
+        self.text(61, y, label, 14, 'purple' if selected else 'text', bold=selected)
         if checked is not None:
             self.canvas.create_line(*map(self.px, (272, y, 288, y)), capstyle='round', width=self.px(20),
                                     fill=self.colors['action' if checked else 'off'])
             x = 288 if checked else 272
             self.canvas.create_oval(*map(self.px, (x-7, y-7, x+7, y+7)), fill='white', outline='')
         elif hint:
-            self.text(298, y, hint, 12, 'purple' if action == 5 and self.campus.release else 'sub', 'e')
-        elif isinstance(action, str):
+            tone, tint = ('green', 'mint') if hint == '已是最新' else (color, tint)
+            badge = self.text(289, y, hint, 12, tone, 'e')
+            left = self.canvas.bbox(badge)[0]/self.scale
+            self.canvas.tag_lower(self.rect(left-6, y-12, 297, y+12, 10, tint), badge)
+        elif isinstance(action, str) or action in (5, 13, 15, 16):
             self.glyph(292, y, 'next', size=12)
         elif action in range(7,12) and self.active == action:
             self.glyph(290, y, 'check', 'purple')
@@ -807,7 +828,10 @@ class TrayPanel:
         self.text(57, 91, '打开控制台登录' if status in ('登录已过期', '尚未登录')
                   else '打开成电校园', 14, 'white', bold=True)
         if 31 in c.hotkeys:
-            self.text(290, 91, 'Ctrl + Alt + ' + c.options.get('keys', 'UKTEP')[0], 12, 'white', 'e')
+            self.rect(201, 79, 294, 103, 7, 'active')
+            self.text(248, 91, 'Ctrl + Alt + ' + c.options.get('keys', 'UKTEP')[0], 11, 'white', 'center', True)
+        else:
+            self.glyph(282, 91, 'next', 'white', 13)
         self.y = 120
         if c.key_error:
             self.button(15, 16, self.y, 288, 36, 'sun', 'hover')
@@ -816,21 +840,23 @@ class TrayPanel:
             self.text(272, self.y+18, c.key_error.split(' · ')[-1], 12, 'amber', 'e')
             self.glyph(289, self.y+18, 'next', 'amber', 11)
             self.y += 42
+        self.group('桌面与同步', 3 if lines else 2)
         if lines:
             self.row('details', '校园动态', 'info', 'amber' if c.agenda.warning else 'blue',
                      '有提醒' if c.agenda.warning else str(len(lines))+' 条')
         self.row(6, '桌面课表', 'calendar', 'blue', checked=bool(c.widget and c.widget.root.state() == 'normal'))
         self.row(12, '启动同步与后台检查', 'sync', 'green', checked=c.sync_option().is_file())
-        self.line()
+        self.y += 8
+        self.group('应用管理', 2)
         self.row('settings', '更多设置', 'settings')
         update = ('正在更新' if c.installing else '检查中…' if c.checking else
                   '新版本 ' + c.release[0] if c.release else
                   '已是最新' if c.release_label.startswith('已是') else
                   '点击重试' if c.release_label.startswith('暂时') else '')
         self.row(5, '检查更新', 'update', 'blue', update)
-        self.line()
+        self.y += 14
         for left, action, icon, title, tone in [(12, 3, 'restart', '重启控制台', 'sub'), (165, 4, 'exit', '退出', 'red')]:
-            self.button(action, left, self.y+3, 143, 35, 'soft')
+            self.button(action, left, self.y+3, 143, 35, 'bg' if action == 3 else 'rose', 'lilac' if action == 3 else 'hover')
             pos = left + (27 if action == 3 else 47)
             self.glyph(pos, self.y+20, icon, tone, 14)
             self.text(pos+15, self.y+20, title, 13, tone)
@@ -850,8 +876,8 @@ class TrayPanel:
             y = self.y + 27
             tone, tint = self.profile_colors[i % len(self.profile_colors)]
             self.button(profile_command(i), 10, self.y+1, 300 if current else 254, 51,
-                        'soft' if current else 'bg')
-            self.rect(19, y-16, 51, y+16, 10, tint)
+                        'lilac' if current else 'bg', 'sky' if current else 'hover')
+            self.rect(19, y-16, 51, y+16, 10, 'bg' if current else tint)
             self.glyph(35, y, 'account', tone, 18)
             self.text(62, y-9, profile_name(i), 14, bold=True)
             match = i in duplicates
@@ -859,17 +885,17 @@ class TrayPanel:
                     '已核验' if i in book.known else '待核验 · 登录后刷新资料')
             self.text(62, y+11, note, 11, 'amber' if match else 'green' if i in book.known else 'sub')
             if current:
-                self.text(268, y, '当前' if not c.mode else '返回在线', 12, 'purple', 'e')
+                self.text(268, y, '当前使用' if not c.mode else '返回在线', 12, 'purple', 'e')
                 self.glyph(288, y, 'check' if not c.mode else 'next', 'purple', 14)
             else:
-                self.button(11000+i, 265, y-18, 39, 36, 'bg', 'soft')
+                self.button(11000+i, 265, y-18, 39, 36, 'bg', 'rose')
                 self.glyph(284, y, 'trash', 'red', 15)
-            self.y += 53
-        self.button(17, 16, self.y+5, 288, 37, 'lilac')
-        self.glyph(123, self.y+24, 'add', 'purple', 14)
-        self.text(140, self.y+24, '添加账号', 14, 'purple', bold=True)
+            self.y += 56
+        self.button(17, 12, self.y+5, 296, 37, 'action', 'active')
+        self.glyph(123, self.y+24, 'add', 'white', 14)
+        self.text(140, self.y+24, '添加账号', 14, 'white', bold=True)
         self.y += 48
-        self.line()
+        self.group('临时模式', 2)
         self.row(10, '离线查看', 'offline', 'blue')
         self.row(11, '演示模式', 'demo', 'amber')
 
@@ -896,7 +922,7 @@ class TrayPanel:
             self.lift_portrait(portrait, time.monotonic(), 0)
         self.text(160, 107, f'从本机删除「{profile_name(index)}」？', 18, 'text', 'center', True)
         self.text(160, 134, '仅影响这台电脑，不会注销学校账号', 13, 'sub', 'center')
-        self.rect(16, 158, 304, 292, 16, 'soft')
+        self.rect(16, 158, 304, 292, 16, 'bg')
         self.rect(30, 224, 290, 225, 0, 'rule')
         for y, icon, color, fill, title, detail in [
                 (191, 'trash', 'red', 'rose', '将清除', '登录、设备指纹、核验标记和桌面提醒'),
@@ -911,7 +937,7 @@ class TrayPanel:
             self.glyph(35, 325, 'info', 'amber')
             self.text(51, 325, '主账号和命令行会同时退出登录', 12, 'amber')
             self.y = 362
-        self.button('accounts', 16, self.y, 132, 42, 'soft', 'lilac')
+        self.button('accounts', 16, self.y, 132, 42, 'bg', 'lilac')
         self.text(82, self.y+21, '取消', 14, 'purple', 'center', True)
         self.button(('delete-profile', index), 160, self.y, 144, 42, 'danger', 'pressed')
         self.glyph(197, self.y+21, 'trash', 'white', 16)
@@ -947,10 +973,11 @@ class TrayPanel:
         for i in book.ids:
             status, color = ('与' + profile_name(matches[i]) + '重复', 'amber') if i in matches else (
                 ('已核验', 'green') if i in book.known else ('待核验', 'sub'))
-            self.glyph(29, self.y+20, 'account', color)
+            self.rect(16, self.y, 304, self.y+39, 10, 'bg')
+            self.glyph(31, self.y+20, 'account', 'purple')
             self.text(50, self.y+20, profile_name(i), 14)
             self.text(295, self.y+20, status, 13, color, 'e')
-            self.y += 40
+            self.y += 43
         self.line()
         self.text(18, self.y+14, '待核验账号请登录后刷新数据。', 12, 'sub')
         self.text(18, self.y+34, '请切换到其他账号后，再删除当前账号。', 12, 'sub')
@@ -965,7 +992,8 @@ class TrayPanel:
             editing = self.editing == i
             color = 'amber' if issues[i] else 'purple' if editing else 'text'
             self.button(('edit', i), 10, y-23, 253, 46, 'lilac' if editing else 'bg')
-            self.glyph(28, y, ('school','find','calendar','exam','lock')[i], 'purple' if i%2 == 0 else 'blue')
+            self.glyph(28, y, ('school','find','calendar','exam','lock')[i],
+                       ('purple', 'blue', 'green', 'amber', 'purple')[i])
             self.text(45, y, label, 13, color, bold=editing)
             if editing or key == '-':
                 self.text(245, y, '请按字母…' if editing else '已停用', 12, 'purple' if editing else 'sub', 'e')
@@ -980,11 +1008,12 @@ class TrayPanel:
             self.y += 50
         self.line()
         conflict = '、'.join(dict.fromkeys(k + ' ' + issue for k, issue in zip(self.keys, issues) if issue))
-        self.text(17, self.y+13, conflict or 'Ctrl + Alt 固定，保存后立即生效', 12, 'amber' if conflict else 'sub')
-        self.y += 35
+        notice = self.text(17, self.y+4, conflict or 'Ctrl + Alt 固定，保存后立即生效', 12,
+                           'amber' if conflict else 'sub', 'nw', width=286)
+        self.y = math.ceil(self.canvas.bbox(notice)[3]/self.scale)+14
         for action, x, w, label in [('default', 15, 99, '恢复默认'), ('cancel', 122, 77, '取消'), ('save', 207, 97, '保存')]:
             primary = action == 'save' and not conflict
-            self.button((action, 0), x, self.y, w, 38, 'action' if primary else 'soft', 'active' if primary else 'hover')
+            self.button((action, 0), x, self.y, w, 38, 'action' if primary else 'bg', 'active' if primary else 'hover')
             self.text(x+w/2, self.y+19, label, 13, 'white' if primary else 'sub', 'center', True)
         self.y += 43
 
@@ -1010,26 +1039,105 @@ class TrayPanel:
         self.ensure_visible(1+i*2 if action != 'default' else 0)
 
 
+    def notes(self, lines, icon='info', tone='blue', tint='sky'):
+        for line in lines:
+            y = self.y
+            item = self.text(56, y+12, line, 13, width=233, anchor='nw')
+            bottom = max(y+50, math.ceil(self.canvas.bbox(item)[3]/self.scale)+12)
+            card = self.rect(13, y, 307, bottom, 13, 'bg')
+            self.canvas.tag_lower(card, item)
+            self.rect(21, y+11, 49, y+39, 9, tint)
+            self.glyph(35, y+25, icon, tone, 15)
+            self.y = bottom+6
+
+    def confirmation(self):
+        add = self.page == 'add'
+        if add:
+            self.notes(['请先保存正在编辑的内容。\n继续后将切换到新账号。'], 'account', 'purple', 'lilac')
+            self.notes(['在新窗口中选择「微信登录」，\n完成学校验证。'], 'login', 'green', 'mint')
+        else:
+            self.notes(['启动时自动同步课表和考表'], 'calendar')
+            self.notes(['运行期间每 30 分钟检查一次\n成绩和校园通知'], 'sync', 'green', 'mint')
+            self.text(18, self.y+14, '仅对' + profile_name(self.campus.profile) + '生效，启用后将重启控制台。', 12, 'sub')
+            self.y += 29
+        self.y += 9
+        self.button(self.back_page(), 16, self.y, 132, 42, 'bg', 'lilac')
+        self.text(82, self.y+21, '取消', 14, 'purple', 'center', True)
+        self.button(('confirm-'+self.page, self.campus.profile), 160, self.y, 144, 42, 'action', 'active')
+        self.text(232, self.y+21, '切换并添加' if add else '开启同步', 14, 'white', 'center', True)
+        self.y += 48
+
+    def update_page(self):
+        c = self.campus
+        if c.installing or c.checking:
+            self.notes(['正在更新…' if c.installing else '正在检查新版本…'], 'sync')
+            return
+        if c.release:
+            self.notes(['发现新版本 ' + c.release[0]], 'update', 'green', 'mint')
+            self.notes([c.release[3]], 'history', 'purple', 'lilac')
+            label = '打开下载页面' if FROZEN else '查看安装确认'
+            action = ('review-update', c.release)
+        else:
+            self.notes([c.release_label.split(' · ')[0]], 'update', 'blue', 'sky')
+            label, action = '重新检查', 5
+        self.button(action, 13, self.y+4, 294, 39, 'action', 'active')
+        self.text(160, self.y+23, label, 14, 'white', 'center', True)
+        self.y += 46
+
+    def widget_options(self):
+        widget = self.campus.widget
+        self.group('显示内容', len(widget.flags))
+        icons = {'上课':('calendar','blue'), '考试':('exam','amber'), '用电':('startup','purple'),
+                 '余额':('account','green'), '班车':('history','blue'), '待办':('check','green')}
+        for name, flag in widget.flags.items():
+            self.row(('widget-part', name), name, *icons[name], checked=bool(flag.get()))
+        self.y += 12
+        self.text(20, self.y+14, '不透明度', 12, 'sub', bold=True)
+        self.y += 29
+        for i, percent in enumerate((65, 80, 90, 100)):
+            x = 12 + 76*i
+            selected = widget.opacity.get() == percent
+            self.button(('widget-opacity', percent), x, self.y, 68, 37,
+                        'action' if selected else 'bg', 'active' if selected else 'lilac')
+            self.text(x+34, self.y+18, f'{percent}%', 13, 'white' if selected else 'sub', 'center', True)
+        self.y += 44
+
     def section(self):
         c = self.campus
-        self.button(self.back_page(), 10, 10, 38, 36, 'soft')
-        self.glyph(29, 28, 'back', 'purple')
+        self.button(self.back_page(), 10, 10, 38, 36, 'bg', 'lilac')
+        self.glyph(29, 28, 'clear' if self.page == 'widget' else 'back', 'purple')
         title = {'accounts':'账号与模式', 'settings':'更多设置', 'details':'校园动态',
-                 'keys':'全局快捷键', 'check':'账号查重'}[self.page]
+                 'keys':'全局快捷键', 'check':'账号查重', 'history':'更新记录', 'widget':'桌面课表',
+                 'add':'添加账号', 'enable':'开启同步', 'updates':'检查更新'}[self.page]
         self.text(60, 28, title, 16, bold=True)
-        self.y = 53
-        self.line()
-        if self.page == 'accounts':
+        self.y = 54
+        if self.page == 'widget':
+            self.widget_options()
+        elif self.page == 'accounts':
             self.accounts()
         elif self.page == 'check':
             self.duplicate_report()
         elif self.page == 'keys':
             self.shortcuts()
+        elif self.page in ('add', 'enable'):
+            self.confirmation()
+        elif self.page == 'updates':
+            self.update_page()
+        elif self.page == 'history':
+            try:
+                history = (HOME / 'update-history.log').read_text('utf-8').splitlines()
+            except FileNotFoundError:
+                history = []
+            except (OSError, UnicodeError):
+                history = ['暂时无法读取更新记录']
+            self.notes(reversed(history[-30:]) if history else ['暂无本地更新记录'], 'history', 'purple', 'lilac')
         elif self.page == 'settings':
+            self.group('启动与显示', 2)
             self.row(2, '开机自动启动', 'startup', 'green', checked=startup().exists())
             self.row(14, '课表与考试倒计时置顶', 'pin', 'blue',
                      checked=bool(c.widget.root.attributes('-topmost') if c.widget else c.options.get('pin')))
-            self.line()
+            self.y += 8
+            self.group('控制台', 3)
             self.row(15, '自定义全局快捷键', 'keyboard')
             self.row(16, '重新授权本机窗口', 'login', 'blue')
             self.row(13, '更新与回退记录', 'history', 'amber')
@@ -1037,19 +1145,16 @@ class TrayPanel:
             status, tone, lines = tray_status(c)
             self.text(20, self.y+16, status, 13, tone, bold=True)
             self.y += 37
-            for line in lines:
-                self.rect(20, self.y+10, 26, self.y+16, 3, 'purple')
-                item = self.text(36, self.y+2, line, 14, width=263, anchor='nw')
-                self.y = math.ceil(self.canvas.bbox(item)[3]/self.scale)+13
+            self.notes(lines or ['暂无校园动态'])
 
-    def show(self, cursor, work, dpi, dark, motion):
+    def show(self, cursor, work, dpi, dark, motion, page='home'):
         self.anchor = (cursor, work, dpi)
         self.scale = tray_geometry(*self.anchor, 1)[4]
         self.colors = self.palettes[int(dark)]
         self.motion = motion
         self.visible = True
         self.root.attributes('-alpha', 0.25 if motion else 1.0)
-        self.draw('home')
+        self.draw(page)
         self.root.deiconify()
         self.root.lift()
         # Windows can decline activation when another window just took focus.
@@ -1059,17 +1164,22 @@ class TrayPanel:
         if motion:
             self.appear(time.monotonic())
 
-    def appear(self, start):
+    def appear(self, start, depth=0.75):
         progress = min(1, (time.monotonic()-start)/0.12)
-        self.root.attributes('-alpha', 1 - 0.75 * (1-progress)**3)
-        self.fade = self.root.after(15, self.appear, start) if progress < 1 else None
+        self.root.attributes('-alpha', 1 - depth * (1-progress)**3)
+        self.fade = self.root.after(15, self.appear, start, depth) if progress < 1 else None
 
     def draw(self, page, profile=None):
+        if self.motion and self.visible and self.root.winfo_viewable() and page != getattr(self, 'page', None):
+            if self.fade:
+                self.root.after_cancel(self.fade)
+            self.appear(time.monotonic(), 0.22)
         self.page = page
         self.items = []
         self.current = self.pressed = None
         self.canvas.delete('all')
-        self.canvas.configure(bg=self.colors['bg'], cursor='arrow')
+        self.transitions.clear()
+        self.canvas.configure(bg=self.colors['soft'], cursor='arrow')
         self.wash()
         if page == 'home':
             self.home()
@@ -1097,6 +1207,7 @@ class TrayPanel:
         self.visible = False
         self.root.withdraw()
         self.canvas.delete('all')
+        self.transitions.clear()
 
     def pump(self):
         self.root.update()
@@ -1122,13 +1233,33 @@ class TrayPanel:
                 return i
         return None
 
+    def tint(self, item, target):
+        if not self.motion:
+            self.canvas.itemconfigure(item, fill=target)
+            return
+        start = time.monotonic()
+        self.transitions[item] = start
+        before, after = (bytes.fromhex(color[1:]) for color in (self.canvas.itemcget(item, 'fill'), target))
+
+        def step():
+            if not self.visible or self.transitions.get(item) != start:
+                return
+            progress = min(1, (time.monotonic()-start)/0.12)
+            fill = bytes(round(b+(a-b)*(1-progress)**3) for a, b in zip(before, after))
+            self.canvas.itemconfigure(item, fill='#'+fill.hex())
+            if progress < 1:
+                self.root.after(16, step)
+            else:
+                del self.transitions[item]
+        step()
+
     def highlight(self, index):
         if index == self.current or not self.visible:
             return
         for i in (self.current, index):
             if i is not None:
                 _, _, bg, base, hover = self.items[i]
-                self.canvas.itemconfigure(bg, fill=self.colors[hover if index == i else base])
+                self.tint(bg, self.colors[hover if index == i else base])
         self.current = index
         self.canvas.configure(cursor='hand2' if index is not None else 'arrow')
 
@@ -1144,7 +1275,11 @@ class TrayPanel:
     def back_page(self):
         if self.page == 'keys':
             return self.previous_page
-        return 'accounts' if self.page in ('check', 'remove') else 'home'
+        if self.page == 'widget':
+            return 'close'
+        if self.page == 'history':
+            return 'settings'
+        return 'accounts' if self.page in ('check', 'remove', 'add') else 'home'
 
     def activate(self, index):
         if not self.visible:
@@ -1158,10 +1293,24 @@ class TrayPanel:
             self.draw('keys')
         elif action == 18:
             self.draw('check')
+        elif action == 17:
+            self.draw('add')
+        elif action == 13:
+            self.draw('history')
+        elif action == 5:
+            if not self.campus.release:
+                self.campus.check_release()
+            self.draw('updates')
+        elif action == 12 and not self.campus.sync_option().is_file():
+            self.draw('enable')
         elif isinstance(action, int) and action >= 11000:
             profile = action - 11000
             if not self.campus.locked and profile in self.campus.profiles.ids and profile != self.campus.profile:
                 self.draw('remove', profile)
+        elif action == 'close':
+            self.hide()
+        elif self.page == 'widget' and isinstance(action, tuple):
+            self.campus.messages.put(('tray', action))
         elif isinstance(action, tuple) and self.page == 'keys':
             self.edit_key(*action)
         elif isinstance(action, str):
@@ -1210,7 +1359,11 @@ class TrayPanel:
                 self.highlight(1+2*i)
                 if key == 'Escape':
                     return
-        if key == 'Escape':
+        if self.page == 'widget' and key in ('Left', 'BackSpace'):
+            self.hide()
+        elif key == 'Escape' and self.page in ('add', 'enable'):
+            self.draw(self.back_page())
+        elif key == 'Escape':
             self.hide()
         elif key in ('Left','BackSpace') and self.page != 'home':
             self.draw(self.back_page())
@@ -1218,10 +1371,10 @@ class TrayPanel:
             if key != 'Right' or isinstance(self.items[self.current][0], str):
                 self.activate(self.current)
         elif key in ('Up','Down','Tab','Home','End'):
-            if self.page in ('details','check') and self.total > self.height:
+            if self.page in ('details','check','history','updates') and self.total > self.height and key != 'Tab':
                 if key in ('Home','End'):
                     self.canvas.yview_moveto(int(key == 'End'))
-                elif key != 'Tab':
+                else:
                     self.canvas.yview_scroll(self.px(44 if key == 'Down' else -44), 'units')
                 self.highlight(0)
                 return
@@ -1248,16 +1401,19 @@ class Timetable:
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title('成电校园 · 桌面课表')
-        self.root.configure(bg='#f6f7fc')
+        native, dark, _ = tray_preferences()
+        self.theme = p = TrayPanel.palettes[int(dark)]
+        self.root.configure(bg=p['soft'])
         self.root.resizable(False, False)
         self.root.protocol('WM_DELETE_WINDOW', self.root.withdraw)
         self.root.bind('<Escape>', lambda _: self.root.withdraw())
-        self.root.bind('<Double-Button-1>', lambda _: campus.command(1))
-        self.heading = tk.Label(self.root, bg='#f6f7fc', fg='#19213b', font=('Microsoft YaHei UI', 12, 'bold'))
+        self.root.bind('<Double-Button-1>', lambda event: campus.command(1) if isinstance(event.widget, tk.Label) else None)
+        self.heading = tk.Label(self.root, bg=p['soft'], fg=p['text'], cursor='fleur', font=('Microsoft YaHei UI', 12, 'bold'))
         self.heading.pack(anchor='w', padx=16, pady=12)
-        self.content = tk.Frame(self.root, bg='#f6f7fc')
+        self.content = tk.Frame(self.root, bg=p['soft'])
         self.content.pack(fill='x', padx=12)
-        tk.Button(self.root, text='打开成电校园', bg='#efecff', fg='#5042c3',
+        tk.Button(self.root, text='打开成电校园', bg=p['action'], fg='white', cursor='hand2',
+                  activebackground=p['active'], activeforeground='white', font=('Microsoft YaHei UI', 10, 'bold'),
                   relief='flat', command=lambda: campus.command(1)).pack(padx=12, pady=12, fill='x', ipady=5)
         self.previous = None
 
@@ -1267,14 +1423,23 @@ class Timetable:
         self.root.attributes('-topmost', bool(options.get('pin', False)))
         self.parts = {'上课','考试','用电','余额','班车','待办'} - set(options.get('hidden', []))
         self.menu = tk.Menu(self.root, tearoff=False)
+        if not native:
+            self.menu.add_command(label='显示内容', state='disabled')
         self.flags = {}
         for name in ['上课','考试','用电','余额','班车','待办']:
             flag = self.flags[name] = tk.BooleanVar(master=self.root, value=name in self.parts)
             self.menu.add_checkbutton(label=name, variable=flag, command=self.configure)
         self.menu.add_separator()
+        opacity = tk.IntVar(master=self.root, value=round(options.get('alpha', 1)*100))
+        self.opacity = opacity
         for percent in [65,80,90,100]:
-            self.menu.add_command(label=f'不透明度 {percent}%', command=lambda p=percent:self.configure(p))
-        self.root.bind('<Button-3>', lambda e:self.menu.tk_popup(e.x_root,e.y_root))
+            self.menu.add_radiobutton(label=f'不透明度 {percent}%', value=percent, variable=opacity,
+                                      command=lambda p=percent:self.configure(p))
+        def options_menu(event):
+            if not self.campus.show_panel('widget'):
+                self.menu.tk_popup(event.x_root, event.y_root)
+        self.root.bind('<Button-3>', options_menu)
+        self.root.bind('<Shift-F10>', options_menu)
         self.heading.bind('<Button-1>', lambda e:setattr(self,'offset',(e.x_root-self.root.winfo_x(),e.y_root-self.root.winfo_y())))
         self.heading.bind('<B1-Motion>',lambda e:self.place(e.x_root-self.offset[0], e.y_root-self.offset[1]))
         self.root.bind('<Configure>',self.moved)
@@ -1340,18 +1505,23 @@ class Timetable:
         self.heading.config(text=datetime.datetime.fromtimestamp(now/1000, BEIJING).strftime('%m 月 %d 日 · 近期课表'))
         for child in self.content.winfo_children():
             child.destroy()
-        def row(text, bg):
-            tk.Label(self.content, text=text, bg=bg, fg='#19213b', font=('Microsoft YaHei UI', -font),
-                     width=34, wraplength=wrap, padx=pad+3, pady=pad, justify='left', anchor='w').pack(fill='x', pady=3)
+        def row(text, tint):
+            p = self.theme
+            tone = {'sky':'blue', 'sun':'amber', 'mint':'green', 'lilac':'purple', 'bg':'off'}[tint]
+            card = tk.Frame(self.content, bg=p[tone])
+            card.pack(fill='x', pady=3)
+            tk.Label(card, text=text, bg=p[tint], fg=p['text'], font=('Microsoft YaHei UI', -font),
+                     width=34, wraplength=wrap, padx=pad+1, pady=pad, justify='left', anchor='w').pack(
+                         fill='x', padx=(max(2, font//5), 0))
         for ts, end, kind, text in rows:
             start = datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
             stop = datetime.datetime.fromtimestamp(end/1000, BEIJING).strftime('–%H:%M') if end > ts else ''
             mins = math.ceil((ts-now)/60000)
             left = '进行中' if mins <= 0 else f'{mins//60} 时 {mins%60} 分后' if mins >= 60 else f'{mins} 分后'
-            color = '#e0f8ef' if mins <= 0 else '#fff4d6' if kind == '考试' else '#e6f3ff'
+            color = 'mint' if mins <= 0 else 'sun' if kind == '考试' else 'sky'
             row(f'{kind} · {start}{stop} · {left}\n{text}', color)
         if self.campus.masked:
-            row('隐私保护已开启', '#ffffff')
+            row('隐私保护已开启', 'bg')
             return
         if agenda.details:
             meters = []
@@ -1360,16 +1530,16 @@ class Timetable:
             if '余额' in self.parts and agenda.balance:
                 meters.append('余额 ¥' + agenda.balance)
             if meters:
-                row('上次刷新 · ' + '    '.join(meters), '#efecff')
+                row('上次刷新 · ' + '    '.join(meters), 'lilac')
             if '待办' in self.parts:
-                row(f'今日待办  {agenda.tasks} 项', '#e0f8ef')
+                row(f'今日待办  {agenda.tasks} 项', 'mint')
             if '班车' in self.parts:
                 bus = min((r for r in agenda.events if r[0]=='班车' and r[1]>now), key=lambda r:r[1],default=None)
                 if bus:
-                    row('班车 ' + datetime.datetime.fromtimestamp(bus[1]/1000, BEIJING).strftime('%m/%d %H:%M ') + bus[2], '#fff4d6')
+                    row('班车 ' + datetime.datetime.fromtimestamp(bus[1]/1000, BEIJING).strftime('%m/%d %H:%M ') + bus[2], 'sun')
         if not agenda.details or (not rows and self.parts.intersection(['上课','考试'])):
             row('最近同步的课表中暂无待上课程或考试' if agenda.details else
-                '打开控制台，在偏好中开启托盘详情。\n隐私模式下不显示课程和考试。', '#ffffff')
+                '打开控制台，在偏好中开启托盘详情。\n隐私模式下不显示课程和考试。', 'bg')
 
 
 
@@ -1821,7 +1991,9 @@ class Campus:
             elif key == 'release':
                 self.checking = False
                 self.release_label, self.release, show = data
-                if show:
+                if self.panel and self.panel.visible and self.panel.page == 'updates':
+                    self.panel.draw('updates')
+                elif show:
                     if self.release:
                         self.update()
                     else:
@@ -1885,6 +2057,39 @@ class Campus:
             if not self.locked and index in self.profiles.ids and index != self.profile:
                 self.profiles.remove(index, self.profile)
             return
+        if isinstance(cmd, tuple) and cmd[0] in ('widget-part', 'widget-opacity'):
+            if not self.widget or self.locked:
+                return
+            option = cmd[1]
+            if cmd[0] == 'widget-part' and option in self.widget.flags:
+                flag = self.widget.flags[option]
+                flag.set(not flag.get())
+                self.widget.configure()
+            elif cmd[0] == 'widget-opacity' and option in (65, 80, 90, 100):
+                self.widget.opacity.set(option)
+                self.widget.configure(option)
+            if self.panel and self.panel.visible and self.panel.page == 'widget':
+                self.panel.draw('widget')
+                for i, item in enumerate(self.panel.items):
+                    if item[0] == cmd:
+                        self.panel.highlight(i)
+                        self.panel.ensure_visible(i)
+            return
+        if isinstance(cmd, tuple) and cmd[0] == 'review-update':
+            if self.release and self.release == cmd[1] and not self.locked:
+                self.update()
+            return
+        confirmed_sync = False
+        if isinstance(cmd, tuple):
+            if self.locked or cmd[1] != self.profile:
+                return
+            if cmd[0] == 'confirm-add':
+                self.command(profile_command(self.profiles.add()))
+                return
+            if cmd[0] != 'confirm-enable' or self.sync_option().is_file():
+                return
+            confirmed_sync = True
+            cmd = 12
         if cmd in (17, 18) or cmd >= 11000:
             self.manage_profile(cmd)
             return
@@ -1907,7 +2112,7 @@ class Campus:
                 if option.is_file():
                     option.unlink()
                 else:
-                    if gui.MessageBox(self.hwnd, '启用后，托盘启动时自动同步课表和考表，运行中每 30 分钟检查成绩和校园通知。此设置仅对当前账号配置生效。', NAME, wc.MB_YESNO) != wc.IDYES:
+                    if not confirmed_sync and gui.MessageBox(self.hwnd, '启用后，托盘启动时自动同步课表和考表，运行中每 30 分钟检查成绩和校园通知。此设置仅对当前账号配置生效。', NAME, wc.MB_YESNO) != wc.IDYES:
                         return
                     persist_option(option, '1')
             self.stop()
@@ -1952,7 +2157,7 @@ class Campus:
             self.closing = True
             gui.DestroyWindow(self.hwnd)
 
-    def show_panel(self):
+    def show_panel(self, page='home'):
         if self.panel and self.panel.visible:
             self.panel.hide()
             return True
@@ -1968,7 +2173,7 @@ class Campus:
                                                   ctypes.byref(dx), ctypes.byref(dy))
             if self.panel is None:
                 self.panel = TrayPanel(self)
-            self.panel.show(cursor, work, dx.value or 96, dark, motion)
+            self.panel.show(cursor, work, dx.value or 96, dark, motion, page)
             return True
         except Exception:
             # Tk may be missing in a minimal Python installation.

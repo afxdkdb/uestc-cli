@@ -1940,6 +1940,37 @@ function exerciseWorkspace(code: string, width = 1440, setup = '') {
     'workspace passed', ['--window-size='+width+',900','--virtual-time-budget=6000']);
 }
 
+it('keeps the service directory, weekly preview and visible navigation in sync', {skip:!browser}, () => {
+  for (const width of [390, 1440]) exerciseWorkspace(`
+    const tab = id => q('#mainNav [data-view="' + id + '"]');
+    const tabs = () => [...field('mainNav').querySelectorAll('button')].filter(b => b.offsetWidth);
+    const mobile = innerWidth <= 860;
+    expect(mobile ? tabs().length === 4 : !!q('#mainNav .nav-section'), 'navigation groups');
+    const dates = field('overviewWeek');
+    expect(dates.children.length === 7, 'missing dates');
+    q('button:not(.is-today)', dates).click();
+    expect(field('returnDay').textContent === '回到今天', 'day preview');
+    field('returnDay').click();
+    expect(q('.is-today', dates).getAttribute('aria-pressed') === 'true', 'reset day');
+    field('allServices').click();
+    const input = field('directorySearch');
+    const search = text => { input.value = text; input.dispatchEvent(new Event('input')); };
+    search('不存在的服务');
+    expect(!field('directoryEmpty').hidden, 'missing empty state');
+    search('校车');
+    expect(!q('[data-destination=bus]').hidden, 'missing bus match');
+    input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}));
+    expect(!field('serviceDirectory').open && field('main').dataset.page === 'bus', 'bus route');
+    expect(tabs().includes(tab('bus')) && field('view-bus').contains(field('routes')), 'bus placement');
+    tab('today').click();
+    expect(!mobile || (tabs().length === 4 && tabs().includes(tab('inbox'))), 'default slots restored');
+    field('allServices').click();
+    expect(!input.value && !q('[data-destination=room]').hidden, 'stale directory search');
+    q('[data-destination=room]').click();
+    expect(field('campusDesk').open && !field('serviceDirectory').open, 'tool did not open');
+  `, width);
+});
+
 it('applies custom filters immediately and keeps keyboard navigation in the active dialog', {skip:!browser}, () => {
   exerciseWorkspace(`
     q('#mainNav [data-view="inbox"]').click();

@@ -1,3 +1,4 @@
+import { campusStyle } from './campusStyle.js';
 import { assistantStyle } from './assistantStyle.js';
 
 export const webStyle = String.raw`
@@ -254,4 +255,6 @@ html[data-theme=dark] :is(.grade-focus,.transfer-preview,.sync-steps>div){border
 @media (prefers-reduced-motion:no-preference){
   .linked-readout>*,.sync-steps>div,.transfer-preview{animation:campus-enter .18s ease-out}
 }
+
+${campusStyle}
 `;

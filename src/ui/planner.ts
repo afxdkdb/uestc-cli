@@ -291,6 +291,55 @@ export const planner = String.raw`
     main.append(list);
     main.append(help('个人日程保存在本机浏览器，作业以开始时间作为截止提醒时间。'));
   };
+  let previewDay = '';
+  let previewOwner, previewToday;
+  function overviewWeek(first) {
+    if (!nowDay) return;
+    const monday = dayShift(nowDay, -weekDay(nowDay));
+    const dates = Array.from({ length: 7 }, (_, i) => dayShift(monday, i));
+    if (previewOwner !== owner || previewToday !== nowDay || !dates.includes(previewDay)) previewDay = nowDay;
+    previewOwner = owner;
+    previewToday = nowDay;
+    const rail = $('overviewWeek'), preview = $('dayPreview');
+    const today = previewDay === nowDay;
+    const selected = $('returnDay');
+    selected.textContent = today ? '查看日程' : '回到今天';
+    selected.onclick = () => today ? navigate('plan') : pick(nowDay);
+    function pick(date) {
+      previewDay = date;
+      overviewWeek(first);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        preview.animate?.([{ opacity: .45, transform:'translateY(5px)' }, { opacity:1, transform:'none' }],
+          { duration: 210, easing:'ease-out' });
+    }
+    dates.forEach((day, i) => {
+      const events = index.filter(e => e.date === day && !e.done && (!layout.private || !e.id));
+      const kind = events.some(e => e.kind === '考试') ? 'exam' : events.length ? 'lesson' : '';
+      let control = rail.children[i];
+      if (!control) {
+        control = el('button', { type: 'button' }, [node('span', ''), node('strong', ''), node('i', '')]);
+        rail.append(control);
+      }
+      control.onclick = () => pick(day);
+      control.setAttribute('aria-pressed', String(previewDay === day));
+      control.setAttribute('aria-label', day + ' ' + DAYS[i] + '，' + events.length + ' 项安排');
+      control.classList.toggle('is-today', day === nowDay);
+      control.dataset.mark = kind;
+      control.children[0].textContent = day === nowDay ? '今天' : DAYS[i];
+      control.children[1].textContent = String(+day.slice(8));
+    });
+    if (today) {
+      preview.replaceChildren(first, btn('周课表', () => navigate('schedule')));
+      return;
+    }
+    const rows = index.filter(e => e.date === previewDay && !e.done && (!layout.private || !e.id));
+    preview.replaceChildren();
+    if (!rows.length) preview.append(help('这一天暂无已记录的安排'));
+    for (const e of rows) {
+      const detail = box('', node('b', e.name), node('small', [e.kind, e.place, e.teacher].filter(Boolean).join(' · ')));
+      preview.append(box('week-event', node('time', e.from || '待定'), detail));
+    }
+  }
   function todayStrip() {
     examBanner();
     if (calendarView && termToday) renderTermExams();
@@ -341,8 +390,9 @@ export const planner = String.raw`
       );
     } else progress.append(help('当前不在参考教学周内'));
     const tasks = index.filter((e) => e.id && e.date === nowDay);
+    overviewWeek(first);
     strip.replaceChildren(
-      first,
+      el('h2', null, [el('i', {className:'tint green'}, [icon('tasks')]), '学期与待办']),
       progress,
       box(
         '',
@@ -352,8 +402,7 @@ export const planner = String.raw`
       ),
       box(
         'todo-actions',
-        btn('待办中心', () => open('todos')),
-        btn('查看日程', () => open('plan'))
+        btn('待办中心', () => open('todos'))
       )
     );
   }
