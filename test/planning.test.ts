@@ -7,6 +7,7 @@ import { finance } from '../src/ui/finance.js';
 import { noticeExtras } from '../src/ui/noticeExtras.js';
 import { studyPlanner } from '../src/ui/studyPlanner.js';
 import { planner } from '../src/ui/planner.js';
+import * as examData from '../src/modules/examData.js';
 import { examViews } from '../src/ui/examViews.js';
 import { EamsService } from '../src/modules/eams.js';
 import { trayPayload } from '../src/ui/tray.js';
@@ -20,7 +21,7 @@ function section(code: string, start: string, end: string) {
 }
 function evaluate(expression: string, data: Record<string, unknown> = {}) {
   // Execute the same embedded client functions the browser receives, with a fixed Beijing clock.
-  const sandbox = { nowDay, panels: {}, prefs: {}, state: {}, index: [], ...data };
+  const sandbox = { __uestcClient: examData, nowDay, panels: {}, prefs: {}, state: {}, index: [], ...data };
   const libs = [
     section(deskCore, 'const two =', 'const fmt ='),
     section(examViews, 'function examDate', 'const examFilter'),

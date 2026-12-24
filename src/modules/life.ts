@@ -32,6 +32,7 @@ export function parseEcardLedger(html: string, start?: string, end?: string) {
     const day = [m[1], m[2], m[3]].join('-');
     if ((start && day < start) || (end && day > end)) continue;
     const record = Object.fromEntries(row.map((value, i) => [target.headers[i] || 'col_' + (i + 1), value]));
+    record[target.headers[column]!] = day + row[column]!.slice(m[0].length);
     if (debit && !target.headers.some(h => /交易类型|收支|交易类别|业务类型/.test(h))) record['交易类型'] = '消费';
     bills.push(record);
   }

@@ -889,8 +889,8 @@ export async function startUiServer(
         if (semesterId && !/^\d{1,10}$/.test(semesterId)) throw new AppError('input', '学期编号无效');
         const service = await academicService(deps);
         const result = url.pathname.endsWith('/exams')
-          ? await service.getExams({ examType, refresh: true, ...(semesterId ? { semesterId, requireResults: true } : {}) })
-          : await service.getSchedule({ refresh: true });
+          ? await service.getExams({ examType, refresh: true, requireResults: true, ...(semesterId ? { semesterId } : {}) })
+          : await service.getSchedule({ refresh: true, requireResults: true });
         sendJson(res, 200, { ok: true, data: { count: result.count } }, extraSecrets());
       } finally { syncInFlight = false; }
       return;

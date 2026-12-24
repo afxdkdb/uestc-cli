@@ -5,7 +5,7 @@ export const spending = String.raw`
       const desc = field(/商户|商家|交易地点|交易设备|消费地点|摘要|交易内容|交易名称|终端/);
       const type = field(/交易类型|收支|业务类型|交易方式|交易类别/);
       const date = (field(/日期/) || field(/交易时间|发生时间|消费时间|时间/))
-        .replace(/\//g, '-')
+        .replace(/[./]/g, '-')
         .replace(/^(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')
         .slice(0, 10);
       const raw = field(/交易金额|消费金额|支出金额|^金额$|^支出$/).replace(/[¥￥元,\s]/g, '');

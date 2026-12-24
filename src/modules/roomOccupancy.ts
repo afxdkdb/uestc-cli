@@ -11,8 +11,12 @@ const normalize = (s: string) =>
     .toUpperCase()
     .replace(/\s+/g, '')
     .replace(/([A-Z楼])-(?=\d)/g, '$1');
-const locations = (s: string) =>
-  normalize(s).match(/(?:品学楼|立人楼|主楼|(?:第[一二三四五]|公共)?教学楼)[A-Z]?\d{2,4}[A-Z]?(?![A-Z0-9])/g) || [];
+function locations(value: string): string[] {
+  const text = normalize(value);
+  const names = text.match(/(?:品学楼|立人楼|研究院大楼|研究院楼|主楼|(?:第[一二三四五]|公共)?教学楼)[A-Z]?\d{2,4}[A-Z]?(?![A-Z0-9])/g);
+  // Keep the building on both sides. A room number alone must not exclude another building.
+  return names ?? text.split(/[,、;，；/]/).filter(s => /^[\u4e00-\u9fffA-Z]+[楼馆区栋][A-Z]?\d{2,4}[A-Z]?$/.test(s));
+}
 const overlaps = (a: Slot, b: Slot) => a.start < b.end && b.start < a.end;
 const interval = (first: number, last: number): Slot => ({
   start: UESTC_PERIOD_TIMES[first - 1]!.start,
@@ -173,9 +177,12 @@ export function excludeOccupancy(
     map.set(name, list);
   };
   let incomplete = !loans.complete;
+  let unknownExamRoom = false;
   for (const exam of exams ?? []) {
-    if (exam.date !== date.replaceAll('-', '') || !exam.location || !exam.startTime || !exam.endTime) continue;
-    for (const name of locations(exam.location)) add(tests, name, { start: exam.startTime, end: exam.endTime });
+    if (exam.date !== date.replaceAll('-', '') || !exam.startTime || !exam.endTime) continue;
+    const names = locations(exam.location ?? '');
+    if (!names.length && overlaps({ start: exam.startTime, end: exam.endTime }, selected)) unknownExamRoom = true;
+    for (const name of names) add(tests, name, { start: exam.startTime, end: exam.endTime });
   }
   for (const loan of loans.items) {
     if (date < loan.from || date > loan.to) continue;
@@ -208,7 +215,7 @@ export function excludeOccupancy(
   }
   const removed = rows.length - classrooms.length;
   const note =
-    [exams ? '个人考表缓存' : '未同步个人考表', incomplete ? '个人借用未完全核实' : '本人已批借用', area?.title]
+    [exams ? '个人考表缓存' : '未同步个人考表', unknownExamRoom && '部分考场未核实', incomplete ? '个人借用未完全核实' : '本人已批借用', area?.title]
       .filter(Boolean)
       .join(' · ') +
     '。额外排除 ' +

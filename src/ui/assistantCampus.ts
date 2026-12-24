@@ -18,15 +18,17 @@ export const assistantCampus = String.raw`
     const monday = dayShift(nowDay, -weekDay(nowDay));
     const match = /(上|下|本|这)?(?:个)?(?:周|星期|礼拜)([一二三四五六日天末])?/.exec(text);
     const week = /第\s*(\d+)\s*周/.exec(text);
-    if (week && state.brief.term?.startDate) {
-      const start = dayShift(state.brief.term.startDate, (Number(week[1]) - 1) * 7);
-      return { from: start, to: dayShift(start, 6) };
-    }
-    if (match) {
-      const start = dayShift(monday, match[1] === '下' ? 7 : match[1] === '上' ? -7 : 0);
-      if (match[2] && match[2] !== '末')
-        return one(dayShift(start, Math.min('一二三四五六日天'.indexOf(match[2]), 6)));
-      return { from: match[2] === '末' ? dayShift(start, 5) : start, to: dayShift(start, 6) };
+    if ((week && state.brief.term?.startDate) || match) {
+      const numbered = week && state.brief.term?.startDate;
+      const start = numbered
+        ? dayShift(state.brief.term.startDate, (Number(week[1]) - 1) * 7)
+        : dayShift(monday, match[1] === '下' ? 7 : match[1] === '上' ? -7 : 0);
+      const weekday = numbered
+        ? /^\s*(?:的\s*)?(?:周|星期|礼拜)?([一二三四五六日天末])/.exec(text.slice(week.index + week[0].length))?.[1]
+        : match[2];
+      if (weekday && weekday !== '末')
+        return one(dayShift(start, Math.min('一二三四五六日天'.indexOf(weekday), 6)));
+      return { from: weekday === '末' ? dayShift(start, 5) : start, to: dayShift(start, 6) };
     }
     if (/本月|这个月|上月|上个月|下月|下个月/.test(text)) {
       const d = new Date(nowDay + 'T00:00:00Z');
@@ -57,23 +59,40 @@ export const assistantCampus = String.raw`
     if (/上个?学期/.test(q)) return second ? year + '-' + (year + 1) + '-1' : year - 1 + '-' + year + '-2';
     return year + '-' + (year + 1) + (second ? '-2' : '-1');
   }
-  function campusCourseMatch(q, name, code) {
-    const norm = gradeText(q).replace(/高数/g, '高等数学').replace(/大英/g, '大学英语');
+  const courseQuery = (q) => gradeText(q).replace(/高数/g, '高等数学').replace(/大英/g, '大学英语');
+  function courseMatchRank(q, name, code) {
+    const norm = courseQuery(q);
+    const id = gradeText(code);
+    if (id.length >= 3 && norm.includes(id)) {
+      const pos = norm.indexOf(id);
+      if (!/[a-z0-9]/.test(norm[pos - 1] || '') && !/[a-z0-9]/.test(norm[pos + id.length] || '')) return 3;
+    }
     const full = gradeText(name);
+    if (!full) return 0;
     const base = full.replace(/\(.*$/, '').replace(/(?:i{1,3}|[一二三])$/, '');
-    return !!(
-      (full && norm.includes(full)) ||
-      (base.length >= 3 && norm.includes(base)) ||
-      (gradeText(code).length >= 3 && norm.includes(gradeText(code)))
-    );
+    const at = norm.indexOf(base);
+    if (at < 0 || !base) return 0;
+    const tail = norm.slice(at + base.length);
+    if (norm.includes(full) && base !== full && !/^i{1,3}$/.test(full.slice(base.length))) return 2;
+    const edition = /^\(([^)]+)\)|^(i{1,3}(?![a-z])|[一二三]|[上下](?!个?学期|课|午|周|个月|次))/.exec(tail);
+    if (edition) {
+      const suffix = full.slice(base.length).replace(/^\(|\)$/g, '');
+      return suffix === (edition[1] || edition[2]) ? 2 : 0;
+    }
+    if (base !== full && base.length >= 3) return 1;
+    return norm.includes(full) ? 2 : 0;
   }
+  const campusCourseMatch = (q, name, code) => courseMatchRank(q, name, code) > 0;
   function assistantGradeReport(data, q) {
     const term = assistantTerm(q);
     const all = data.items || [];
-    const matches = all.filter((r) => campusCourseMatch(q, r.courseName, r.courseCode));
+    const ranks = all.map((r) => courseMatchRank(q, r.courseName, r.courseCode));
+    const best = Math.max(0, ...ranks);
+    const matches = best ? all.filter((_, i) => ranks[i] === best) : [];
     // Match subjects before narrowing the term. An empty intersection must not expose other grades.
     let rows = matches.length ? matches : all;
     if (!matches.length) {
+      if (/\([上下]|[上下]册/.test(gradeText(q))) return '未找到对应课程，请用课程全名或课号再试。';
       const keyword = gradeText(q).replace(
         /(?:\d{4}[-至]\d{4}(?:学年)?-?第?[12一二]|帮我|你能|给出|查查|查下|看下|可以|请问|请|给我|查一下|看一下|一下|查询|看看|查看|告诉|列出|显示|总结|分析|对比|所有|各科|每门|全部|历年|各个|每个|各|科目|课程|累计|总共|综合|均分|平均分|平均|加权|学分|学期|这个|上个|下个|当前|本|上|这|我|的|期末|平时|本科|大学|研究生|考试|考了|得分|分数|成绩|绩点|挂科|有几门|最高|最低|不及格|多少分?|怎么样|如何|是多少|排名|是哪门|是|了|有|吗|呢|gpa|[?？。！,，])/g,
         ''
@@ -98,8 +117,15 @@ export const assistantCampus = String.raw`
     const summary = (data.summary || []).find((s) =>
       term ? !s.isTotal && termKey(s.schoolYear + ' ' + s.semester) === term : s.isTotal
     );
-    const report = [(term || '全部学期') + ' · ' + rows.length + ' 门'];
-    if (!specific) {
+    const failedOnly = /挂科|不及格|没过|未通过/.test(q);
+    const total = rows.length;
+    if (failedOnly)
+      rows = rows.filter((r) =>
+        numeric(mark(r)) != null ? numeric(mark(r)) < 60 : /不合格|未通过|不及格/.test(mark(r))
+      );
+    const report = [(term || '全部学期') + ' · ' +
+      (failedOnly ? '共 ' + total + ' 门，未通过 ' : '') + rows.length + ' 门'];
+    if (!specific && !failedOnly) {
       if (summary)
         report.push(
           '教务汇总 · 绩点 ' + (summary.gpa || '—') + ' · ' + (summary.totalCredits || '—') + ' 学分'
@@ -115,10 +141,6 @@ export const assistantCampus = String.raw`
         );
       report.push('加权均分 ' + avg(rows, mark, (r) => r.credit) + '（仅计有数值成绩及学分的课程）');
     }
-    if (/挂科|不及格|没过/.test(q))
-      rows = rows.filter((r) =>
-        numeric(mark(r)) != null ? numeric(mark(r)) < 60 : /不合格|未通过|不及格/.test(mark(r))
-      );
     if (!term && !/最高|最低|排名/.test(q))
       rows.sort((a, b) => termKey(b.semester).localeCompare(termKey(a.semester)));
     if (/最高|最低|排名/.test(q))
@@ -186,16 +208,16 @@ export const assistantCampus = String.raw`
       return Array.isArray(terms) ? terms.find((s) => termKey(s.label) === term)?.id : undefined;
     };
     const now = nowDay + nowTime;
-    const upcoming = (e) => !e.done && e.date + (e.to || e.from || '23:59') >= now;
-    const grades = wanted('grades', /成绩|绩点|学分绩|gpa|均分|平均分|考了|多少分|分数|挂科|不及格|出分/i);
+    const upcoming = (e) => !e.done && e.date + (e.to || e.from || '23:59') > now;
+    const grades = wanted('grades', /成绩|绩点|学分绩|gpa|均分|平均分|考了|多少分|分数|挂科|不及格|没过|未通过|出分/i);
     const tasks =
       wanted('tasks', /待办|作业|任务|日程|截止|提醒/) && !/网课|网络课程|慕课|mooc|通知|公告/i.test(q);
     const exams =
-      wanted('exams', /考试|考表|备考|复习|考场|什么时候考|哪天考|考什么|考哪|哪门考/) &&
+      wanted('exams', /考试|正在考|考表|备考|复习|考场|什么时候考|哪天考|考什么|考哪|哪门考/) &&
       (!grades || /考表|考试安排|考试时间|考场/.test(q));
     const courses =
       (!grades || /课表|课程安排|课程表|上课/.test(q)) &&
-      wanted('courses', /课表|课程安排|上课|节课|有课|什么课|哪些课|几节|排课|有空|空档|调课|课在哪|课程表/);
+      wanted('courses', /课表|课程安排|上课|节课|正在上|有课|什么课|哪些课|几节|排课|有空|空档|调课|课在哪|课程表/);
     const subject = (e) => campusCourseMatch(q, e.courseName || e.name, e.courseCode);
     const namedCourse = state.courses.some(subject);
     const schedule =
@@ -222,7 +244,7 @@ export const assistantCampus = String.raw`
         : (id && (courses || schedule) ? (await query('week', { term: id }))?.courses : null) || [];
       const examRows = !otherTerm
         ? state.exams
-        : (id && exams ? (await query('exam-check', { term: id, type: 'all' }))?.exams : null) || [];
+        : ((id && exams ? (await query('exam-check', { term: id, type: 'all' }))?.exams : null) || []).filter(__uestcClient.isActiveExam);
       const filterSubject = namedCourse || courseRows.some(subject) || examRows.some(subject);
       const dateMatch = (e) => !range || (e.date >= range.from && e.date <= range.to);
       const period = (e) =>
@@ -264,10 +286,15 @@ export const assistantCampus = String.raw`
             dateMatch(e) &&
             period(e)
         );
-        if (/已考完|考过|已结束/.test(q)) rows = rows.filter((e) => !upcoming(e));
+        if (/下一?节|下一场/.test(q))
+          rows = rows.filter((e) => !e.done && e.from && e.date + e.from > now)
+            .sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
+        else if (/正在上|正在考/.test(q))
+          rows = rows.filter((e) => !e.done && e.from && e.to && e.date + e.from <= now && e.date + e.to > now);
+        else if (/已考完|考过|已结束/.test(q)) rows = rows.filter((e) => !upcoming(e));
         else if (/已完成/.test(q)) rows = rows.filter((e) => e.done);
         else if (!full && !range) rows = rows.filter(upcoming);
-        const cap = /下[一]?节|下一场|最近一场/.test(q) ? 1 : overview ? 4 : range || full ? 120 : 12;
+        const cap = /下一?节|下一场|最近一场/.test(q) ? 1 : overview ? 4 : range || full ? 120 : 12;
         const selected = rows.slice(0, cap);
         const caption =
           recent + ' · ' + rows.length + ' 项' + (rows.length > cap ? '，列出前 ' + cap + ' 项' : '');
@@ -276,7 +303,7 @@ export const assistantCampus = String.raw`
       };
       const dayPlan = overview || agenda;
       if (courses || schedule || dayPlan) {
-        if (otherTerm || (!dayPlan && !range && !/下[一]?节|接下来|近期|最近|还有|上午|下午|晚上/.test(q))) {
+        if (otherTerm || (!dayPlan && !range && !/正在上|下[一]?节|接下来|近期|最近|还有|上午|下午|晚上/.test(q))) {
           const week = /第\s*(\d+)\s*周/.exec(q);
           const list = courseRows
             .filter((c) => (!filterSubject || subject(c)) && (!week || c.weeks?.includes(+week[1])))

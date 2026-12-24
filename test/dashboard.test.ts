@@ -749,6 +749,8 @@ it('marks all inbox broadcasts after portal success, leaving mail, tasks and not
     });
   </script>`;
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'), 'inbox passed', [
+    // The unread state is committed immediately. Don't sample the 500 ms KPI tween mid-frame.
+    '--force-prefers-reduced-motion=reduce',
     '--virtual-time-budget=2000',
   ]);
 });

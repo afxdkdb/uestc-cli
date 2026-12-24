@@ -1,10 +1,6 @@
 export const examViews = `
   function examDate(raw) {
-    const date = /^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})(?!\\d)/.exec(String(raw).trim());
-    if (!date) return '';
-    const day = date[1] + '-' + date[2].padStart(2, '0') + '-' + date[3].padStart(2, '0');
-    const stamp = Date.parse(day + 'T00:00:00Z');
-    return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === day ? day : '';
+    return __uestcClient.examDay(raw);
   }
 
   function termExam(ex, today, time) {

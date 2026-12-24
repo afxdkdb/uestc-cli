@@ -1,3 +1,4 @@
+export { examDay, isActiveExam } from '../../modules/examData.js';
 export { localElectionResults } from './selection.js';
 export {
   canAccessAuthModule,

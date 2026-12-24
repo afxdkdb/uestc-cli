@@ -378,13 +378,10 @@ async function syncSchool(label, report = () => {}, signal) {
       if (/^(?:暂无|没有|无)(?:考试安排|考试记录|符合条件的记录|数据|记录)[。！!]?$/.test(message)) return null;
       throw Error('format');
     }
-    if (table[index].length < 7) throw Error('format');
     const header = table[index];
-    const records = table.slice(index + 1).filter(cols => cols.length >= 7);
-    if (!records.length) {
-      if (table.slice(index + 1).every(row => !row.join('').trim() || /暂无|没有|无记录|无数据|未安排考试/.test(row.join('')))) return null;
-      throw Error('format');
-    }
+    const records = table.slice(index + 1).filter(cols => cols.join('').trim());
+    if (!records.length || records.every(cols => /^(?:未安排考试|(?:暂无|没有|无)(?:考试安排|考试记录|考试|符合条件的记录|数据|记录))[。！!]?$/.test(cols.join('')))) return null;
+    if (records.some(cols => cols.length !== header.length)) throw Error('format');
     const keep = header.map(key => /课程序号|课程代码|编号|课程名称|考试日期|考试时间|考试地点|考场|教室|座位|情况|状态/.test(key));
     return '<table>' + [header, ...records].map((cols, n) => {
       const tag = n ? 'td' : 'th';
