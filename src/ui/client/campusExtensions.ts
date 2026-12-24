@@ -362,6 +362,7 @@ async function settle<T>(task: Promise<T>): Promise<Settled<T>> {
 
 function createProgress(percent: number): HTMLProgressElement {
   const bar = el('progress', 'desk-progress');
+  bar.setAttribute('aria-label', '座位占用率');
   bar.max = 100;
   bar.value = clampPct(percent);
   return bar;
@@ -456,11 +457,7 @@ function renderSeatSummary(body: HTMLElement, data: SeatsPayload | null): void {
   const used = Math.max(0, total - remain);
   const occupancy = clampPct(data.occupancyPct ?? (total > 0 ? (used / total) * 100 : 0));
   appendKpiRow(body, [
-    {
-      label: '全校剩余座位',
-      value: String(remain),
-      badge: { text: `占用 ${occupancy}%`, tone: occupancy >= 85 ? 'warn' : 'ok' },
-    },
+    { label: '全校剩余座位', value: String(remain) },
     { label: '总座位数', value: String(total) },
     { label: '已占用', value: String(used) },
   ]);
@@ -552,15 +549,184 @@ function renderRestudy(body: HTMLElement, data: RestudyPayload | null): void {
   );
 }
 
-function mountLibraryCard(mount: HTMLElement): void {
-  const { card, btn, body } = createExtCard(
-    '图书馆实时座位与研修室余量',
-    'reservelib.uestc.edu.cn 全校座位占用与研修室类型（校外自动走 WebVPN）',
-    '查询余量'
-  );
-  card.dataset.jumpLabel = '图书馆座位';
-  setStatusText(body, '点击「查询余量」获取全校实时剩余座位与研修室类型');
+function resourcePanel(id: string) {
+  const card = document.getElementById('learn-' + id)!;
+  const btn = card.querySelector<HTMLButtonElement>('.btn-primary')!;
+  const body = card.querySelector<HTMLElement>('.desk-body')!;
+  return { card, btn, body };
+}
 
+type PublicCourse = Partial<Record<'courseName' | 'courseNo' | 'courseCode' | 'teacher' |
+  'campus' | 'credits' | 'department' | 'schedule' | 'room', string>>;
+
+function courseResult(course: PublicCourse): HTMLElement {
+  const row = el('article', 'learn-course');
+  const header = el('div', 'learn-course-title');
+  header.append(el('h3', '', field(course.courseName)));
+  if (course.campus) header.append(createBadge(course.campus));
+  const meta = [course.teacher?.replace(/\s+简介(?=\s*([|,，、]|$))/g, ''), course.department,
+    course.credits && `${course.credits} 学分`, course.courseNo || course.courseCode].filter(Boolean);
+  row.append(header);
+  if (meta.length) row.append(el('p', 'learn-byline', meta.join(' · ')));
+
+  // EAMS uses independent line breaks in the time and room columns. Never infer a pairing.
+  const parts = (value?: string) => (value || '').split('|').map(s => s.trim()).filter(Boolean);
+  const times = parts(course.schedule);
+  const rooms = [...new Set(parts(course.room))];
+  const line = (label: string, value: string) => {
+    const item = el('div', 'learn-fact');
+    item.append(el('b', '', label), el('span', '', value || '待定'));
+    return item;
+  };
+  row.append(line('时间', times[0] ?? ''), line('地点', rooms.join('、')));
+  if (times.length > 1) {
+    const more = el('details');
+    more.append(el('summary', '', `另有 ${times.length - 1} 个时段`));
+    for (const time of times.slice(1)) more.append(el('div', '', time));
+    row.append(more);
+  }
+  return row;
+}
+
+function mountCourseSearch(): void {
+  const { card, btn, body } = resourcePanel('classes');
+  const form = card.querySelector('form')!;
+  const pageSize = 15;
+  const keyword = card.querySelector<HTMLInputElement>('#learnKeyword')!;
+  const teacher = card.querySelector<HTMLInputElement>('#learnTeacher')!;
+  let current: AbortController | undefined;
+  function setRequest(request?: AbortController) {
+    current = request;
+    btn.textContent = request ? '取消检索' : '搜索课程';
+    btn.classList.toggle('is-cancel', !!request);
+    for (const example of card.querySelectorAll<HTMLButtonElement>('[data-example]')) example.disabled = !!request;
+  }
+  function cancel() {
+    current?.abort();
+    setRequest();
+    setStatusText(body, '已取消检索，可修改条件后重新搜索。');
+  }
+  card.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || !current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (current) return cancel();
+    const query = new URLSearchParams({ limit: String(pageSize) });
+    if (keyword.value.trim()) query.set('keyword', keyword.value.trim());
+    if (teacher.value.trim()) query.set('teacher', teacher.value.trim());
+    void search(query, 1);
+  });
+
+  async function search(query: URLSearchParams, page: number) {
+    const bridge = guardAuthAction(body);
+    if (!bridge || current) return;
+    const request = new AbortController();
+    setRequest(request);
+    setStatusText(body, '正在检索全校开课表…');
+    try {
+      const qs = new URLSearchParams(query);
+      qs.set('page', String(page));
+      const res = await bridge.api(`/api/campus/courses?${qs}`, { signal: request.signal });
+      if (current !== request) return;
+      const data = payloadOf<{ items?: PublicCourse[]; total?: number; pageSize?: number }>(res);
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (!items.length) return setStatusText(body, '未检索到匹配的开课记录，请换个关键词试试。');
+      const list = el('div', 'learn-course-list');
+      for (const item of items) list.append(courseResult(item));
+      const total = Math.max(toCount(data?.total), items.length);
+      const pages = Math.ceil(total / (toCount(data?.pageSize) || pageSize));
+      const bar = el('div', 'learn-pages');
+      bar.append(el('strong', '', `共 ${total} 条开课记录`));
+      body.replaceChildren(bar, list);
+      if (pages > 1) {
+        const jump = (label: string, target: number) => {
+          const button = el('button', 'btn', label);
+          button.type = 'button';
+          button.disabled = target < 1 || target > pages;
+          button.addEventListener('click', () => {
+            btn.focus({ preventScroll: true });
+            card.scrollIntoView({ block: 'start' });
+            void search(query, target);
+          });
+          return button;
+        };
+        const pager = () => {
+          const controls = el('div', 'learn-pager');
+          controls.append(jump('上一页', page - 1), el('span', '', `${page} / ${pages}`), jump('下一页', page + 1));
+          return controls;
+        };
+        bar.append(pager());
+        if (items.length > 2) body.append(pager());
+      }
+    } catch (err) {
+      if (current === request) setStatusText(body, errorText(err), true);
+    } finally {
+      if (current === request) setRequest();
+    }
+  }
+}
+
+function mountLearning(view: HTMLElement) {
+  const tabs = view.querySelectorAll<HTMLButtonElement>('.learn-nav button');
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => {
+      for (const other of tabs) {
+        // Keep results, disclosures and in-flight requests intact between sections.
+        document.getElementById(other.getAttribute('aria-controls')!)!.hidden = other !== tab;
+        other.setAttribute('aria-pressed', String(other === tab));
+      }
+    });
+  }
+  for (const button of view.querySelectorAll<HTMLButtonElement>('[data-book-topic], [data-example]')) {
+    const panel = button.closest('.learn-panel')!;
+    const form = panel.querySelector('form')!;
+    const submit = form.querySelector('button')!;
+    button.addEventListener('click', () => {
+      if (submit.disabled) return;
+      form.querySelector('input')!.value = button.dataset.bookTopic || button.dataset.example || '';
+      submit.focus({ preventScroll: true });
+      if (button.dataset.bookTopic) panel.scrollIntoView({ block: 'start' });
+      submit.click();
+    });
+  }
+  mountCourseSearch();
+  mountPortalSearch();
+  mountLibraryCard();
+  mountResourcesCard();
+}
+
+function mountPortalSearch(): void {
+  const { card, btn, body } = resourcePanel('portal');
+  const input = card.querySelector('input')!;
+  card.querySelector('form')!.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (btn.disabled) return;
+    const bridge = guardAuthAction(body);
+    if (!bridge) return;
+    btn.disabled = true;
+    setStatusText(body, '正在检索融合门户应用…');
+    try {
+      const res = await bridge.api(`/api/campus/apps?q=${encodeURIComponent(input.value.trim())}&limit=15`);
+      const data = payloadOf<{ items?: PortalEntry[] }>(res);
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (!items.length) return setStatusText(body, '未找到匹配的校园应用');
+      const list = el('div', 'desk-list');
+      for (const app of items) list.appendChild(portalRow(app));
+      body.replaceChildren(list);
+    } catch (err) {
+      setStatusText(body, errorText(err), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function mountLibraryCard(): void {
+  const { btn, body } = resourcePanel('seats');
   btn.addEventListener('click', async () => {
     const bridge = guardAuthAction(body);
     if (!bridge) return;
@@ -588,7 +754,6 @@ function mountLibraryCard(mount: HTMLElement): void {
       btn.disabled = false;
     }
   });
-  mount.appendChild(card);
 }
 
 interface PortalEntry {
@@ -613,7 +778,10 @@ function portalRow(entry: PortalEntry): HTMLElement {
   const pc = safeHttpsUrl(entry.pcUrl);
   const mobile = safeHttpsUrl(entry.mobileUrl);
   const url = pc ?? mobile;
+  const glyph = document.querySelector<HTMLTemplateElement>(url ? '#icon-chain' : '#icon-info');
+  if (glyph) row.append(glyph.content.cloneNode(true));
   if (url) {
+    row.classList.add('learn-linked');
     top.appendChild(portalLink(entry.name, url));
     if (!pc && !entry.name.includes('移动端')) top.appendChild(createBadge('移动端'));
     if (mobile && mobile !== url) top.appendChild(portalLink('移动端', mobile));
@@ -623,21 +791,14 @@ function portalRow(entry: PortalEntry): HTMLElement {
   } else {
     top.append(el('span', 'desk-item-title', entry.name), createBadge('暂无 HTTPS 入口', 'warn'));
   }
-  if (entry.clicks !== undefined) top.appendChild(el('span', 'muted', `热度 ${toCount(entry.clicks)}`));
+  if (entry.clicks !== undefined) top.appendChild(el('span', 'muted learn-heat', `热度 ${toCount(entry.clicks)}`));
   row.appendChild(top);
   if (entry.tip) row.appendChild(el('div', 'muted', entry.tip));
   return row;
 }
 
-function mountResourcesCard(mount: HTMLElement): void {
-  const { card, btn, body } = createExtCard(
-    '校内正版软件与学习资源',
-    '从融合门户获取资源，点击名称在新标签页打开',
-    '加载资源'
-  );
-  card.dataset.jumpLabel = '学习资源';
-  setStatusText(body, '点击「加载资源」获取校内正版软件与学习资源入口');
-
+function mountResourcesCard(): void {
+  const { btn, body } = resourcePanel('software');
   btn.addEventListener('click', async () => {
     const bridge = guardAuthAction(body);
     if (!bridge) return;
@@ -664,7 +825,6 @@ function mountResourcesCard(mount: HTMLElement): void {
       btn.disabled = false;
     }
   });
-  mount.appendChild(card);
 }
 
 function mountAcademicStatusCard(mount: HTMLElement): void {
@@ -957,108 +1117,7 @@ export function initCampusExtensions(): void {
   if (searchView && !searchView.dataset.extMounted) {
     searchView.dataset.extMounted = '1';
 
-    const courseCard = createExtCard('全校开课与蹭课检索', '按课程名或教师检索本学期全校开课表', '搜索课程');
-    const cForm = el('div', 'desk-inline-form');
-    const cKw = el('input', 'input');
-    cKw.type = 'search';
-    cKw.placeholder = '课程关键词（如 数学 / Python）';
-    const cTeacher = el('input', 'input');
-    cTeacher.type = 'search';
-    cTeacher.placeholder = '教师姓名（可选）';
-    cForm.appendChild(cKw);
-    cForm.appendChild(cTeacher);
-    courseCard.card.insertBefore(cForm, courseCard.body);
-    courseCard.body.setAttribute('aria-live', 'polite');
-    setStatusText(courseCard.body, '输入课程或教师关键词后点击「搜索课程」');
-    let courseRequest: AbortController | undefined;
-    function setCourseRequest(request?: AbortController) {
-      courseRequest = request;
-      courseCard.btn.textContent = request ? '取消检索' : '搜索课程';
-      courseCard.btn.classList.toggle('is-cancel', !!request);
-    }
-    function cancelCourseSearch() {
-      courseRequest?.abort();
-      setCourseRequest();
-      setStatusText(courseCard.body, '已取消检索，可修改条件后重新搜索。');
-    }
-    courseCard.card.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || event.isComposing || !courseRequest) return;
-      event.preventDefault(); // Keep the value of the focused search input.
-      event.stopPropagation();
-      cancelCourseSearch();
-    });
-    courseCard.btn.addEventListener('click', async () => {
-      if (courseRequest) return cancelCourseSearch();
-      const bridge = guardAuthAction(courseCard.body);
-      if (!bridge) return;
-      const request = new AbortController();
-      setCourseRequest(request);
-      setStatusText(courseCard.body, '正在检索全校开课表…');
-      try {
-        const qs = new URLSearchParams();
-        if (cKw.value.trim()) qs.set('keyword', cKw.value.trim());
-        if (cTeacher.value.trim()) qs.set('teacher', cTeacher.value.trim());
-        qs.set('limit', '15');
-        const res = await bridge.api(`/api/campus/courses?${qs}`, { signal: request.signal });
-        if (courseRequest !== request) return;
-        const data = payloadOf<{
-          items?: Array<{ courseName: string; teacher: string; campus: string; schedule: string; room: string }>;
-          total?: number;
-        }>(res);
-        const items = Array.isArray(data?.items) ? data.items : [];
-        renderListItems(
-          courseCard.body,
-          items.map((c) => ({
-            title: `${c.courseName}${c.teacher ? ' · ' + c.teacher : ''}`,
-            meta: [c.campus, c.schedule, c.room].filter(Boolean).join(' | '),
-          })),
-          '未检索到匹配的开课记录'
-        );
-      } catch (err) {
-        if (courseRequest === request) setStatusText(courseCard.body, errorText(err), true);
-      } finally {
-        if (courseRequest === request) setCourseRequest();
-      }
-    });
-    courseCard.card.dataset.jumpLabel = '全校开课';
-    searchView.appendChild(courseCard.card);
-
-    const appCard = createExtCard('融合门户服务应用检索', '搜索校内 100+ 官方业务系统直达入口', '检索应用');
-    const aForm = el('div', 'desk-inline-form');
-    const aKw = el('input', 'input');
-    aKw.type = 'search';
-    aKw.placeholder = '输入服务名（如 成绩单 / 体育 / 报修）';
-    aForm.appendChild(aKw);
-    appCard.card.insertBefore(aForm, appCard.body);
-    setStatusText(appCard.body, '输入关键词后点击「检索应用」');
-    appCard.btn.addEventListener('click', async () => {
-      const bridge = guardAuthAction(appCard.body);
-      if (!bridge) return;
-      appCard.btn.disabled = true;
-      setStatusText(appCard.body, '正在检索融合门户应用...');
-      try {
-        const res = await bridge.api(`/api/campus/apps?q=${encodeURIComponent(aKw.value.trim())}&limit=15`);
-        const data = payloadOf<{ items?: PortalEntry[] }>(res);
-        const items = Array.isArray(data?.items) ? data.items : [];
-        if (!items.length) {
-          setStatusText(appCard.body, '未找到匹配的校园应用');
-          return;
-        }
-        const list = el('div', 'desk-list');
-        for (const app of items) list.appendChild(portalRow(app));
-        appCard.body.replaceChildren(list);
-      } catch (err) {
-        setStatusText(appCard.body, err instanceof Error ? err.message : '检索失败', true);
-      } finally {
-        appCard.btn.disabled = false;
-      }
-    });
-    appCard.card.dataset.jumpLabel = '门户应用';
-    searchView.appendChild(appCard.card);
-
-    mountLibraryCard(searchView);
-    mountResourcesCard(searchView);
-    mountGuide(searchView);
+    mountLearning(searchView);
   }
 
   if (inboxView && !inboxView.dataset.extMounted) {

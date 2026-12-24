@@ -1237,6 +1237,78 @@ it('renders live planner meetings on add, repair, week change and removal', { sk
     'planner passed', ['--window-size=390,844', '--virtual-time-budget=4000']);
 });
 
+it('keeps learning panels mounted and pages the last submitted course query', { skip: !browser }, () => {
+  const mock = `<script nonce="${nonce}">
+    const learningCalls = [];
+    window.fetch = async (url) => {
+      const {pathname, searchParams} = new URL(url, 'http://localhost');
+      let data = {};
+      if (pathname === '/api/dashboard') data = {brief: ${JSON.stringify(snapshot.brief)}, health:'active', courses:[]};
+      if (pathname === '/api/campus/terms') data = [];
+      if (pathname === '/api/lib/search') {
+        learningCalls.push(searchParams.get('q'));
+        data = {results:[{title:'数据结构与算法',recordId:'test',physicalCount:3}]};
+      }
+      if (pathname === '/api/campus/courses') {
+        const page = searchParams.get('page');
+        learningCalls.push([searchParams.get('keyword'), searchParams.get('teacher'), page].join('/'));
+        const item = {courseName:'课程第'+page+'页', teacher:'教师 简介', credits:'2', campus:'清水河',
+          schedule:'星期二 1-2 [1-12] | 星期四 3-4 [1-8双] |',room:'教学楼 301 | 教学楼 301 |'};
+        data = {items:Array(page==='1' ? 15 : 1).fill(item), total:16, pageSize:15};
+      }
+      return {ok:true, json:async () => ({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load', async () => {
+      const wait = () => new Promise(resolve => setTimeout(resolve, 60));
+      const root = document.getElementById('view-search');
+      const q = selector => root.querySelector(selector);
+      const check = (ok, detail) => { if (!ok) throw Error(detail); };
+      const choose = id => q('[aria-controls="learn-'+id+'"]').click();
+      try {
+        await wait();
+        document.querySelector('[data-view=search]').click();
+        await wait();
+        const tabs = root.querySelectorAll('.learn-nav button');
+        check(tabs.length === 6, 'resource navigation');
+        for (const tab of tabs) {
+          tab.click();
+          const open = root.querySelectorAll('.learn-panel:not([hidden])');
+          check(open.length===1 && open[0].id===tab.getAttribute('aria-controls') &&
+            tab.getAttribute('aria-pressed')==='true', 'section mismatch');
+        }
+        choose('catalog');
+        check(!learningCalls.length, 'unexpected search');
+        q('[data-book-topic]').click();
+        await wait();
+        check(q('#libResults').textContent.includes('数据结构与算法'), 'quick topic');
+        choose('classes');
+        q('#learnTeacher').value = '教师';
+        q('[data-example]').click();
+        await wait();
+        const first = q('.learn-course');
+        first.querySelector('summary').click();
+        check(first.querySelector('details').open && first.textContent.includes('星期四') &&
+          first.textContent.split('教学楼 301').length === 2 && !first.textContent.includes('简介'), 'course content');
+        choose('catalog');
+        check(q('#libQuery').value === '数据结构' && q('#libResults .row'), 'lost book results');
+        choose('classes');
+        check(q('.learn-course details').open && q('#learnTeacher').value==='教师', 'lost course state');
+        q('#learnKeyword').value = '未提交内容';
+        q('.desk-body > .learn-pager button:last-child').click();
+        await wait();
+        check(q('.learn-course').textContent.includes('课程第2页') &&
+          q('.learn-pager button:last-child').disabled, 'last page');
+        check(learningCalls.join(',') === '数据结构,人工智能/教师/1,人工智能/教师/2', 'query changed');
+        document.body.textContent = 'learning passed';
+      } catch (e) { document.body.textContent = e.message; }
+    });
+  </script>`;
+  checkInBrowser(renderDashboardHtml({ nonce }).replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
+    'learning passed', ['--virtual-time-budget=4000', '--window-size=390,844']);
+});
+
 it('cancels course searches immediately and ignores stale successes and errors', { skip: !browser }, () => {
   const html = renderDashboardHtml({ nonce });
   const mock = `<script nonce="${nonce}">

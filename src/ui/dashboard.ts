@@ -1,3 +1,4 @@
+import { learningView } from './learningView.js';
 import { campusNavigation, navigationRuntime } from './campusNavigation.js';
 import { accountView } from './accountView.js';
 import { timetableView } from './timetableView.js';
@@ -480,44 +481,7 @@ ${navigation.directory}
     </div>
   </section>
   <section class="view" id="view-search">
-    <div class="grid-2 equal">
-      <article class="card finder" data-jump-label="图书馆藏">
-        <div class="section-head">
-          <h2>
-            <i class="tint purple">${icon('book')}</i>
-            图书馆藏
-          </h2>
-          <span class="meta" id="libLoanBadge"></span>
-        </div>
-        <form class="search-bar" id="libSearchForm">
-          <label for="libQuery">书名、作者或关键词</label>
-          <div>
-            ${icon('search')}
-            <input type="search" id="libQuery" placeholder="例如，信号与系统" required />
-            <button class="btn btn-primary" type="submit">检索</button>
-          </div>
-        </form>
-        <div class="drawer" id="libDetailDrawer"></div>
-        <div id="libResults" aria-live="polite"></div>
-      </article>
-      <article class="card finder" data-jump-label="教师主页">
-        <div class="section-head">
-          <h2>
-            <i class="tint green">${icon('cap')}</i>
-            教师主页
-          </h2>
-        </div>
-        <form class="search-bar" id="teacherSearchForm">
-          <label for="teacherQuery">教师姓名</label>
-          <div>
-            ${icon('search')}
-            <input type="search" id="teacherQuery" placeholder="请输入姓名或姓氏" required />
-            <button class="btn btn-primary" type="submit">查找</button>
-          </div>
-        </form>
-        <div id="teacherResults" aria-live="polite"></div>
-      </article>
-    </div>
+    ${learningView(Boolean(staticSnapshot))}
   </section>
   <section class="view" id="view-inbox">
     ${staticSnapshot ? '<div class="grid-2"><div class="stack">' : '<article class="card" id="campusFeed"></article>'}
@@ -2177,20 +2141,10 @@ ${bootstrapCode}
   $('btnRefresh').addEventListener('click', () => refresh('refresh'));
   $('btnSync').addEventListener('click', () => refresh('sync'));
   $('btnQueryPower').addEventListener('click', () => desk?.partial('power').then(()=>showToast('电量已更新')).catch(e=>showToast(e.message)));
-  empty(
-    $('libResults'),
-    'book',
-    state.isStatic ? '离线快照无法检索' : '查找图书与馆藏位置',
-    state.isStatic ? '' : '可查看索书号、架位与在架状态。',
-    'purple'
-  );
-  empty(
-    $('teacherResults'),
-    'cap',
-    state.isStatic ? '离线快照无法检索' : '查找成电教师',
-    state.isStatic ? '' : '在新标签页中访问教师主页。',
-    'green'
-  );
+  if (state.isStatic) {
+    empty($('libResults'), 'book', '离线快照无法检索', '', 'purple');
+    empty($('teacherResults'), 'cap', '离线快照无法检索', '', 'green');
+  }
   ${motionRuntime}
   ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, datePicker, planner, gradeLayout, study, billCharts, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
