@@ -847,6 +847,9 @@ export function initCampusExtensions(): void {
 
   if (gradeView && !gradeView.dataset.extMounted) {
     gradeView.dataset.extMounted = '1';
+    const services = el('div', 'marks-services');
+    services.id = 'gradeServices';
+    gradeView.appendChild(services);
 
     const planCard = createExtCard('培养方案完成度审计', '自动读取 EAMS 毕业要求学分与缺失模块（校外自动走 WebVPN）', '拉取审计');
     setStatusText(planCard.body, '点击「拉取审计」自动获取培养方案学分完成情况');
@@ -889,7 +892,7 @@ export function initCampusExtensions(): void {
       }
     });
     planCard.card.dataset.jumpLabel = '培养方案';
-    gradeView.appendChild(planCard.card);
+    services.appendChild(planCard.card);
 
     const evalCard = createExtCard('评教与教材状态', '检测是否遗漏学期教学评教及教材订购清单', '检测状态');
     setStatusText(evalCard.body, '点击「检测状态」核查当前评教开放情况与教材列表');
@@ -918,10 +921,28 @@ export function initCampusExtensions(): void {
       }
     });
     evalCard.card.dataset.jumpLabel = '评教与教材';
-    gradeView.appendChild(evalCard.card);
+    services.appendChild(evalCard.card);
 
-    mountAcademicStatusCard(gradeView);
-    mountGuide(gradeView);
+    mountAcademicStatusCard(services);
+    const options = el('nav', 'marks-options');
+    options.setAttribute('aria-label', '教务服务项目');
+    const cards = Array.from(services.querySelectorAll<HTMLElement>('[data-jump-label]'));
+    cards.forEach((card, i) => {
+      const button = el('button', '', card.dataset.jumpLabel);
+      button.type = 'button';
+      card.hidden = i !== 0;
+      card.id = 'gradeService-' + i;
+      button.setAttribute('aria-controls', card.id);
+      button.setAttribute('aria-pressed', String(!card.hidden));
+      button.addEventListener('click', () => {
+        cards.forEach((item, index) => {
+          item.hidden = index !== i;
+          options.children[index]?.setAttribute('aria-pressed', String(!item.hidden));
+        });
+      });
+      options.appendChild(button);
+    });
+    services.prepend(options);
   }
 
   if (searchView && !searchView.dataset.extMounted) {

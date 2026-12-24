@@ -1,6 +1,6 @@
 // Shared by the deferred desktop asset and self-contained mobile / offline HTML.
 export const gradeWidgets = String.raw`
-function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp, flex, label, btn, help, select, line, box, stats, plot, save, notifyUI}) {
+function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp, flex, label, btn, help, select, box, plot, save, notifyUI}) {
   const gradeKind = (r) =>
     prefs.kinds?.[gradeKey(r)] ||
     (/必修/.test(r.courseType) ? '必修' : /选修/.test(r.courseType) ? '选修' : '未分类');
@@ -21,7 +21,7 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
       placeholder: '总学分',
     });
     const earned = inp('number', prefs.earnedCredits ?? total?.totalCredits ?? '', { min: 0, max: 500, step: 0.5 });
-    const bar = el('progress', { max: 100, value: 0 }),
+    const bar = el('progress', { max: 100, value: 0, 'aria-label': '已认定学分进度' }),
       progress = help('');
     function calc() {
       const n = +target.value,
@@ -34,8 +34,9 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
     }
     target.oninput = earned.oninput = calc;
     calc();
-    center.append(
-      flex(
+    const plan = box('gv-plan',
+      node('strong', '学分进度'),
+      box('gv-grid gv-controls',
         label('培养方案学分', target),
         label('认定学分', earned),
         btn('保存进度', () => {
@@ -45,14 +46,16 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
           prefs.earnedCredits = +earned.value;
           save();
           notifyUI('学分目标已保存');
-        })
+        }, 'primary')
       ),
-      bar,
-      progress,
-      help('初始值取自教务总学分，请按培养方案核对。分类统计按成绩记录累加，含重修。'),
-      ...groups.map(([type, n, credits, mean]) =>
-        line(type, n + ' 门已出分 · ' + credits + ' 学分 · 加权均分 ' + mean)
-      )
+      box('gv-progress', bar, progress),
+      box('gv-kinds',
+        box('', ...['课程性质', '已出分', '学分', '加权均分'].map(v => node('small', v))),
+        ...groups.map(([type, n, credits, mean]) =>
+          box('', node('b', type), node('span', n + ' 门'), node('span', credits), node('strong', mean))
+        )
+      ),
+      help('认定学分初值取自教务总学分，请按培养方案核对。分类统计含重修。')
     );
     const which = select(
       rows.map((r, i) => [i, (r.semester || '') + ' ' + r.courseName]),
@@ -69,6 +72,7 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
     const base = inp('number', total?.gpa || '', { min: 0, max: 10, step: 0.001 });
     const sum = inp('number', total?.totalCredits || '', { min: 0, max: 600, step: 0.5 });
     const impact = help('');
+    impact.setAttribute('role', 'status');
     function update() {
       const r = rows[+which.value],
         c = +r.credit;
@@ -97,10 +101,11 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
     };
     for (const n of [point, previous, base, sum]) n.oninput = update;
     which.onchange();
-    center.append(
-      flex(
-        which,
-        kind,
+    const simulation = box('gv-simulation',
+      node('strong', '单科绩点模拟'),
+      box('gv-grid gv-controls',
+        label('选择课程', which),
+        label('课程性质', kind),
         btn('调整分类', () => {
           prefs.kinds ??= {};
           prefs.kinds[gradeKey(rows[+which.value])] = kind.value;
@@ -108,17 +113,18 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
           const fresh = gradeCenter(rows, summary);
           fresh.open = true;
           center.replaceWith(fresh);
-        })
+        }, 'selected')
       ),
-      flex(
+      box('gv-grid gv-grades',
         label('原总绩点', base),
         label('计绩学分', sum),
         label('原单科绩点', previous),
         label('模拟绩点', point)
       ),
-      impact,
+      box('gv-impact', impact),
       help('按学分加权估算。原单科绩点留空按新增课程计算，填写后按替换计算，不改变教务成绩。')
     );
+    center.append(box('gv-body', box('gv-columns', plan, simulation)));
     return center;
   }
   function distribution(rows) {
@@ -132,6 +138,7 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
     function bar(n) {
       const item = el('span');
       item.style.height = Math.max(2, (95 * n) / max) + 'px';
+      if (!n) item.classList.add('gv-zero');
       return item;
     }
     return box(
@@ -147,28 +154,23 @@ function createGradeWidgets({prefs, gradeKey, mark, numeric, avg, el, node, inp,
     );
   }
   function gradeAnalysis(rows, summary) {
-    const byCredit = (r) => r.credit;
     const all = summary
-      .filter((r) => !r.isTotal && numeric(r.gpa) !== null)
+      .filter((r) => !r.isTotal && r.schoolYear && r.semester && numeric(r.gpa) !== null)
       .sort((a, b) => (a.schoolYear + a.semester).localeCompare(b.schoolYear + b.semester));
     return el('details', { className: 'grade-analysis' }, [
       node('summary', '成绩分析与绩点走势'),
-      stats([
-        ['总 GPA', summary.find((s) => s.isTotal)?.gpa || '—'],
-        ['所选绩点估算', avg(rows, (r) => r.gpa, byCredit)],
-        ['平均分', avg(rows, mark)],
-        ['加权平均分', avg(rows, mark, byCredit)],
-      ]),
+      box('gv-body',
       box(
-        'desk-pair',
+        'gv-columns',
         box(
-          'desk-box',
+          'gv-plot',
           node('strong', '历年学期 GPA'),
-          plot(all.map((r) => [r.schoolYear.slice(0, 4) + '-' + r.semester.slice(-1), Number(r.gpa)]))
+          all.length ? plot(all.map((r) => [r.schoolYear.slice(0, 4) + '-' + String(r.semester).slice(-1), Number(r.gpa)]))
+            : help('教务系统未提供学期绩点汇总。')
         ),
-        box('desk-box', node('strong', '分数段 · 课程数'), distribution(rows))
+        box('gv-histogram', node('strong', '分数段 · 课程数'), distribution(rows))
       ),
-      help('均分和分布只统计明细中的数字成绩。绩点估算只计入教务系统提供单科绩点的课程，按学分加权。'),
+      help('均分和分布只统计明细中的数字成绩。绩点估算只计入教务系统提供单科绩点的课程，按学分加权。')),
     ]);
   }
   return { gradeCenter, gradeAnalysis };

@@ -2205,6 +2205,50 @@ it('keeps week, month and filters across reloads and locates the next class on m
   `,390);
 });
 
+it('groups the grade workspace by task, shares the local filter and preserves forecasts', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=grade]').click();
+    await ready(()=>q('.grade-term') && q('.marks-options'),'grade workspace');
+    const tab = id => q('[data-grade-view='+id+']');
+    const openTerms = () => document.querySelectorAll('.marks-list .grade-term > details[open]').length;
+    const visible = css => !!q(css)?.getClientRects().length;
+    const count = requests.filter(path=>path==='/api/campus/grades').length;
+    expect(openTerms()===1 && !visible('#gradeServices'),'default panel');
+    q('.marks-all').click();
+    expect(openTerms()===2,'expand all');
+    q('.marks-all').click();
+    expect(openTerms()===0,'collapse all');
+    const search = q('.grade-search input');
+    search.value='DEMO';
+    search.dispatchEvent(new Event('input'));
+    expect(openTerms()===2,'matching semesters');
+    tab('scores').focus();
+    tab('scores').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    expect(visible('.grade-analysis') && !visible('.marks-list') && !visible('.marks-all') &&
+      visible('.marks-insight') && document.activeElement===tab('analytics'),'keyboard view change');
+    q('.deep-grades summary').click();
+    await ready(()=>q('.gd-grid svg.score-radar'),'radar');
+    tab('simulate').click();
+    const inputs=q('.marks-calc').querySelectorAll('input');
+    [3,90,3.1,30].forEach((v,i)=>inputs[i].value=v);
+    inputs[3].dispatchEvent(new Event('input',{bubbles:true}));
+    expect(q('.marks-calc').textContent.includes('3.40'),'whole credit forecast');
+    const before=requests.length;
+    tab('services').click();
+    q('.marks-options button:last-child').click();
+    expect(visible('#gradeServices') && !visible('.marks-filters') &&
+      q('.marks-services [data-jump-label]:not([hidden])').dataset.jumpLabel==='选课与重修','on-demand services');
+    expect(requests.length===before,'automatic lookup');
+    tab('simulate').click();
+    expect(inputs[3].isConnected && inputs[3].value==='30' && !visible('#gradeServices'),'forecast reset');
+    tab('scores').click();
+    expect(visible('.grade-term') && openTerms()===2 && search.value==='DEMO','search lost');
+    expect(requests.filter(path=>path==='/api/campus/grades').length===count,'extra grade request');
+    document.documentElement.classList.add('private');
+    expect(!visible('.marks-work') && visible('.marks-private'),'private grades');
+  `,390);
+});
+
 it('retains previous grades after cancellation and opens a degree gap in the planner', {skip:!browser}, () => {
   exerciseWorkspace(`
     q('[data-view=grade]').click();
@@ -2417,6 +2461,7 @@ it('keeps the local assistant within the viewport and responds without a cloud c
     expect(panel.hidden && !bubble.hidden,'could not collapse');
     q('[data-view=grade]').click();
     await ready(()=>q('.grade-term'),'grades did not load');
+    q('[data-grade-view=simulate]').click();
     const scenario=[...document.querySelectorAll('summary')].find(x=>x.textContent.includes('目标反推'));
     scenario.click();
     await ready(()=>q('select[aria-label=第一门课]'),'scenario did not open');
@@ -3257,6 +3302,7 @@ it('links grade terms to the course list, exports a PDF and pins a favorite page
   exerciseWorkspace(`
     q('[data-view=grade]').click();
     await ready(()=>q('.grade-term'),'grade term list');
+    q('[data-grade-view=analytics]').click();
     [...document.querySelectorAll('summary')].find(x=>x.textContent.includes('按学期查看绩点')).click();
     await ready(()=>q('.grade-focus select'),'missing term detail');
     const selector=q('select[aria-label=联动查看学期]');
@@ -3265,6 +3311,8 @@ it('links grade terms to the course list, exports a PDF and pins a favorite page
     selector.value='0';
     selector.dispatchEvent(new Event('change'));
     expect(q('.linked-readout').textContent!==initial,'term readout did not update');
+    q('.gv-term:last-child').click();
+    expect(q('.linked-readout').textContent===initial && selector.value===String(selector.options.length-1),'chart selection');
     let blob, filename;
     URL.createObjectURL=file=>{ blob=file; return 'blob:stub'; };
     HTMLAnchorElement.prototype.click=function(){ filename=this.download; };

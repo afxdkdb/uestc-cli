@@ -167,36 +167,78 @@ export const gradeReportView = String.raw`
       String(data.length - 1),
       '联动查看学期'
     );
-    const chart = plot(data.map((d) => [d.term.slice(2, 4) + '–' + d.term.slice(7), d.gpa]));
+    // Separate term buttons keep point labels legible and keyboard-selectable on narrow screens.
+    const values = data.map(d => d.gpa);
+    const top = Math.max(...values), span = Math.max(1, top - Math.min(...values));
+    const y = d => 22 + (top - d.gpa) * 82 / span;
+    const chart = box('gv-chart');
+    chart.style.setProperty('--terms', String(data.length));
+    if (data.length > 1) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 ' + (data.length - 1) * 100 + ' 120');
+      svg.setAttribute('preserveAspectRatio','none');
+      svg.setAttribute('aria-hidden','true');
+      const line = document.createElementNS(svg.namespaceURI,'polyline');
+      line.setAttribute('points', data.map((d,i) => i * 100 + ',' + y(d)).join(' '));
+      svg.append(line);
+      chart.append(svg);
+    }
+    const points = data.map((d, i) => {
+      const point = btn('', () => {
+        selector.value = String(i);
+        selector.dispatchEvent(new Event('change',{bubbles:true}));
+      }, 'gv-term');
+      const label = termTitle(d.term) + ' · ' + d.source + ' ' + d.gpa.toFixed(2);
+      point.title = label;
+      point.setAttribute('aria-label',label);
+      point.style.setProperty('--y', y(d) + 'px');
+      point.append(node('b', d.gpa.toFixed(2)), node('small', d.term.replace(/^(\d{4})-\d{4}-(\d+)$/, '$1-$2')));
+      return point;
+    });
+    chart.append(...points);
+    const viewport = box('gv-viewport', chart);
     const readout = box('linked-readout');
-    const content = box('desk-box grade-focus', flex(node('strong', '学期绩点'), selector), chart, readout);
+    const content = box('grade-focus gv-body',
+      box('gv-columns', box('gv-trend', flex(node('strong', '学期绩点'), selector), viewport,
+        help('点选学期切换课程，点击课程查看完整成绩。')), readout)
+    );
+    const reveal = () => {
+      const selected = points[+selector.value];
+      if (selected && viewport.clientWidth)
+        viewport.scrollLeft = selected.offsetLeft + (selected.offsetWidth - viewport.clientWidth) / 2;
+    };
     const update = () => {
       const d = data[+selector.value];
-      const valid = d.items
-        .filter((r) => numeric(mark(r)) !== null)
-        .sort((a, b) => numeric(mark(b)) - numeric(mark(a)));
+      points.forEach((p,i) => p.setAttribute('aria-pressed',String(i === +selector.value)));
+      reveal();
+      const ordered = [...d.items].sort((a,b)=>(numeric(mark(b))??-1) - (numeric(mark(a))??-1));
+      const links = box('gv-course-links');
+      const more = btn('', () => display(!expanded),'gv-more');
+      let expanded = false;
+      function display(all) {
+        expanded = all;
+        links.replaceChildren(...ordered.slice(0,all ? ordered.length : 6).map(r=>{
+          const action = btn('', () => open('grade', r.courseName));
+          action.title = r.courseName + ' · 查看完整成绩';
+          action.append(node('span', r.courseName), node('b', mark(r) || '待公布'), icon('right'));
+          return action;
+        }));
+        more.textContent = all ? '收起课程' : '查看全部 ' + ordered.length + ' 门';
+        more.setAttribute('aria-expanded',String(all));
+      }
+      display(false);
       readout.replaceChildren(
         stats([
           [d.source, d.gpa.toFixed(2)],
           ['所选课程', d.items.length + ' 门'],
           ['需核对', flagsFor(d.items).length + ' 条'],
         ]),
-        help('点击折线节点或选择学期可切换。点击课程查看完整成绩。'),
-        flex(
-          ...(valid.length ? valid : d.items)
-            .slice(0, 6)
-            .map((r) => btn(r.courseName + ' · ' + (mark(r) || '待公布'), () => open('grade', r.courseName)))
-        )
+        links, ...(ordered.length>6?[more]:[])
       );
     };
     selector.onchange = update;
-    chart.onclick = (e) => {
-      const r = chart.getBoundingClientRect();
-      const pos = (((e.clientX - r.left) / r.width) * 760 - 48) / 664;
-      selector.value = String(Math.max(0, Math.min(data.length - 1, Math.round(pos * (data.length - 1)))));
-      update();
-    };
     update();
+    requestAnimationFrame(reveal);
     return content;
   }
 `;
