@@ -175,7 +175,10 @@ const desk = (() => {
   function open(key, query) {
     if (!state.brief) return;
     if (activeTool) {
-      if (key === activeTool && !query) return toolPage(key);
+      if (key === activeTool && !query) {
+        if (key === 'plan') selectPlanPart('plan-agenda');
+        return toolPage(key);
+      }
       modal.append(main);
       activeTool = '';
     }

@@ -1,3 +1,4 @@
+import { mountPlanServices } from './planServices.js';
 import { isSessionInactive, type SessionHealth } from './sessionGuard.js';
 
 interface UiEnvelope<T = unknown> {
@@ -83,13 +84,6 @@ interface PaymentPayload {
   aidAmount?: string;
   totalAmount?: string;
   hasArrears?: boolean;
-}
-
-interface CalendarPayload {
-  startDate?: string;
-  endDate?: string;
-  count?: number;
-  items?: Array<{ date?: string; shortDesc?: string; longDesc?: string; isHoliday?: boolean }>;
 }
 
 interface ResourcesPayload {
@@ -288,21 +282,24 @@ async function openDetailPreview(container: HTMLElement, item: NoticeRow): Promi
   }
 }
 
-function guardAuthAction(body: HTMLElement): CampusHostBridge | null {
+function activeBridge(): CampusHostBridge {
   const bridge = getBridge();
-  if (!bridge) return null;
-  const w = window as unknown as { __uestcState?: { health?: string } };
-  const rawHealth = w.__uestcState?.health ?? bridge.health ?? 'unknown';
-  if (rawHealth === 'offline') {
-    setStatusText(body, '当前为离线模式，不访问校园在线接口。', true);
-    return null;
-  }
-  const health = rawHealth as SessionHealth;
+  if (!bridge) throw new Error('校园服务尚未就绪。');
+  const health = bridge.health ?? 'unknown';
+  if (health === 'offline') throw new Error('当前为离线模式，不访问校园在线接口。');
   if (isSessionInactive(health) || health !== 'active') {
-    setStatusText(body, '当前登录态未就绪或已失效，请先在右上角或终端重新登录后再查询。', true);
-    return null;
+    throw new Error('当前登录态未就绪或已失效，请先在右上角或终端重新登录后再查询。');
   }
   return bridge;
+}
+
+function guardAuthAction(body: HTMLElement): CampusHostBridge | null {
+  try {
+    return activeBridge();
+  } catch (error) {
+    setStatusText(body, errorText(error), true);
+    return null;
+  }
 }
 
 function toCount(value: unknown): number {
@@ -872,68 +869,6 @@ function mountAcademicStatusCard(mount: HTMLElement): void {
   mount.appendChild(card);
 }
 
-function mountCalendarCard(mount: HTMLElement): void {
-  const { card, btn, body } = createExtCard(
-    '官方校历节假日标注',
-    '融合门户校历标注：近期假期与调休 / 休息说明',
-    '查询校历'
-  );
-  card.dataset.jumpLabel = '校历';
-  setStatusText(body, '点击「查询校历」读取近期官方校历节假日与调休说明');
-
-  btn.addEventListener('click', async () => {
-    const bridge = guardAuthAction(body);
-    if (!bridge) return;
-    btn.disabled = true;
-    setStatusText(body, '正在读取官方校历标注...');
-    try {
-      const res = await bridge.api('/api/campus/calendar-holidays');
-      const data = payloadOf<CalendarPayload>(res);
-      const items = data && Array.isArray(data.items) ? data.items : [];
-      clearNode(body);
-      const range = data && data.startDate && data.endDate ? `${data.startDate} 至 ${data.endDate}` : '';
-      if (range) appendNote(body, `统计区间 ${range}`);
-      appendItemList(
-        body,
-        items.slice(0, 40).map((item) => {
-          const holiday = item?.isHoliday === true;
-          return {
-            title: field(item?.date),
-            tag: typeof item?.shortDesc === 'string' && item.shortDesc ? item.shortDesc : undefined,
-            badge: { text: holiday ? '休息' : '调休 / 上班', tone: holiday ? ('ok' as const) : ('warn' as const) },
-            meta: typeof item?.longDesc === 'string' && item.longDesc ? item.longDesc : undefined,
-          };
-        }),
-        '近期暂无校历节假日标注'
-      );
-    } catch (err) {
-      setStatusText(body, errorText(err), true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-  mount.appendChild(card);
-}
-
-// Build the page guide once, after optional cards have mounted. Jumping does not fetch data.
-function mountGuide(view: HTMLElement): void {
-  const guide = el('nav', 'page-guide');
-  guide.setAttribute('aria-label', '本页直达');
-  for (const section of view.querySelectorAll<HTMLElement>('[data-jump-label]')) {
-    const button = el('button', '', section.dataset.jumpLabel);
-    button.type = 'button';
-    button.addEventListener('click', () => {
-      section.tabIndex = -1;
-      section.focus({ preventScroll: true });
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      section.scrollIntoView({ block: 'start', behavior: reduce ? 'instant' : 'smooth' });
-      if (!reduce) section.animate?.([{ transform: 'translateY(4px)' }, { transform: 'none' }], { duration: 240 });
-    });
-    guide.appendChild(button);
-  }
-  if (guide.childElementCount) view.prepend(guide);
-}
-
 export function initCampusExtensions(): void {
   const planView = document.getElementById('view-plan');
   const gradeView = document.getElementById('view-grade');
@@ -943,75 +878,12 @@ export function initCampusExtensions(): void {
   if (planView && !planView.dataset.extMounted) {
     planView.dataset.extMounted = '1';
 
-    const moocCard = createExtCard('成电学堂 (MOOC)', '在线课程与待办 DDL（mooc2.uestc.edu.cn）', '同步 MOOC');
-    setStatusText(moocCard.body, '点击「同步 MOOC」拉取本学期在修课程与待办作业');
-    moocCard.btn.addEventListener('click', async () => {
-      const bridge = guardAuthAction(moocCard.body);
-      if (!bridge) return;
-      moocCard.btn.disabled = true;
-      setStatusText(moocCard.body, '正在连接成电学堂...');
-      try {
-        const [coursesRes, todosRes] = await Promise.all([
-          bridge.api('/api/campus/mooc-courses?limit=20'),
-          bridge.api('/api/campus/mooc-todos'),
-        ]);
-        const coursesData = payloadOf<{ courses?: Array<{ id: string; name: string; semester: string; instructors: string[] }> }>(coursesRes);
-        const todosData = payloadOf<{ todos?: Array<{ title: string; courseName: string; endTime: string }> }>(todosRes);
-        const courses = Array.isArray(coursesData?.courses) ? coursesData.courses : [];
-        const todos = Array.isArray(todosData?.todos) ? todosData.todos : [];
-        clearNode(moocCard.body);
-        appendKvRow(moocCard.body, '待办任务', todos.length ? `${todos.length} 项` : '暂无待办 DDL');
-        if (todos.length) {
-          for (const t of todos.slice(0, 6)) {
-            appendKvRow(moocCard.body, t.courseName || '待办', `${t.title}${t.endTime ? ' · 截止 ' + t.endTime : ''}`);
-          }
-        }
-        appendKvRow(moocCard.body, '在修课程', `${courses.length} 门`);
-        for (const c of courses.slice(0, 10)) {
-          appendKvRow(moocCard.body, c.name, [c.semester, c.instructors.join('/')].filter(Boolean).join(' · '));
-        }
-      } catch (err) {
-        setStatusText(moocCard.body, err instanceof Error ? err.message : '读取 MOOC 失败', true);
-      } finally {
-        moocCard.btn.disabled = false;
-      }
+    mountPlanServices(async <T>(path: string) => {
+      const res = await activeBridge().api(path);
+      const data = payloadOf<T>(res);
+      if (!data) throw new Error('未收到校园服务数据，请稍后重试。');
+      return data;
     });
-    moocCard.card.dataset.jumpLabel = '成电学堂';
-    planView.appendChild(moocCard.card);
-
-    const flowCard = createExtCard('办事大厅我的流程', '融合门户已发起事项实时审批进度', '查询流程');
-    setStatusText(flowCard.body, '点击「查询流程」查看办事大厅最近审批单');
-    flowCard.btn.addEventListener('click', async () => {
-      const bridge = guardAuthAction(flowCard.body);
-      if (!bridge) return;
-      flowCard.btn.disabled = true;
-      setStatusText(flowCard.body, '正在查询办事流程...');
-      try {
-        const res = await bridge.api('/api/campus/flows?limit=10');
-        const data = payloadOf<{
-          items?: Array<{ title: string; department: string; nodeName: string; updated: string; statusCode: number }>;
-        }>(res);
-        const items = Array.isArray(data?.items) ? data.items : [];
-        renderListItems(
-          flowCard.body,
-          items.map((item) => ({
-            title: item.title,
-            meta: [item.department, item.nodeName, item.updated].filter(Boolean).join(' · '),
-            badge: item.statusCode === 1 ? '已完结' : '办理中',
-          })),
-          '暂无办事大厅流程记录'
-        );
-      } catch (err) {
-        setStatusText(flowCard.body, err instanceof Error ? err.message : '读取流程失败', true);
-      } finally {
-        flowCard.btn.disabled = false;
-      }
-    });
-    flowCard.card.dataset.jumpLabel = '办事进度';
-    planView.appendChild(flowCard.card);
-
-    mountCalendarCard(planView);
-    mountGuide(planView);
   }
 
   if (gradeView && !gradeView.dataset.extMounted) {

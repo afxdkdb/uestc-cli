@@ -1,3 +1,4 @@
+import { planStyle } from './planStyle.js';
 import { learningStyle } from './learningStyle.js';
 import { messageStyle } from './messageStyle.js';
 import { shuttleStyle } from './shuttleStyle.js';
@@ -224,4 +225,5 @@ html[data-theme=dark] :is(.grade-focus,.transfer-preview,.sync-steps>div){border
 ${campusStyle}
 ${messageStyle}
 ${learningStyle}
+${planStyle}
 `;

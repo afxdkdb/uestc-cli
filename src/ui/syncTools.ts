@@ -495,7 +495,7 @@ export const syncTools = String.raw`
   return {
     syncNavigation, loaded, showFeedChannel, showFeedReader, leaveFeed, paintFeed, closeEmbedded, messageDates, previousAcademics, compareAcademics, dayGuide, routeKey, routeTo, saveWorkspace, centerToday, drawTime, expandWeek, syncFeedback, markTile,
     manualTheme,
-    toolPage,
+    toolPage, selectPlanPart,
     calendarTasks,
     extraMonths,
     alternateTable,
