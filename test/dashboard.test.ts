@@ -2760,3 +2760,31 @@ it('tracks only one charging session and keeps demo tiles local', { skip: !brows
   checkInBrowser(html.replace('</head>', mock + '</head>').replace('</body>', probe + '</body>'),
     'charger passed', ['--virtual-time-budget=3000']);
 });
+
+it('links grade terms to the course list, exports a PDF and pins a favorite page', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    q('[data-view=grade]').click();
+    await ready(()=>q('.grade-term'),'grade term list');
+    [...document.querySelectorAll('summary')].find(x=>x.textContent.includes('按学期查看绩点')).click();
+    await ready(()=>q('.grade-focus select'),'missing term detail');
+    const selector=q('select[aria-label=联动查看学期]');
+    expect(selector && selector.options.length>1,'missing linked terms');
+    const initial=q('.linked-readout').textContent;
+    selector.value='0';
+    selector.dispatchEvent(new Event('change'));
+    expect(q('.linked-readout').textContent!==initial,'term readout did not update');
+    let blob, filename;
+    URL.createObjectURL=file=>{ blob=file; return 'blob:stub'; };
+    HTMLAnchorElement.prototype.click=function(){ filename=this.download; };
+    button('导出学业分析 PDF').click();
+    await ready(()=>blob && filename,'no PDF download');
+    expect(filename.endsWith('.pdf') && blob.type==='application/pdf','wrong report type');
+    expect((await blob.slice(0,8).text())==='%PDF-1.4','invalid PDF signature');
+    q('[data-desk=settings]').click();
+    await ready(()=>q('.nav-favorites'),'pin editor');
+    const pin=button('成绩',q('.nav-favorites'));
+    expect(pin,'missing grade shortcut');
+    pin.click();
+    expect(pin.getAttribute('aria-pressed')==='true','pin toggle failed');
+  `);
+});

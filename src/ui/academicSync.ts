@@ -27,7 +27,9 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     message = '';
 
   let failures = 0, attemptedAt = 0, step = '', scheduleAt = 0, examsAt = 0;
+  let awaitingNetwork = false;
   function retry(now: number) {
+    awaitingNetwork = true;
     next = now + [2, 5, 15, 30, 60][Math.min(failures++, 4)]! * 60000;
   }
   function restore() {
@@ -35,6 +37,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     const cache = owner ? deps.auth.store.loadAcademicCache() : undefined;
     settings = (owner && cache?.principal === owner && cache.academicSync) || { route: 'auto', enabled: false };
     failures = attemptedAt = 0;
+    awaitingNetwork = false;
     step = '';
     scheduleAt = cache?.principal === owner ? cache?.schedule?.syncedAt || 0 : 0;
     examsAt = cache?.principal === owner ? cache?.exams?.syncedAt || 0 : 0;
@@ -81,6 +84,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     const session = deps.auth.getState();
     if (session.pendingWechat && now - session.updatedAt < 6 * 60000) return;
     running = true;
+    awaitingNetwork = false;
     attemptedAt = now;
     step = '检查本机缓存';
     http202 = undefined;
@@ -194,6 +198,15 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
     }
   }
 
+  // A network change can bring forward one transient retry. Keep the ordinary
+  // scheduler in charge of session/idle checks, even with several windows open.
+  function reconnect(account: string, now = Date.now()) {
+    if (!owner || !active() || settings.schoolWeb || running || !awaitingNetwork ||
+        account !== 'uestc-campus-v1-' + createHash('sha256').update(owner).digest('base64')) return;
+    awaitingNetwork = false;
+    next = Math.min(next, Math.max(now, attemptedAt + 30000));
+  }
+
   function start() {
     restore();
     const tick = async () => {
@@ -209,6 +222,7 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
   return {
     restore,
     configure,
+    reconnect,
     info,
     check,
     start,

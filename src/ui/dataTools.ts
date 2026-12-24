@@ -125,6 +125,92 @@ export const dataTools = String.raw`
       throw Error('time');
     return p;
   }
+  // No credentials, school caches or messaging bodies are part of this projection.
+  function mergePortable(current, incoming, mode) {
+    const next = { ...current };
+    for (const key of backupKeys) {
+      if (mode === 'replace') {
+        if (Object.hasOwn(incoming, key)) next[key] = incoming[key];
+        else delete next[key];
+        continue;
+      }
+      const src = incoming[key],
+        dst = next[key];
+      if (src == null) continue;
+      if (dst == null) {
+        next[key] = src;
+        continue;
+      }
+      if (['tasks', 'payments'].includes(key) && Array.isArray(dst)) {
+        const identify = (r) => r.id || JSON.stringify([r.date, r.cents, r.who, r.note]);
+        const known = new Set(dst.map(identify));
+        next[key] = dst.slice();
+        for (const row of src) {
+          const id = identify(row);
+          if (!known.has(id)) {
+            known.add(id);
+            next[key].push(row);
+          }
+        }
+      } else if (['rooms', 'feedStars', 'feedArchived'].includes(key)) {
+        const set = [...new Set([...dst, ...src])];
+        if (key !== 'rooms' && set.length > 500) throw Error('filters');
+        next[key] = set;
+      } else if (typeof src === 'object' && !Array.isArray(src)) {
+        next[key] = { ...src, ...dst };
+      }
+    }
+    return next;
+  }
+  function transferPreview(current, data, apply, cancel) {
+    const list = box('transfer-preview');
+    const mode = select(
+      [
+        ['merge', '合并，冲突保留本机'],
+        ['replace', '用备份替换'],
+      ],
+      'merge',
+      '恢复方式'
+    );
+    const totals = box('');
+    const counts = [
+      ['日程', 'tasks'],
+      ['缴费记录', 'payments'],
+      ['自习室', 'rooms'],
+      ['消息星标', 'feedStars'],
+      ['归档标记', 'feedArchived'],
+    ];
+    const confirmRestore = btn('确认恢复', () => apply(mode.value), 'primary');
+    const update = () => {
+      let next;
+      try {
+        next = mergePortable(current, data, mode.value);
+        confirmRestore.disabled = false;
+      } catch {
+        confirmRestore.disabled = true;
+        totals.replaceChildren(help('合并后的星标或归档超过 500 条。请先精简记录，或核对文件后选择替换。'));
+        return;
+      }
+      totals.replaceChildren(
+        table(
+          ['记录', '本机', '文件', '恢复后'],
+          counts.map(([name, k]) => [name, current[k]?.length || 0, data[k]?.length || 0, next[k]?.length || 0])
+        )
+      );
+    };
+    mode.onchange = update;
+    update();
+    list.append(
+      node('strong', '跨设备恢复预览'),
+      totals,
+      mode,
+      help(
+        '合并时按编号去重，保留本机已有设置。替换会移除文件中缺少的可迁移记录。两种方式都不改登录、成绩、密钥和课表。'
+      ),
+      flex(confirmRestore, btn('取消', cancel))
+    );
+    return list;
+  }
   function vaultControls() {
     const password = inp('password', '', {
       placeholder: '独立备份口令，至少 10 位',
@@ -135,7 +221,18 @@ export const dataTools = String.raw`
     const message = help(
       '仅备份日程、学习规划、学分、商户分类、缴费簿、自习室和通知标签等本地记录。登录凭据、邮件和成绩明细不随备份导出。口令无法找回。'
     );
+    const preview = box('desk-sensitive');
+    const cancel = () => {
+      preview.replaceChildren();
+      message.textContent = '已取消恢复，未更改本机记录。';
+    };
     const guard = async (restore) => {
+      preview.replaceChildren();
+      if (layout.private) {
+        password.value = '';
+        message.textContent = '请先退出隐私模式。';
+        return;
+      }
       const seq = fetchId,
         account = owner;
       if (!account || password.value.length < 10) {
@@ -149,26 +246,44 @@ export const dataTools = String.raw`
           if (!input || input.size > 4000000) throw Error('invalid');
           const data = await recoverPlans(password.value, account, JSON.parse(await input.text()));
           if (seq !== fetchId || account !== owner) return;
-          if (
-            !confirm(
-              '备份包含 ' + (data.tasks?.length || 0) + ' 项日程、' + (data.rooms?.length||0) + ' 间常用自习室、' +
-              (data.payments?.length||0)+' 条缴费记录。将替换当前账号对应的记录，确认恢复？'
-            )
-          )
-            return;
-          const next = { ...prefs };
-          for (const k of backupKeys) delete next[k];
-          Object.assign(next, data);
-          if (!store(owner, next)) return;
-          prefs = next;
-          makeIndex();
-          todayStrip();
-          scheduleTray();
-          redraw();
-          notifyUI('本地记录已恢复');
+          if (layout.private || !preview.isConnected) return;
+          const signature = JSON.stringify(prefs);
+          message.textContent = '已核对账号和口令。选择合并或替换后再确认。';
+          const apply = async (mode) => {
+            if (seq !== fetchId || account !== owner || layout.private || !preview.isConnected) return;
+            if (signature !== JSON.stringify(prefs)) {
+              preview.replaceChildren();
+              message.textContent = '本机数据已更新，请重新预览。';
+              return;
+            }
+            preview.replaceChildren();
+            try {
+              const next = mergePortable(prefs, data, mode);
+              if (vault) {
+                if (
+                  !(await writeProtected(prefs, 'copy')) ||
+                  account !== owner ||
+                  signature !== JSON.stringify(prefs) ||
+                  !(await writeProtected(next)) ||
+                  account !== owner ||
+                  signature !== JSON.stringify(prefs)
+                )
+                  throw Error('save');
+              } else if (!store(owner, next)) throw Error('save');
+              prefs = next;
+              makeIndex();
+              todayStrip();
+              scheduleTray();
+              redraw();
+              notifyUI('本地记录已恢复');
+            } catch {
+              message.textContent = '未能写入记录，请核对本机存储并刷新。';
+            }
+          };
+          preview.append(transferPreview(prefs, data, apply, cancel));
         } else {
           const sealed = await sealPlans(password.value, account, prefs);
-          if (seq !== fetchId || account !== owner) return;
+          if (seq !== fetchId || account !== owner || layout.private || !message.isConnected) return;
           saveBlob(
             new Blob([JSON.stringify(sealed)], { type: 'application/json' }),
             'campus-backup-' + nowDay + '.json'
@@ -191,7 +306,9 @@ export const dataTools = String.raw`
     return el('details', { className: 'desk-box' }, [
       node('summary', '加密备份与恢复'),
       message,
+      help('跨设备同步时，在来源设备加密导出，用系统文件工具传到另一台设备，再用同一校园账号选择文件恢复。'),
       flex(password, create, pick, file),
+      preview,
     ]);
   }
   panels.diagnostics = () => {

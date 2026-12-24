@@ -6,13 +6,14 @@ export const preferences = String.raw`
     ['taskLead', '日程截止前', 60],
     ['busLead', '班车发车前', 10],
   ];
-  function alertOnce(key, title, msg) {
+  function alertOnce(key, title, msg, visit) {
+    const account=owner;
     if (!prefs.reminders || !owner || !window.Notification || Notification.permission !== 'granted') return;
     const start = prefs.quietStart || '22:30',
       end = prefs.quietEnd || '07:30';
     if (start < end ? nowTime >= start && nowTime < end : start !== end && (nowTime >= start || nowTime < end))
       return;
-    const sent = read(owner + '-sent', []),
+    const sent = (vault ? prefs.sentAlerts : read(owner + '-sent', [])) || [],
       uid = (key.startsWith('ev') ? '' : nowDay) + key;
     if (sent.includes(uid)) return;
     try {
@@ -23,8 +24,11 @@ export const preferences = String.raw`
       n.onclick = () => {
         window.focus();
         n.close();
+        if(account===owner && !layout.private && !$('loginDialog').open) visit?.();
       };
-      store(owner + '-sent', [...sent, uid].slice(-160));
+      const history=[...sent,uid].slice(-160);
+      if(vault){prefs.sentAlerts=history;save();}
+      else store(owner + '-sent', history);
     } catch {
       notifyUI('当前浏览器不支持桌面通知');
     }
@@ -39,7 +43,7 @@ export const preferences = String.raw`
       (n) => !prefs.seen?.includes(n.key) && (!words.length || words.some((w) => n.title.includes(w)))
     );
     if (prefs.seen && news.length)
-      alertOnce('notice' + news[0].id, '新增 ' + news.length + ' 条通知', news[0].title);
+      alertOnce('notice' + news[0].id, '新增 ' + news.length + ' 条通知', news[0].title,()=>navigate('inbox'));
     if (owner && ids.length) {
       prefs.seen = Array.from(new Set([...ids, ...(prefs.seen || [])])).slice(0, 400);
       save();
@@ -127,12 +131,27 @@ export const preferences = String.raw`
     const choice = select(options, 'auto', '本科教务连接');
     const automatic = inp('checkbox', '', {'aria-label':'自动同步课表和考表'});
     const status = help('正在读取教务连接设置…');
+    const steps = box('sync-steps');
+    steps.setAttribute('aria-label','登录与同步状态');
     const verify = btn('验证并开启自动同步', () => syncPhone(true), 'primary');
     verify.hidden = true;
     const account = owner;
     const render = (data) => {
       if (account !== owner) return;
       state.academic = data;
+      const login = {active:'已登录', expired:'已过期', 'signed-out':'未登录'}[state.health] || '待确认';
+      const last = (key,stamp) => {
+        if(moduleErrors.has(key))return '未更新，保留原记录';
+        if(data.running && data.step === (key==='schedule'?'读取课表':'读取考表'))return '正在读取';
+        if (data.attemptedAt && !data.running && !data.schoolWeb && data.attemptedAt > (stamp || 0))
+          return stamp ? '保留 '+fmt(stamp) : '本次未取得';
+        return stamp ? '已保存 '+fmt(stamp) : '暂无记录';
+      };
+      steps.replaceChildren(...[
+        ['统一认证',login],['同步进度',data.step || (data.autoSync?'等待同步':'手动同步')],
+        ['课表',last('schedule',data.scheduleAt || stamps.schedule)],
+        ['考表',last('exams',data.examsAt || stamps.exams)]
+      ].map(([name,value])=>box('',node('small',name),node('strong',value))));
       choice.value = data.mode;
       choice.disabled = data.fixed;
       automatic.checked = !!data.autoSync;
@@ -171,10 +190,10 @@ export const preferences = String.raw`
         status.textContent = e.message;
       }
     };
-    return box('desk-box', flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)), status, verify,
+    return box('desk-box', flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)), steps, status, verify,
       ...(syncPort ? [help('使用手机教务网页同步时，请先完成学校验证。之后打开应用会自动补同步。验证失效时暂停，取消勾选可关闭。')] : []),
       help(($('phoneLogin') ? '应用运行时' : '在线控制台或托盘运行时') +
-        '，每 6 小时同步本学期课表和全部类型的考试。两项都取得有效数据才更新，保留本机调课记录。'));
+        '，每 6 小时同步本学期课表和全部类型的考试。常规同步分别更新有效记录，未取得的数据保留原值。学校要求重新验证时暂停读取。'));
   }
   panels.settings = () => {
     const t = flex();
@@ -285,6 +304,7 @@ export const preferences = String.raw`
       node('h3', '数据更新'),
       updateList(),
       btn('校园服务诊断', () => open('diagnostics')),
+      node('h3','个人数据中心'),
       machineCenter(),
       ...(!state.mode && owner ? [archiveCenter()] : []),
       vaultControls(),

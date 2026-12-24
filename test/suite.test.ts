@@ -208,3 +208,18 @@ for (const mode of ['offline', 'demo'] as const)
       await ui.close();
     }
   });
+
+it('merges device records without duplicating tasks or silently replacing local edits', () => {
+  const merge = client('mergePortable');
+  const local = { tasks: [{ id: 'a', title: 'local' }], rooms: ['A'], budget: 50, internal: 1 };
+  const incoming = { tasks: [{ id: 'a', title: 'other' }, { id: 'b' }], rooms: ['B', 'A'] };
+  const next = merge(local, incoming, 'merge');
+  assert.equal(next.tasks[0].title, 'local');
+  assert.equal(merge(next, incoming, 'merge').tasks.length, 2);
+  assert.equal(next.rooms.join(','), 'A,B');
+  assert.equal(local.tasks.length, 1);
+  const replacement = merge(local, incoming, 'replace');
+  assert.equal(replacement.tasks[0].title, 'other');
+  assert.equal(replacement.budget, undefined);
+  assert.equal(replacement.internal, 1);
+});

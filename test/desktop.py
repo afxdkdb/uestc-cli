@@ -147,3 +147,9 @@ with tempfile.TemporaryDirectory() as temp:
         port=s.getsockname()[1]
         assert app['free_port'](port) != port
 print('Device encryption, offline queue and port fallback passed.')
+
+metrics = app['widget_metrics']
+assert [metrics(n,3840,2160)[1] for n in [96,120,144,192]] == [316,395,474,632]
+assert metrics(192,800,600)[1] <= 365
+assert metrics(144,1920,1080)[0] == 21
+print('Monitor scaling passed.')

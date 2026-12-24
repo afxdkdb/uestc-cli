@@ -226,6 +226,25 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // Cover account data in the task switcher, including while a document picker is active.
+    private View privacyCover;
+    @Override protected void onPause() {
+        if (root != null && privacyCover == null) {
+            privacyCover = new View(this);
+            privacyCover.setBackgroundColor(0xfff6f7fc);
+            root.addView(privacyCover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (privacyCover != null) {
+            root.removeView(privacyCover);
+            privacyCover = null;
+        }
+    }
+
     @Override protected void onDestroy() {
         docs.close();
         if (syncPort != null) syncPort.close();

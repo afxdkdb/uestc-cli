@@ -1,4 +1,12 @@
 export const syncTools = String.raw`
+  window.addEventListener('online', async () => {
+    if (!owner || state.mode || state.academic?.schoolWeb || !state.academic?.autoSync) return;
+    const account = owner;
+    try {
+      const status = await apiPost('/api/academic/route?mode=reconnect', {owner: account});
+      if (owner === account) state.academic = status;
+    } catch { /* The existing background timer still runs. */ }
+  });
   const sourceLabel = key => state.brief?.cacheStatus?.[key + 'Imported'] ? '导入 ' : '';
   const type = $('deskExamType');
   $('syncExamsOnly').onclick = () =>
