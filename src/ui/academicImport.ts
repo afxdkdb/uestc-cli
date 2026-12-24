@@ -11,10 +11,10 @@ export const IMPORT_LIMIT = 512 * 1024;
 
 export function examRows(html: string, type: number, startDate: string, weeks: number) {
   const tables = (html.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi) || []).filter(
-    (t) => t.includes('课程名称') && t.includes('考试日期') && t.includes('考试时间')
+    (t) => t.includes('课程名称') && t.includes('考试日期') && (t.includes('考试时间') || t.includes('考试安排'))
   );
   if (tables.length !== 1)
-    throw new AppError('input', '请复制一种考试类型的完整表格，包含课程名称、考试日期和考试时间表头。');
+    throw new AppError('input', '请复制一种考试类型的完整表格，包含课程名称、考试日期和考试时间（或考试安排）表头。');
   const rows = parseEamsExams(tables[0]!, type);
   if (!rows.length || rows.length > 150) throw new AppError('input', '未识别到有效考试，已保留原考表。');
   const start = parseIsoDate(startDate).getTime();

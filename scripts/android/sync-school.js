@@ -15,7 +15,8 @@ async function syncSchool(label, report = () => {}, signal) {
         /安全验证|人机验证|请完成验证|访问验证|重复登录|统一身份认证登录/.test(text)) throw Error('verify');
     if (/退出|注销|教务|课程管理|我的课表|学籍管理/.test(text)) return true;
     if (courses) return /课表类型/.test(text) && /选择教学周|学年学期/.test(text);
-    return examsPage && /考试类型|考试类别|我的考试/.test(text) && /学年学期|考试时间/.test(text);
+    return examsPage && /考试类型|考试类别|我的考试/.test(text) &&
+      (/学年学期|考试时间/.test(text) || (text.includes('考试日期') && text.includes('考试安排')));
   }
   if (!checkPage()) throw Error('format');
   function page(html) {
@@ -372,7 +373,8 @@ async function syncSchool(label, report = () => {}, signal) {
   const escape = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   function exam(html) {
     const table = rows(html);
-    const index = table.findIndex(cols => ['课程名称','考试日期','考试时间'].every(s => cols.some(c => c.includes(s))));
+    const index = table.findIndex(cols => ['课程名称','考试日期'].every(s => cols.some(c => c.includes(s))) &&
+      cols.some(c => /考试时间|^考试安排$/.test(c)));
     if (index < 0) {
       const message = new DOMParser().parseFromString(html, 'text/html').body.textContent.trim();
       if (/^(?:暂无|没有|无)(?:考试安排|考试记录|符合条件的记录|数据|记录)[。！!]?$/.test(message)) return null;
@@ -382,7 +384,7 @@ async function syncSchool(label, report = () => {}, signal) {
     const records = table.slice(index + 1).filter(cols => cols.join('').trim());
     if (!records.length || records.every(cols => /^(?:未安排考试|(?:暂无|没有|无)(?:考试安排|考试记录|考试|符合条件的记录|数据|记录))[。！!]?$/.test(cols.join('')))) return null;
     if (records.some(cols => cols.length !== header.length)) throw Error('format');
-    const keep = header.map(key => /课程序号|课程代码|编号|课程名称|考试日期|考试时间|考试地点|考场|教室|座位|情况|状态/.test(key));
+    const keep = header.map(key => /课程序号|课程代码|编号|课程名称|考试日期|考试时间|^考试安排$|考试地点|考场|教室|座位|情况|状态/.test(key));
     return '<table>' + [header, ...records].map((cols, n) => {
       const tag = n ? 'td' : 'th';
       return '<tr>' + cols.map((value,i) => '<' + tag + '>' + (keep[i] ? escape(value) : '') + '</' + tag + '>').join('') + '</tr>';

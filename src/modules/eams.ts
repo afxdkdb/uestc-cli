@@ -637,11 +637,17 @@ export function parseEamsExams(html: string, examType: number, strict = false): 
   if (noExamRows.test(stripHtmlTags(html))) return [];
   const tables = extractHtmlTables(html);
   const name = (h: string) => /课程名称|^课程$/.test(h);
+  // Some EAMS tables put the week, date and time range under 考试安排.
+  // Prefer a dedicated time column when both headings are present.
+  const timeColumn = (cells: string[]) => {
+    const index = cells.findIndex(h => /考试时间|^时间$/.test(h));
+    return index >= 0 ? index : cells.indexOf('考试安排');
+  };
   const legacyDate = (s = '') => !!examDay(s) || /^(待定|未安排)$/.test(s);
   const target = tables.find(t => {
     const header = t.headers.length ? t.headers : t.rows[0];
     return header?.some(name) && header.some(h => /考试日期|^日期$/.test(h)) &&
-      header.some(h => /考试时间|^时间$/.test(h));
+      timeColumn(header) >= 0;
   }) ?? tables.find(t => !t.headers.length && t.rows.some(r => r.length >= 7 && legacyDate(r[2])));
   if (!target) return invalid();
   const { headers, rows } = target;
@@ -651,7 +657,7 @@ export function parseEamsExams(html: string, examType: number, strict = false): 
   const code = col(/课程序号|课程代码|编号/, 0);
   const title = named ? headers.findIndex(name) : 1;
   const date = col(/考试日期|^日期$/, 2);
-  const time = col(/考试时间|^时间$/, 3);
+  const time = named ? timeColumn(headers) : 3;
   const room = col(/考试地点|考场|教室/, 4);
   if (title < 0 || date < 0 || time < 0) return invalid();
   const out: ExamItem[] = [];
