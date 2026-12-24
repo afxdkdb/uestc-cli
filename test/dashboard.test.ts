@@ -2083,7 +2083,7 @@ it('keeps the local assistant within the viewport and responds without a cloud c
     const panel=field('campusAssistant');
     expect(!panel.hidden,'assistant did not open');
     button('近期考试',panel).click();
-    expect(q('.helper-answer:last-child',panel)?.textContent.includes('本地问答'),'missing local answer');
+    await ready(()=>q('.helper-answer:last-child',panel)?.textContent.includes('本地问答'),'missing local answer');
     expect(!requests.includes('/api/assistant'),'demo must never call assistant');
     const r=panel.getBoundingClientRect();
     expect(r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight,'assistant overflow');
@@ -2100,6 +2100,97 @@ it('keeps the local assistant within the viewport and responds without a cloud c
     fields[0].oninput();
     expect(scenario.parentElement.textContent.includes('预测累计绩点 3.100'),'GPA forecast');
   `,width);
+});
+
+const askCampus = `
+  q('.helper-bubble').click();
+  const panel=field('campusAssistant');
+  const ask=async text=>{
+    q('textarea',panel).value=text;
+    button('发送',panel).click();
+    await ready(()=>!button('发送',panel).disabled,'assistant timeout');
+    return q('.helper-answer:last-child',panel).textContent;
+  };
+`;
+
+it('queries local campus facts by subject, term, date and chosen scope without opening messages', {skip:!browser}, () => {
+  exerciseWorkspace(askCampus + `
+    const all=await ask('我的成绩');
+    expect(all.includes('高等数学') && all.includes('科技写作') && all.includes('3.43'),'all grades '+all);
+    const previous=await ask('上学期成绩');
+    expect(previous.includes('数据结构') && previous.includes('83') && !previous.includes('高等数学'),'term '+previous);
+    const gpa=await ask('上学期绩点');
+    expect(gpa.includes('3.51')&&!gpa.includes('3.43')&&!gpa.includes('数据结构'),'weighted '+gpa);
+    const timetable=await ask('我的课表');
+    expect(timetable.includes('科技写作') && timetable.includes('7–10 周'),'regular schedule '+timetable);
+    const prior=await ask('上学期课表');
+    expect(prior.includes('示例历史课') && !prior.includes('科技写作'),'semester '+prior);
+    expect((await ask('下学期课表')).includes('没有匹配'),'unknown semester');
+    const tomorrow=await ask('明天有什么课');
+    expect(tomorrow.includes('数据结构') && tomorrow.includes('A301') && tomorrow.includes('10:20') &&
+      !tomorrow.includes('高等数学'),'tomorrow '+tomorrow);
+    expect((await ask('下一场考试')).includes('数据结构'),'exams');
+    expect((await ask('毕业还差多少学分')).includes('111.5'),'degree');
+    expect((await ask('今天消费多少')).includes('10.00'),'bills');
+    expect((await ask('我的一卡通余额')).includes('126.50'),'card');
+    expect((await ask('有哪些通知')).includes('创新项目'),'notice');
+    q('[aria-label=问答数据范围]',panel).value='power';
+    expect((await ask('还剩多少')).includes('73'),'manual scope');
+    expect(!requests.some(p=>/assistant|detail|read/.test(p)),'unwanted side effects');
+  `,390,`
+    pages['/api/campus/week']={courses:[{courseName:'示例历史课'}]};
+  `);
+});
+
+it('sends only a relevant campus summary, supports opting out and retains facts on network failure', {skip:!browser}, () => {
+  exerciseWorkspace(askCampus + `
+    await ready(()=>q('.helper-mode').textContent==='DeepSeek','no cloud');
+    expect((await ask('我的专业')).includes('演示专业') && !window.questions.length,'profile leak');
+    const response=await ask('我高数考了多少分');
+    expect(response.includes('查看本机依据') && response.includes('模拟分析'),'no source '+response);
+    const first=window.questions[0].context;
+    expect(first.includes('高等数学') && first.includes('80') &&
+      !/数据结构|126|演示同学|local-demo-only|3.43/.test(first),'unrelated records '+first);
+    expect((await ask('上学期高数成绩')).includes('暂无可核实'),'cross-term');
+    expect((await ask('明天高等数学有课吗')).includes('没有匹配'),'different class');
+    expect((await ask('量子力学多少分')).includes('未找到'),'unknown course');
+    expect(window.questions.length===1,'sent unrelated rows');
+    const next=await ask('明天的课');
+    expect(next.includes('本地问答') && next.includes('A301'),'fallback '+next);
+    expect(!/高等数学|演示同学|local-demo-only|12345678901|example.org|校验字段/.test(window.questions[1].context),'history or sensitive fields attached');
+    const share=panel.querySelectorAll('input[type=checkbox]')[1];
+    share.checked=false;
+    expect((await ask('我高数考了多少分')).includes('80') && window.questions.length===2,'opt out');
+    share.checked=true;
+    button('我的成绩',panel).click();
+    await ready(()=>!button('发送',panel).disabled,'quick');
+    expect(window.questions.length===2,'quick cloud');
+    button('清空',panel).click();
+    expect(!panel.textContent.includes('高等数学'),'clear');
+    window.slow=true;
+    q('textarea',panel).value='我的成绩';
+    button('发送',panel).click();
+    await ready(()=>window.release,'pending query');
+    button('清空',panel).click();
+    window.release();
+    await delay(30);
+    expect(window.questions.length===2&&!panel.textContent.includes('高等数学'),'canceled result leaked');
+  `,1024,`
+    delete dashboard.mode;
+    const mock=window.fetch;
+    dashboard.courses[1].teacher='演示同学 local-demo-only 12345678901 name@example.org';
+    window.questions=[];
+    window.fetch=async(url,opt)=>{
+      if(window.slow && String(url).includes('/api/campus/grades'))await new Promise(done=>window.release=done);
+      if(url!=='/api/assistant')return mock(url,opt);
+      const body=JSON.parse(opt.body);
+      const state={enabled:true,configured:true,analyze:true};
+      if(body.op==='status')return ok(state);
+      window.questions.push(body);
+      if(window.questions.length>1)throw Error('offline');
+      return ok({...state,answer:'模拟分析'});
+    };
+  `);
 });
 
 it('falls back to local help on low balance and keeps API settings out of storage', {skip:!browser}, () => {
@@ -2129,6 +2220,7 @@ it('falls back to local help on low balance and keeps API settings out of storag
     button('继续本地问答',dialog).click();
     expect(!dialog.open && panel.textContent.includes('Excel') && document.activeElement===q('textarea',panel),'lost answer');
     button('班车',panel).click();
+    await ready(()=>!button('发送',panel).disabled,'bus answer');
     q('textarea',panel).value='如何导出课表';
     button('发送',panel).click();
     expect(!dialog.open && assistOps.join(',')==='status,prepare,set,ask','unwanted API call or duplicate alert');

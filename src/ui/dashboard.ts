@@ -13,6 +13,7 @@ import { coursePlan } from './coursePlan.js';
 import { noticeExtras } from './noticeExtras.js';
 import { finance } from './finance.js';
 import { personalize } from './personalize.js';
+import { assistantCampus } from './assistantCampus.js';
 import { assistantView } from './assistantView.js';
 import { desktopView } from './desktopView.js';
 import { trayBridge } from './trayBridge.js';
@@ -2098,7 +2099,7 @@ ${bootstrapCode}
     state.isStatic ? '' : '在新标签页中访问教师主页。',
     'green'
   );
-  ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
+  ${staticSnapshot ? 'const desk = null; const pageFeatures = () => {};' : [startClient, deskCore, planner, study, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, finance, moneyView, personalize, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;

@@ -29,6 +29,30 @@ async function seal(bot: ReturnType<typeof createAssistant>, key: string, client
   return sealed;
 }
 
+it('keeps campus summary permission separate and rejects sensitive records before sending', async () => {
+  const key = 'sk-' + randomBytes(20).toString('hex');
+  const payload = { question: '明天有什么课', context: '课表 · 测试课程' };
+  const sent: string[] = [];
+  const bot = createAssistant(async (_, init) => {
+    sent.push(JSON.parse(String(init?.body)).messages[1].content);
+    return Response.json({ choices: [{ message: { content: 'example' } }] });
+  });
+  const set = { op: 'set', model: 'deepseek-flash', enabled: true };
+  const ask = (context: string) => bot.request('one', owner, encode({ op: 'ask', ...payload, context }));
+  await bot.request('one', owner, encode({ ...set, sealed: await seal(bot, key), analyze: false }));
+  await ask(payload.context);
+  await bot.request('one', owner, encode({ ...set, analyze: true }));
+  for (const field of [key, '密码', 'CASTGC', '12345678901', 'test@example.org', 'https://example.org']) {
+    await ask(payload.context + field);
+  }
+  assert.equal(sent.length, 0);
+  await ask(payload.context);
+  assert.deepEqual(sent.map((s) => JSON.parse(s)), [
+    { question: payload.question, campusSummary: payload.context },
+  ]);
+  bot.clear();
+});
+
 it('assistant requires separate opt-in, sends only current prompt, stops on insufficient credit and isolates clients', async () => {
   let calls = 0,
     status = 200;
