@@ -1,7 +1,209 @@
+import { degreeCoursesView } from './degreeCoursesView.js';
+
 export const degreeView = String.raw`
+  ${degreeCoursesView}
+
+  const creditDiff = (need, have) => need == null || have == null ? null :
+    Math.max(0, Number((need - have).toFixed(5)));
+
+  function degreeOverview(earned, required, gap) {
+    const percent = required > 0 && earned != null ? Math.min(100, 100 * earned / required) : null;
+    const ring = box('degree-ring');
+    ring.setAttribute('aria-hidden', 'true');
+    const label = percent == null ? '—' : percent.toFixed(1).replace(/\.0$/, '') + '%';
+    ring.append(node('b', label), node('span', '学分进度'));
+    const dial = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    dial.setAttribute('viewBox','0 0 100 100');
+    for (const part of ['track','value']) {
+      const circle = document.createElementNS(dial.namespaceURI,'circle');
+      for (const [k,v] of Object.entries({cx:50,cy:50,r:44,pathLength:100,class:part}))
+        circle.setAttribute(k, String(v));
+      if (part === 'value') {
+        if (!percent) continue;
+        circle.setAttribute('stroke-dashoffset', String(100 - percent));
+      }
+      dial.append(circle);
+    }
+    ring.append(dial);
+    const figures = box('degree-figures');
+    for (const [key, value] of [['已认定学分',earned],['毕业要求',required],['剩余学分',gap]]) {
+      figures.append(box('degree-figure', node('span',key),node('strong',value ?? '待核对')));
+    }
+    const banner = box('degree-overview',ring,figures,$('degreeArt').content.cloneNode(true));
+    banner.setAttribute('role','group');
+    banner.setAttribute('aria-label',percent == null ? '学分进度待核对' : '学分进度 ' + label);
+    return banner;
+  }
+
+  function degreeGoal(module, summary, earned, gap) {
+    const field = (name, value, max) => {
+      const input = inp('number',value ?? '', {min:0,max,step:'any','aria-label':name,
+        inputmode:'decimal',placeholder: name === '目标绩点' ? '输入目标' : '待填写'});
+      input.oninput = calc;
+      return input;
+    };
+    const gpa = field('现有绩点',numeric(summary.gpa),10), done = field('计绩学分',earned,800);
+    const target = field('目标绩点',prefs.gpaGoal,10), left = field('剩余计绩学分',gap,800);
+    const result = node('strong', '', 'degree-result');
+    const hint = node('span');
+    const forecast = box('degree-forecast',box('',icon('sparkle'),'剩余课程所需平均绩点'),result,hint);
+    forecast.setAttribute('role','status');
+    forecast.setAttribute('aria-atomic','true');
+    const commit = btn('保存目标', () => {
+      if (commit.disabled) return;
+      const previous = prefs.gpaGoal;
+      prefs.gpaGoal = Number(target.value);
+      if (save()) calc();
+      else if (owner) prefs.gpaGoal = previous;
+    },'primary degree-save');
+    commit.setAttribute('aria-live','polite');
+    const fields = [gpa,done,left,target];
+    function calc() {
+      const valid = (input) => input.value !== '' && input.validity.valid;
+      const saved = !!owner && valid(target) && Number(target.value) === prefs.gpaGoal;
+      commit.disabled = !valid(target) || saved;
+      commit.replaceChildren(...(saved ? [icon('check'),'已保存'] : ['保存目标']));
+      const value = fields.every(valid) ? module.targetGpa(+gpa.value,+done.value,+target.value,+left.value) : null;
+      const bad = fields.find(f => !f.validity.valid);
+      const missing = fields.find(f => !valid(f));
+      const message = bad ? bad.getAttribute('aria-label') + '应在 0 到 ' + bad.max + ' 之间' :
+        valid(left) && +left.value === 0 ? '剩余计绩学分需大于零' :
+        missing ? '填写' + missing.getAttribute('aria-label') + '后自动计算' :
+        '请核对本专业的绩点上限';
+      const text = value == null ? '—' : value.toFixed(3);
+      if (text !== result.textContent) {
+        result.textContent = text;
+        if (value != null && !reducedMotion()) result.animate?.(
+          [{transform:'translateY(4px)',opacity:.6},{transform:'translateY(0)',opacity:1}],{duration:220});
+      }
+      hint.textContent = message;
+      forecast.classList.toggle('has-value', value != null);
+    }
+    target.onkeydown = e => {
+      if (e.key === 'Enter' && !e.isComposing) commit.click();
+    };
+    calc();
+    const fieldsBox = box('degree-fields',...fields.map(f => label(f.getAttribute('aria-label'),f)),commit);
+    const heading = node('h3','目标绩点反推','degree-headline');
+    heading.prepend(icon('sliders'));
+    const note = node('small','初值来自培养方案。若有免修或重修，可调整计绩学分。');
+    return box('degree-goal', box('degree-editor',heading,fieldsBox,note), forecast);
+  }
+
+  function degreeModules(groups) {
+    const root = box('degree-modules');
+    if (!groups.length) {
+      root.append(box('degree-blank',icon('layers'),'学校暂未返回分组要求，可切换到未修清单查看逐门记录。'));
+      return root;
+    }
+    const search = inp('search','',{'aria-label':'搜索培养模块',placeholder:'搜索模块'});
+    const count = node('small');
+    count.setAttribute('role','status');
+    const list = box('degree-module-list');
+    const empty = box('degree-blank',icon('search'),node('span'));
+    let onlyGaps = false;
+    const rows = groups.map(item => {
+      const need = numeric(item.requiredCredits), have = numeric(item.earnedCredits);
+      const gap = creditDiff(need,have);
+      const pct = need > 0 && have != null ? 100 * have / need : null;
+      const note = String(item.gapNote || '').trim();
+      const missing = gap > 0 || /缺\s*[0-9.]*[1-9]|未满足|未通过|未达标|^否$/.test(note);
+      const verified = !missing && /^(是|通过|已通过|已满足|达标|合格|√)$/.test(note);
+      const title = String(item.title || '未命名模块');
+      const prefix = title.match(/^(?:[（(][一二三四五六七八九十百\d]+[）)]|[一二三四五六七八九十百]+[、.．\s]+|\d+(?:\.\d+)*[、.．\s]+)/)?.[0];
+      const name = title.slice(prefix?.length || 0).trim() || title;
+      const rule = name.match(/[（(]所有子项均应满足要求[）)]$/)?.[0];
+      const copy = box('degree-module-copy',node('strong',rule ? name.slice(0,-rule.length).trim() : name));
+      if (rule) copy.append(node('small',rule.slice(1,-1)));
+      const badge = box('degree-module-id', prefix ? prefix.replace(/[\s、.．]+$/, '') : icon('book'));
+      const amount = box('degree-amount',node('b',have ?? '—'),' / ' + (need ?? '—') + ' 学分');
+      const track = box('degree-track');
+      if (pct != null) {
+        const fill = node('i');
+        fill.style.width = Math.min(100,pct) + '%';
+        track.append(fill);
+        track.setAttribute('role','progressbar');
+        track.setAttribute('aria-label',title);
+        track.setAttribute('aria-valuenow',String(Math.min(100,Number(pct.toFixed(1)))));
+      }
+      const meter = box('degree-meter',box('',amount,node('b',pct == null ? '—' : pct.toFixed(1) + '%')),track);
+      const fallback = gap > 0 ? '缺 ' + gap + ' 学分' : pct >= 100 ? '学分已足' : '待核对';
+      const stateText = verified ? '已满足' : note === '否' && !gap ? '未满足' :
+        note && !/^(是|否|通过|已通过|已满足|达标|合格|√)$/.test(note) ? note : fallback;
+      const badgeState = box('degree-state',icon(verified ? 'check' : missing ? 'alert' : 'info'),stateText);
+      const row = box('degree-module',badge,copy,meter,badgeState);
+      row.dataset.tone = verified ? 'done' : missing ? 'gap' : 'unknown';
+      if (prefix && /^[一二三四五六七八九十百]/.test(prefix)) row.classList.add('major');
+      if (prefix && /^\d+\.\d/.test(prefix)) row.classList.add('minor');
+      list.append(row);
+      return { title, row, missing };
+    });
+    const gapButton = btn('只看缺口', () => {
+      onlyGaps = !onlyGaps;
+      filter();
+    }, 'degree-gap');
+    gapButton.prepend(icon('check'));
+    function filter() {
+      let shown = 0;
+      for (const item of rows) {
+        item.row.hidden = (onlyGaps && !item.missing) || !match(item.title,search.value);
+        if (!item.row.hidden) shown++;
+      }
+      gapButton.setAttribute('aria-pressed',String(onlyGaps));
+      count.textContent = shown === rows.length ? '共 ' + shown + ' 项' : shown + ' / ' + rows.length + ' 项';
+      empty.hidden = shown > 0;
+      empty.querySelector('span').textContent = search.value ? '没有匹配的模块' : '当前记录未显示明确的学分或课程缺口';
+    }
+    search.oninput = filter;
+    root.append(box('degree-module-tools',count,gapButton,box('degree-search',icon('search'),search)),list,empty);
+    filter();
+    return root;
+  }
+
+  function degreeBreakdown(module, groups, courses) {
+    const modules = degreeModules(groups);
+    const missing = degreeCourses(module, courses);
+    const views = [
+      ['各模块完成度','layers',modules],
+      ['未修清单','tasks',missing],
+    ];
+    const toggle = box('switch degree-switch');
+    const bar = box('degree-bar',toggle);
+    const tools = modules.querySelector('.degree-module-tools');
+    if (tools) bar.append(tools);
+    const detail = box('degree-detail',bar,modules,missing);
+    toggle.setAttribute('role','group');
+    toggle.setAttribute('aria-label','培养方案明细');
+    const buttons = views.map(([name,symbol,panel],i) => {
+      const b = btn(name,() => {
+        const stuck = detail.getBoundingClientRect().top < main.getBoundingClientRect().top;
+        show(i);
+        if (stuck) detail.scrollIntoView({block:'start'});
+      });
+      b.prepend(icon(symbol));
+      b.className = '';
+      panel.id = 'degree-view-' + i;
+      b.setAttribute('aria-controls',panel.id);
+      return b;
+    });
+    function show(index) {
+      if (tools) tools.hidden = index !== 0;
+      buttons.forEach((b,i) => {
+        b.setAttribute('aria-pressed',String(index === i));
+        views[i][2].hidden = i !== index;
+      });
+    }
+    toggle.append(...buttons);
+    show(0);
+    return detail;
+  }
+
   panels.degree = async () => {
     const seq = fetchId, account = owner;
     const prompt = help('正在读取培养方案…');
+    prompt.classList.add('degree-loading');
+    prompt.setAttribute('role','status');
+    prompt.prepend(icon('refresh'));
     main.append(prompt);
     try {
       const [data, module] = await Promise.all([get('plan'), feature('degree')]);
@@ -9,91 +211,25 @@ export const degreeView = String.raw`
       const {summary: s, groups, courses} = data;
       if (!s || !Array.isArray(courses) || !Array.isArray(groups)) throw Error('学校暂未提供可识别的培养方案。');
       const required = numeric(s.requiredCredits), earned = numeric(s.earnedCredits);
-      const gap = required != null && earned != null ? Math.max(required-earned,0) : null;
-      const section = box('degree-info desk-sensitive');
-      const field = (name, value, max) => {
-        const input = inp('number',value ?? '', {min:0,max,step:'any','aria-label':name});
-        input.oninput = calc;
-        return input;
-      };
-      const gpa = field('现有绩点',s.gpa,10), done = field('计绩学分',earned,800);
-      const target = field('目标绩点',prefs.gpaGoal,10), left = field('剩余计绩学分',gap,800);
-      const forecast = help('');
-      function calc() {
-        const valid = [gpa,done,target,left].every(x => x.value && x.validity.valid);
-        const value = valid ? module.targetGpa(+gpa.value,+done.value,+target.value,+left.value) : null;
-        forecast.textContent = value != null ? '剩余课程需要的加权平均绩点约为 ' + value.toFixed(3) +
-          '。请核对本专业的绩点上限。' : '请填入目标绩点和计绩学分，剩余学分需大于零。';
-      }
-      calc();
-      const goals = box('desk-box',node('h3','目标绩点反推'),
-        flex(label('现有绩点',gpa),label('计绩学分',done),label('目标绩点',target),label('剩余计绩学分',left),
-          btn('保存目标',()=>{
-            if (!target.value || !target.validity.valid) return notifyUI('请核对目标绩点');
-            prefs.gpaGoal = +target.value;
-            save();
-            notifyUI('已保存目标绩点');
-          })),forecast,help('初值取自培养方案。免修、重修等可能影响计绩学分，可自行修正。'));
-      section.append(stats([['已认定学分',earned??'待核对'],['毕业要求',required??'待核对'],
-        ['剩余学分',gap??'待核对'],['审核状态',s.auditResult || '待核对']]),goals,node('h3','各模块完成度'));
-      for (const item of groups) {
-        const need = numeric(item.requiredCredits), current = numeric(item.earnedCredits);
-        const bar = line(item.title,[item.earnedCredits || '—','/ ' + (item.requiredCredits || '—') + ' 学分',need > 0 && current != null ? (100*current/need).toFixed(1)+'%' : '',item.gapNote].filter(Boolean).join(' '));
-        if (need > 0 && current != null) bar.append(el('progress',{max:need,value:Math.min(current,need),'aria-label':item.title}));
-        section.append(bar);
-      }
-      if (!groups.length) section.append(help('暂未取得专业必修、专业选修或通识等分组要求。'));
-      const filter = select([['all','未完成与待核对'],['ready','下学期优先核对'],['unknown','修读状态待核对']], 'all','修读筛选');
-      const query = inp('search','',{'aria-label':'检索未完成课程',placeholder:'按课程、代码、模块搜索'});
-      const list = box('degree-list'), total = help('');
-      const proof = gradeStatus.filter(r=> {
-        const score = r.finalScore || r.overall;
-        return /^(通过|合格|及格|优秀|良好|中等|免修)$/.test(score) || numeric(score) >= 60;
-      }).flatMap(r=>[r.courseCode,r.courseName]).filter(Boolean);
-      let page = 1;
-      function paint() {
-        const remaining = module.remainingPlan(courses,prefs.prereqs,proof);
-        const rows = remaining.filter(r => (filter.value === 'all' || (filter.value === 'ready' ? r.ready : r.status === 'unknown')) &&
-          match([r.course.name,r.course.code,r.course.group].join(' '),query.value));
-        const pages = Math.max(1,Math.ceil(rows.length/8));
-        page = Math.min(page,pages);
-        total.textContent = '匹配 ' + rows.length + ' 门 · 下学期优先核对 ' + remaining.filter(r=>r.ready).length + ' 门';
-        list.replaceChildren();
-        for (const r of rows.slice((page-1)*8,page*8)) {
-          const c = r.course;
-          const rule = inp('text',r.rule,{placeholder:'以顿号分隔，确认无先修可填“无”',maxlength:240,'aria-label':c.name+' 的先修课程'});
-          const editor = el('details',{},[node('summary', '核对先修要求'),flex(rule,btn('保存规则',()=>{
-            prefs.prereqs ??= {};
-            if (rule.value.trim()) prefs.prereqs[r.key] = rule.value.trim();
-            else delete prefs.prereqs[r.key];
-            save();
-            paint();
-          }))]);
-          const openDraft = btn('去选课规划',()=>{
-            modal.close();
-            const open = $('openSelection');
-            open.dataset.course = c.name;
-            open.click();
-          });
-          list.append(box('degree-row',line(c.name,[c.code,c.group,c.credits ? c.credits+' 学分' : '',c.note].filter(Boolean).join(' · '),
-            chip(r.reason,r.ready?'ok':'warn'),openDraft),editor));
-        }
-        if (!rows.length) list.append(help(!courses.length ? '学校未返回逐门明细，暂不能生成未修清单。' : '当前范围没有匹配的课程。'));
-        if (pages>1) {
-          const prev=btn('上一页',()=>{page--;paint();}), next=btn('下一页',()=>{page++;paint();});
-          prev.disabled=page===1;
-          next.disabled=page===pages;
-          list.append(flex(prev,help(page+' / '+pages),next));
-        }
-      }
-      query.oninput=filter.onchange=()=>{page=1;paint();};
-      section.append(node('h3','未修清单与下学期建议'),
-        help('按学校逐门记录和已经查询的成绩核对。先修满足的必修课排在前面。手动规则仅保存在本机，清空恢复学校记录。选修模块不要求修完全部课程，开课与资格以教务系统为准。'),
-        flex(filter,query),total,list);
-      prompt.replaceWith(section);
-      paint();
+      const gap = creditDiff(required,earned);
+      const status = s.auditResult || '待核对';
+      const passed = /^(已通过|通过|合格)$/.test(status);
+      const audit = box('degree-audit desk-sensitive',icon(passed ? 'check' : 'info'),'审核状态',node('b',status));
+      if (passed) audit.classList.add('passed');
+      const header = main.querySelector('h2');
+      const privateNote = box('degree-private',icon('privacy'),'隐私模式已隐藏学业数据');
+      const section = box('degree-info desk-sensitive',
+        degreeOverview(earned,required,gap),
+        degreeGoal(module,s,earned,gap),
+        degreeBreakdown(module,groups,courses));
+      const heading = box('degree-title',header);
+      if (s.auditTime) heading.append(node('small','审核时间 ' + s.auditTime,'desk-sensitive'));
+      heading.append(audit);
+      prompt.replaceWith(heading,privateNote,section);
+      requestAnimationFrame(syncAllLeafGroups);
     } catch(e) {
       if (seq !== fetchId || account !== owner) return;
+      prompt.classList.remove('degree-loading');
       prompt.textContent = e.message;
       academicHelp(prompt,e);
       prompt.append(btn('重新读取',()=>open('degree')));

@@ -1,3 +1,4 @@
+import { degreeStyle } from './degreeStyle.js';
 import { campusStyle } from './campusStyle.js';
 import { assistantStyle } from './assistantStyle.js';
 
@@ -167,14 +168,7 @@ html.week-only { overflow:hidden }
   #campusFeed .feed-open { padding:11px 0 11px 10px }
   #campusFeed .feed-later { padding:8px 5px; min-height:40px }
 }
-.degree-info h3 { margin-block:18px 9px }
-.degree-info progress { flex:0 1 260px; max-width:100%; height:11px; accent-color:var(--accent) }
-.degree-info input[type=number] { max-width:96px }
-.degree-info input[type=text] { width:min(340px,100%) }
-.degree-row { padding:8px 12px; border-radius:14px; margin-bottom:10px; background:var(--surface-alt) }
-.degree-row .desk-line { border:0; flex-wrap:wrap }
-.degree-row .tag { white-space:normal; overflow-wrap:anywhere; max-width:100% }
-.degree-row summary { color:var(--accent-text); font-size:13px; cursor:pointer; padding:6px 0 }
+${degreeStyle}
 .query-tray:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; z-index:60;
   bottom:calc(25px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); position:fixed; padding:9px;
   background:var(--surface); border:1px solid var(--border); box-shadow:0 8px 30px #243a6326; border-radius:16px; width:max-content; max-width:90vw }
