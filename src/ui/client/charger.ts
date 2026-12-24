@@ -115,6 +115,16 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
 }
 
 const CHG_ICON_PATHS = {
+  chevronRight: 'm9 6 6 6-6 6',
+  chevronLeft: 'm15 6-6 6 6 6',
+  refresh: 'M20 5v5h-5M4 19v-5h5M4 9a8.4 8.4 0 0 1 16 1M20 15a8.4 8.4 0 0 1-16-1',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+  list: 'M4 6h.1M8 6h12M4 12h.1M8 12h12M4 18h.1M8 18h12',
+  map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15',
+  plug: 'M9 3v5m6-5v5M5 8h14M6.5 8v3a5.5 5.5 0 0 0 11 0V8M12 17v4',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  focus: 'M3 9V6a3 3 0 0 1 3-3h3m6 0h3a3 3 0 0 1 3 3v3m0 6v3a3 3 0 0 1-3 3h-3m-6 0H6a3 3 0 0 1-3-3v-3M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8Z',
   bolt: 'M13 2 4 14h7l-1 8 10-13h-7z',
   station: 'M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10ZM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
   full: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM8.5 8.5l7 7M15.5 8.5l-7 7',
@@ -304,11 +314,11 @@ export function initCharger(): void {
   const topBar = el('div', 'chg-top');
   const titleWrap = el('div', 'chg-title-wrap');
   const brandBadge = el('div', 'chg-brand-badge');
-  brandBadge.append(chgIcon('bolt', 19));
+  brandBadge.append(chgIcon('bolt', 24));
   const titleBlock = el('div');
   const titleLine = el('div', 'chg-title-line');
   const statusDot = el('span', 'chg-dot');
-  const titleEl = el('h2', 'chg-title', '电子科技大学充电桩查找');
+  const titleEl = el('h2', 'chg-title', '校园充电站');
   titleLine.append(titleEl, statusDot);
   const subEl = el('div', 'chg-sub');
   subEl.setAttribute('role', 'status');
@@ -328,28 +338,39 @@ export function initCharger(): void {
   }
 
   const actionsWrap = el('div', 'chg-actions');
-  const modeSeg = el('div', 'chg-seg');
+  const modeSeg = el('div', 'chg-seg chg-view');
+  modeSeg.setAttribute('role', 'group');
+  modeSeg.setAttribute('aria-label', '充电站视图');
   const btnMapMode = el('button', 'chg-seg-btn on', '地图');
   btnMapMode.type = 'button';
   const btnListMode = el('button', 'chg-seg-btn', '列表');
   btnListMode.type = 'button';
+  btnMapMode.prepend(chgIcon('map', 16));
+  btnListMode.prepend(chgIcon('list', 16));
   modeSeg.append(btnMapMode, btnListMode);
 
-  const btnAuto = el('button', 'chg-btn', '自动刷新');
+  const btnAuto = el('button', 'chg-btn chg-auto', '自动刷新');
+  btnAuto.setAttribute('role', 'switch');
+  btnAuto.setAttribute('aria-checked', 'false');
+  btnAuto.setAttribute('aria-label', '自动刷新，每 30 秒更新一次');
+  btnAuto.title = '在此页面每 30 秒自动刷新';
+  btnAuto.append(el('span', 'chg-track'));
   btnAuto.type = 'button';
   const btnRefresh = el('button', 'chg-btn primary');
   btnRefresh.type = 'button';
-  const refreshIcon = el('span', '', '↻');
+  btnRefresh.setAttribute('aria-label', '刷新充电站数据');
+  const refreshIcon = chgIcon('refresh', 17);
   const refreshLabel = el('span', '', '刷新');
   btnRefresh.append(refreshIcon, refreshLabel);
-  actionsWrap.append(modeSeg, btnAuto, btnRefresh);
+  actionsWrap.append(btnAuto, btnRefresh);
 
   topBar.append(titleWrap, campusSeg, actionsWrap);
 
   const errorBox = el('div', 'chg-error');
   errorBox.hidden = true;
+  errorBox.setAttribute('role', 'alert');
 
-  const statsBar = el('div', 'chg-stats');
+  const statsBar = el('div', 'chg-overview');
   const trackerBox = el('div');
   const contentBox = el('div');
 
@@ -399,30 +420,51 @@ export function initCharger(): void {
     const fullStations = stations.length - freeStations;
     const freePct = totalSlots > 0 ? Math.round((totalFree / totalSlots) * 100) : 0;
 
-    const mkStat = (cls: string, label: string, val: string, hint: string, ico: keyof typeof CHG_ICON_PATHS) => {
-      const box = el('div', `chg-stat ${cls}`);
-      const body = el('div', 'chg-stat-body');
-      body.append(
-        el('div', 'chg-stat-l', label),
-        el('div', 'chg-stat-n', val),
-        el('div', 'chg-stat-hint', hint)
-      );
-      const icoBox = el('div', 'chg-stat-ico');
-      icoBox.append(chgIcon(ico, 19));
-      box.append(body, icoBox);
-      return box;
-    };
+    // Keep the summary steady across view changes and refreshes with unchanged counts.
+    const signature = [totalFree, totalSlots, freeStations, fullStations].join(':');
+    if (!statsBar.childElementCount || statsBar.dataset.counts !== signature) {
+      statsBar.dataset.counts = signature;
+      const outlets = el('div', 'chg-sockets');
+      const meter = el('div', 'chg-dial');
+      const dial = svgEl('svg', { viewBox: '0 0 56 56', 'aria-hidden': 'true' });
+      const ring = { cx: 28, cy: 28, r: 24, fill: 'none', 'stroke-width': 4, pathLength: 100 };
+      dial.append(svgEl('circle', { ...ring, opacity: 0.15 }), svgEl('circle', {
+        ...ring, 'stroke-dasharray': 100, 'stroke-dashoffset': 100 - freePct,
+        'stroke-linecap': totalFree ? 'round' : 'butt',
+      }));
+      meter.append(dial, chgIcon('plug', 23));
+      const amount = el('div', 'chg-stat-body');
+      const count = el('div', 'chg-figure');
+      count.append(el('b', 'chg-stat-n', String(totalFree)), el('span', '', '/ ' + totalSlots));
+      amount.append(el('div', 'chg-stat-l', '空闲插座'), count);
+      const ratio = el('div', 'chg-ratio', '空闲率');
+      ratio.append(el('b', '', totalSlots ? freePct + '%' : '—'));
+      outlets.append(meter, amount, ratio);
 
-    statsBar.replaceChildren(
-      mkStat('free', '空闲插座总数', String(totalFree), `空闲率 ${freePct}% · 共 ${totalSlots} 插座`, 'bolt'),
-      mkStat('blue', '有空闲站点', `${freeStations} / ${stations.length}`, campusName(), 'station'),
-      mkStat('broken', '已满站点', String(fullStations), fullStations ? '当前无空闲插座' : '全部站点均有空位', 'full')
-    );
+      const split = el('div', 'chg-split');
+      const segment = (label: string, value: number, tone: string) => {
+        const part = el('div', 'chg-part ' + tone);
+        part.append(el('span', 'chg-stat-l', label), el('b', 'chg-stat-n', String(value)));
+        return part;
+      };
+      const gauge = el('div', 'chg-gauge');
+      gauge.setAttribute('aria-hidden', 'true');
+      const available = el('span');
+      available.style.width = (freeStations / stations.length) * 100 + '%';
+      gauge.append(available);
+      split.append(
+        segment('有空闲站点', freeStations, 'free'),
+        el('span', 'chg-total', '共 ' + stations.length + ' 站'),
+        segment('已满站点', fullStations, 'full'),
+        gauge
+      );
+      statsBar.replaceChildren(outlets, split);
+    }
 
     if (updatedAt) {
       const d = new Date(updatedAt);
       const ts = Number.isNaN(d.getTime()) ? updatedAt : d.toTimeString().slice(0, 8);
-      subEl.textContent = `${source} · ${campusName()} · ${ts} 更新`;
+      subEl.textContent = `${source} · ${ts} 更新`;
     }
   }
 
@@ -473,37 +515,45 @@ export function initCharger(): void {
     trackerBox.append(card);
   }
 
+  function updateResults(): void {
+    if (mode === 'map') renderMapMarkersAndSidePanel();
+    else renderStationCardsOnly();
+  }
+
   function createToolbar(): HTMLDivElement {
     const bar = el('div', 'chg-toolbar');
-
     const searchWrap = el('div', 'chg-search-wrap');
-    searchWrap.append(el('span', 'chg-search-ico', '⌕'));
+    searchWrap.append(chgIcon('search', 17));
     const input = el('input', 'chg-search');
     input.type = 'search';
-    input.placeholder = '搜索站点名称、教学楼、宿舍区或地址…';
+    input.placeholder = '搜索站点、楼栋或地址';
+    input.setAttribute('aria-label', '搜索充电站名称、编号或地址');
     input.value = searchQuery;
     input.addEventListener('input', () => {
       searchQuery = input.value;
-      if (mode === 'map') renderMapMarkersAndSidePanel();
-      else renderStationCardsOnly();
+      selectedGroupKey = null;
+      updateResults();
     });
     searchWrap.append(input);
 
     const filters = el('div', 'chg-filters');
-    const freeCnt = stations.filter((s) => s.freeNum > 0).length;
-    const fullCnt = stations.length - freeCnt;
-    const fDefs: Array<[StationFilter, string, string, number]> = [
-      ['all', '全部', '', stations.length],
-      ['free', '有空闲', 'free', freeCnt],
-      ['full', '全满', 'full', fullCnt],
+    filters.setAttribute('role', 'group');
+    filters.setAttribute('aria-label', '充电站空闲状态');
+    const fDefs: Array<[StationFilter, string]> = [
+      ['all', '全部'], ['free', '有空闲'], ['full', '已满'],
     ];
-    for (const [key, label, tone, count] of fDefs) {
-      const b = el('button', `chg-fbtn ${tone}${stationFilter === key ? ' on' : ''}`);
+    for (const [key, label] of fDefs) {
+      const b = el('button', 'chg-fbtn ' + key, label);
       b.type = 'button';
-      b.append(document.createTextNode(label + ' '), el('b', '', String(count)));
+      b.setAttribute('aria-pressed', String(stationFilter === key));
       b.addEventListener('click', () => {
+        if (stationFilter === key) return;
         stationFilter = key;
-        renderMain();
+        selectedGroupKey = null;
+        for (const item of filters.querySelectorAll('button')) {
+          item.setAttribute('aria-pressed', String(item === b));
+        }
+        updateResults();
       });
       filters.append(b);
     }
@@ -511,9 +561,9 @@ export function initCharger(): void {
     const sortSel = el('select', 'chg-select');
     sortSel.setAttribute('aria-label', '站点排序方式');
     const opts: Array<[StationSort, string]> = [
-      ['free', '按空闲数排序'],
-      ['distance', '按距离排序'],
-      ['name', '按名称排序'],
+      ['free', '空闲优先'],
+      ['distance', '距离优先'],
+      ['name', '名称排序'],
     ];
     for (const [val, label] of opts) {
       const opt = el('option', '', label);
@@ -527,7 +577,7 @@ export function initCharger(): void {
       else renderStationCardsOnly();
     });
 
-    bar.append(searchWrap, filters, sortSel);
+    bar.append(searchWrap, filters, sortSel, modeSeg);
     return bar;
   }
 
@@ -555,297 +605,406 @@ export function initCharger(): void {
   }
 
   function fitMapToStations(list: readonly ChargerStationItem[]): void {
-    const pts = list.filter((s) => s.latitude !== null && s.longitude !== null);
-    if (!pts.length) return;
-    // Use median center so outlier stations near campus edges don't pull the camera away from campus core
-    const lats = pts.map((s) => s.latitude!).sort((a, b) => a - b);
-    const lngs = pts.map((s) => s.longitude!).sort((a, b) => a - b);
-    const mid = Math.floor(lats.length / 2);
-    mapCenter = { lat: lats[mid]!, lng: lngs[mid]! };
-    mapZoom = campus === 'sh' ? 16 : 15;
+    const points = groupStationsForMap(list);
+    if (!points.length || !mapStageEl) return;
+    const xs: number[] = [], ys: number[] = [];
+    for (const g of points) {
+      const { x, y } = latLngToWorld(g.lat, g.lng, MAX_ZOOM);
+      xs.push(x);
+      ys.push(y);
+    }
+    // Ignore isolated outliers on large campuses; include every result on a narrow search.
+    const trim = Math.floor(points.length * 0.025);
+    const bounds = (values: number[]) => {
+      values.sort((a, b) => a - b);
+      const lo = values[trim]!, hi = values[values.length - 1 - trim]!;
+      return { center: (lo + hi) / 2, extent: hi - lo };
+    };
+    const x = bounds(xs), y = bounds(ys);
+    mapCenter = worldToLatLng(x.center, y.center, MAX_ZOOM);
+    const width = Math.max(100, (mapStageEl.clientWidth || 640) - 116);
+    const height = Math.max(100, (mapStageEl.clientHeight || 460) - 116);
+    const scale = Math.max(x.extent / width, y.extent / height, 2);
+    mapZoom = Math.max(MIN_ZOOM, MAX_ZOOM - Math.ceil(Math.log2(scale)));
+  }
+
+  function updateMapTiles(layer: HTMLElement, x: number, y: number, w: number, h: number): void {
+    if (demo) return;
+    // Keep visible tiles mounted when a marker is clicked or the viewport pans.
+    const old = new Map(Array.from(layer.querySelectorAll('img'), img => [img.dataset.key, img] as const));
+    const limit = 2 ** mapZoom;
+    for (let tx = Math.floor(x / TILE_SIZE); tx <= Math.floor((x + w) / TILE_SIZE); tx++) {
+      if (tx < 0 || tx >= limit) continue;
+      for (let ty = Math.floor(y / TILE_SIZE); ty <= Math.floor((y + h) / TILE_SIZE); ty++) {
+        if (ty < 0 || ty >= limit) continue;
+        const key = `z=${mapZoom}&x=${tx}&y=${ty}`;
+        const existing = old.get(key);
+        const img = existing ?? el('img', 'chg-map-tile');
+        if (existing) {
+          old.delete(key);
+        } else {
+          img.dataset.key = key;
+          img.alt = '';
+          img.draggable = false;
+          img.onerror = () => { img.hidden = true; };
+          img.src = '/api/charger/tile?' + key;
+          layer.append(img);
+        }
+        img.style.left = `${Math.round(tx * TILE_SIZE - x)}px`;
+        img.style.top = `${Math.round(ty * TILE_SIZE - y)}px`;
+      }
+    }
+    for (const stale of old.values()) stale.remove();
+  }
+
+  interface MapPoint {
+    x: number;
+    y: number;
+    group: StationGroup;
+    free: number;
+    positions: number;
+  }
+
+  function projectMapPoints(left: number, top: number, w: number, h: number): MapPoint[] {
+    const points: MapPoint[] = [];
+    // Cluster in screen space only. Keep the exact-coordinate groups used by the station list intact.
+    const groups = [...currentGroups].sort((a, b) => b.freeSum - a.freeSum || a.key.localeCompare(b.key));
+    for (const group of groups) {
+      const pixel = latLngToWorld(group.lat, group.lng, mapZoom);
+      const x = pixel.x - left, y = pixel.y - top;
+      if (x < 0 || x > w || y < 0 || y > h) continue;
+      const nearby = mapZoom < MAX_ZOOM && group.key !== selectedGroupKey && points.find(p =>
+        p.group.key !== selectedGroupKey && Math.abs(p.y - y) < 36 && Math.abs(p.x - x) < (p.free ? 52 : 34));
+      if (nearby) {
+        nearby.free += group.freeSum;
+        nearby.positions++;
+      } else {
+        points.push({ x, y, group, free: group.freeSum, positions: 1 });
+      }
+    }
+    return points;
   }
 
   function renderMapViewport(): void {
-    if (!mapStageEl || !mapTilesEl || !mapMarkersEl) return;
-    const w = mapStageEl.clientWidth || 640;
-    const h = mapStageEl.clientHeight || 460;
-    const centerPx = latLngToWorld(mapCenter.lat, mapCenter.lng, mapZoom);
-    const topLeftX = centerPx.x - w / 2;
-    const topLeftY = centerPx.y - h / 2;
+    if (!mapStageEl || !mapTilesEl || !mapMarkersEl || !mapStageEl.isConnected) return;
+    const w = mapStageEl.clientWidth || 640, h = mapStageEl.clientHeight || 460;
+    const center = latLngToWorld(mapCenter.lat, mapCenter.lng, mapZoom);
+    const x = center.x - w / 2, y = center.y - h / 2;
+    updateMapTiles(mapTilesEl, x, y, w, h);
+    const zoomIn = mapStageEl.querySelector<HTMLButtonElement>('.chg-zoom-in');
+    const zoomOut = mapStageEl.querySelector<HTMLButtonElement>('.chg-zoom-out');
+    if (zoomIn) zoomIn.disabled = mapZoom >= MAX_ZOOM;
+    if (zoomOut) zoomOut.disabled = mapZoom <= MIN_ZOOM;
 
-    const minTileX = Math.floor(topLeftX / TILE_SIZE);
-    const maxTileX = Math.floor((topLeftX + w) / TILE_SIZE);
-    const minTileY = Math.floor(topLeftY / TILE_SIZE);
-    const maxTileY = Math.floor((topLeftY + h) / TILE_SIZE);
-    const maxIndex = 2 ** mapZoom;
-
-    const tileFrag = document.createDocumentFragment();
-    for (let tx = minTileX; !demo && tx <= maxTileX; tx++) {
-      if (tx < 0 || tx >= maxIndex) continue;
-      for (let ty = minTileY; ty <= maxTileY; ty++) {
-        if (ty < 0 || ty >= maxIndex) continue;
-        const img = el('img', 'chg-map-tile');
-        img.alt = '';
-        img.draggable = false;
-        img.src = `/api/charger/tile?z=${mapZoom}&x=${tx}&y=${ty}`;
-        img.style.left = `${Math.round(tx * TILE_SIZE - topLeftX)}px`;
-        img.style.top = `${Math.round(ty * TILE_SIZE - topLeftY)}px`;
-        tileFrag.append(img);
-      }
-    }
-    mapTilesEl.replaceChildren(tileFrag);
-
-    const markerFrag = document.createDocumentFragment();
-    for (const g of currentGroups) {
-      const pt = latLngToWorld(g.lat, g.lng, mapZoom);
-      const sx = pt.x - topLeftX;
-      const sy = pt.y - topLeftY;
-      if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) continue;
-      const cls = g.freeSum > 0 ? 'free' : 'full';
-      const btn = el('button', `chg-marker ${cls}${selectedGroupKey === g.key ? ' selected' : ''}`, String(g.freeSum));
+    const points = projectMapPoints(x, y, w, h);
+    const frag = document.createDocumentFragment();
+    const placed: MapPoint[] = [];
+    for (const point of points) {
+      const { group, free, positions } = point;
+      const clustered = positions > 1;
+      const selected = selectedGroupKey === group.key;
+      const btn = el('button', 'chg-marker ' + (free ? 'free' : 'full'));
       btn.type = 'button';
-      btn.title = `${g.items[0]?.stationName ?? ''} 等 ${g.items.length} 个站点（空闲 ${g.freeSum}）`;
-      btn.style.left = `${Math.round(sx)}px`;
-      btn.style.top = `${Math.round(sy)}px`;
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        selectedGroupKey = g.key;
+      btn.classList.toggle('cluster', clustered);
+      btn.classList.toggle('selected', selected);
+      btn.dataset.key = group.key;
+      const name = group.items[0]?.stationName ?? '';
+      const label = group.items.length > 1 ? `${name}等 ${group.items.length} 个同址站点` : name;
+      const hint = clustered ? `附近 ${positions} 个位置 · 点击放大` : label;
+      btn.setAttribute('aria-label', `${hint} · 空闲 ${free} 个插座`);
+      btn.dataset.hint = hint;
+      if (!clustered) btn.setAttribute('aria-pressed', String(selected));
+      if (free) btn.append(chgIcon('bolt', 13));
+      btn.append(String(free));
+      if (mapZoom === MAX_ZOOM) {
+        // At maximum zoom nearby pins cannot be expanded further. Fan them out with a leader line.
+        const conflicts = (x: number, y: number) =>
+          placed.some(p => Math.abs(x - p.x) < 48 && Math.abs(y - p.y) < 34);
+        if (conflicts(point.x, point.y)) {
+          for (let i = 0; i < 32; i++) {
+            const r = 52 * (1 + Math.floor(i / 8)), angle = i * Math.PI / 4;
+            const px = point.x + r * Math.cos(angle), py = point.y + r * Math.sin(angle);
+            if (px < 22 || px > w - 22 || py < 22 || py > h - 22 || conflicts(px, py)) continue;
+            const line = el('span', 'chg-pin-line');
+            line.style.left = `${point.x}px`;
+            line.style.top = `${point.y}px`;
+            line.style.width = `${r}px`;
+            line.style.transform = `rotate(${angle}rad)`;
+            frag.append(line);
+            point.x = px;
+            point.y = py;
+            break;
+          }
+        }
+        placed.push(point);
+      }
+      btn.classList.toggle('hint-below', point.y < 80);
+      btn.style.setProperty('--pin-shift', Math.max(104 - point.x, Math.min(0, w - point.x - 104)) + 'px');
+      btn.style.left = `${Math.round(point.x)}px`;
+      btn.style.top = `${Math.round(point.y)}px`;
+      btn.addEventListener('click', e => {
+        if (clustered) {
+          mapCenter = { lat: group.lat, lng: group.lng };
+          mapZoom++;
+          selectedGroupKey = null;
+        } else {
+          selectedGroupKey = selected ? null : group.key;
+        }
         renderMapViewport();
         renderSidePanel();
+        if (e.detail === 0) {
+          const next = mapMarkersEl?.querySelector<HTMLButtonElement>(`[data-key="${group.key}"]`);
+          (next ?? mapStageEl)?.focus({ preventScroll: true });
+        }
       });
-      markerFrag.append(btn);
+      frag.append(btn);
     }
-    mapMarkersEl.replaceChildren(markerFrag);
+    if (!points.length) {
+      const msg = currentGroups.length ? '当前视野外有站点，点击复位查看' :
+        filteredStations().length ? '匹配的站点暂无坐标' : '暂无匹配站点';
+      frag.append(el('div', 'chg-map-note', msg));
+    }
+    mapMarkersEl.replaceChildren(frag);
   }
+
+  // Use the same availability summary in the map and the stand-alone list.
+  function stationCard(s: ChargerStationItem, compact: boolean, pinned = false): HTMLElement {
+    const card = el('article', compact ? 'chg-side-item' : 'chg-card');
+    card.dataset.stationId = String(s.stationId);
+
+    const top = el('div', 'chg-card-top');
+    const title = el('h4', 'chg-card-name', s.stationName);
+    const total = Math.max(s.totalSlots, s.freeNum);
+    const status = el('div', 'chg-capacity' + (s.freeNum > 0 ? ' free' : ''));
+    if (s.freeNum > 0) {
+      status.append(el('strong', '', String(s.freeNum)), ' / ' + total + ' 空闲');
+    } else {
+      status.append(total ? '已满 · ' + total + ' 座' : '暂无空闲');
+    }
+    if (total > 0) {
+      const meter = el('div', 'chg-meter');
+      meter.setAttribute('aria-hidden', 'true');
+      // Segment only when each slot can be distinguished at this width.
+      if (total <= 16) meter.style.setProperty('--slots', String(total));
+      const fill = el('div', 'chg-meter-fill');
+      fill.style.width = (100 * s.freeNum / total) + '%';
+      meter.append(fill);
+      status.append(meter);
+    }
+    top.append(title, status);
+    card.append(top);
+    if (!compact) card.append(el('div', 'chg-card-addr', s.address || '电子科技大学' + campusName()));
+
+    const foot = el('div', 'chg-card-foot');
+    const hasCoords = s.latitude !== null && s.longitude !== null;
+    const distance = fmtDistance(s.distance);
+    const distanceLabel = s.distance === null ? distance : '距校区中心 ' + distance;
+    if (!pinned && hasCoords) {
+      const locate = el('button', 'chg-mini-btn chg-locate');
+      locate.type = 'button';
+      locate.append(chgIcon('station', 16), distance, el('span', '', compact ? '定位' : '地图定位'));
+      locate.title = distanceLabel + ' · 在地图上定位';
+      locate.setAttribute('aria-label', '地图定位 ' + s.stationName + '，' + distanceLabel);
+      locate.addEventListener('click', () => locateStationOnMap(s));
+      foot.append(locate);
+    } else {
+      const label = el('span', 'chg-station-distance', distanceLabel);
+      foot.append(label);
+    }
+
+    const view = el('button', 'chg-mini-btn accent', '查看插座');
+    view.type = 'button';
+    view.setAttribute('aria-label', '查看插座 · ' + s.stationName);
+    view.append(chgIcon('chevronRight', 15));
+    view.addEventListener('click', () => {
+      void openStationDetail(s);
+      contentBox.querySelector<HTMLButtonElement>('.chg-back')?.focus();
+    });
+    foot.append(view);
+    card.append(foot);
+    return card;
+  }
+
+  let sideScrollKey = '';
+  let sideScrollTop = 0;
 
   function renderSidePanel(): void {
     if (!sidePanelEl) return;
     const selectedGroup = selectedGroupKey
       ? currentGroups.find((item) => item.key === selectedGroupKey) ?? null
       : null;
-
+    const list = filteredStations().filter((station) =>
+      !selectedGroup || selectedGroup.items.includes(station)
+    );
     const head = el('div', 'chg-side-head');
     const titleCol = el('div', 'chg-side-title-col');
-    const listWrap = el('div', 'chg-side-list');
-
+    const title = el('h3', 'chg-side-title', selectedGroup ? '已选位置' : '充电站点');
+    const count = el('span', 'chg-side-count', String(list.length));
+    count.setAttribute('aria-live', 'polite');
+    title.append(count);
+    titleCol.append(title);
+    head.append(titleCol);
     if (selectedGroup) {
-      titleCol.append(
-        el('div', 'chg-side-title', `${selectedGroup.items.length} 个同址站点 · 空闲 ${selectedGroup.freeSum}`),
-        el('div', 'chg-side-sub', selectedGroup.items[0]?.address || '电子科技大学' + campusName())
-      );
-      const backBtn = el('button', 'chg-mini-btn', '全部站点');
-      backBtn.type = 'button';
-      backBtn.addEventListener('click', () => {
+      titleCol.append(el('div', 'chg-side-sub', selectedGroup.items[0]?.address || campusName()));
+      const back = el('button', 'chg-mini-btn', '全部站点');
+      back.type = 'button';
+      back.prepend(chgIcon('chevronLeft', 14));
+      back.addEventListener('click', () => {
         selectedGroupKey = null;
         renderMapViewport();
         renderSidePanel();
+        sidePanelEl?.querySelector<HTMLButtonElement>('.chg-mini-btn')?.focus();
       });
-      head.append(titleCol, backBtn);
-
-      for (const s of selectedGroup.items) {
-        const item = el('div', 'chg-side-item');
-        const top = el('div', 'chg-side-item-top');
-        top.append(
-          el('div', 'chg-side-item-name', s.stationName),
-          el('span', `chg-badge ${s.freeNum > 0 ? 'free' : 'full'}`, s.freeNum > 0 ? `${s.freeNum} 空闲` : '全满')
-        );
-        const meta = el('div', 'chg-side-item-meta');
-        meta.append(
-          el('span', 'chg-sub', `共 ${s.totalSlots || s.freeNum} 插座 · ${fmtDistance(s.distance)}`),
-          el('button', 'chg-mini-btn accent', '查看插座 ›')
-        );
-        item.append(top, meta);
-        item.addEventListener('click', () => {
-          void openStationDetail(s);
-        });
-        listWrap.append(item);
-      }
+      head.append(back);
     } else {
-      const list = filteredStations();
-      titleCol.append(
-        el('div', 'chg-side-title', `校园充电站点（${list.length}）`),
-        el('div', 'chg-side-sub', '点击地图圆点筛选同址站点，或直接点选下方站点')
-      );
-      head.append(titleCol);
-
-      if (!list.length) {
-        listWrap.append(el('div', 'chg-empty', '没有匹配的充电站'));
-      } else {
-        for (const s of list) {
-          const item = el('div', 'chg-side-item');
-          const top = el('div', 'chg-side-item-top');
-          top.append(
-            el('div', 'chg-side-item-name', s.stationName),
-            el('span', `chg-badge ${s.freeNum > 0 ? 'free' : 'full'}`, `${s.freeNum}/${s.totalSlots || s.freeNum}`)
-          );
-          const meta = el('div', 'chg-side-item-meta');
-          meta.append(
-            el('span', 'chg-sub', fmtDistance(s.distance)),
-            (() => {
-              const btns = el('div', 'chg-pills');
-              if (s.latitude !== null && s.longitude !== null) {
-                const pinBtn = el('button', 'chg-mini-btn', '定位');
-                pinBtn.type = 'button';
-                pinBtn.addEventListener('click', (e) => {
-                  e.stopPropagation();
-                  mapCenter = { lat: s.latitude!, lng: s.longitude! };
-                  mapZoom = 17;
-                  selectedGroupKey = `${s.latitude!.toFixed(5)},${s.longitude!.toFixed(5)}`;
-                  renderMapViewport();
-                  renderSidePanel();
-                });
-                btns.append(pinBtn);
-              }
-              const viewBtn = el('button', 'chg-mini-btn accent', '查看插座 ›');
-              viewBtn.type = 'button';
-              btns.append(viewBtn);
-              return btns;
-            })()
-          );
-          item.append(top, meta);
-          item.addEventListener('click', () => {
-            void openStationDetail(s);
-          });
-          listWrap.append(item);
-        }
-      }
+      head.append(el('span', 'chg-side-sub', '距离以校区中心为准'));
     }
-
+    const listWrap = el('div', 'chg-side-list');
+    if (!list.length) listWrap.append(el('div', 'chg-empty', '没有匹配的充电站'));
+    for (const s of list) listWrap.append(stationCard(s, true, !!selectedGroup));
     sidePanelEl.replaceChildren(head, listWrap);
+    // Keep the user's place on refresh, reset for a different result set.
+    const key = JSON.stringify([campus, selectedGroup?.key, searchQuery, stationFilter, stationSort]);
+    if (key !== sideScrollKey) sideScrollTop = 0;
+    sideScrollKey = key;
+    listWrap.scrollTop = sideScrollTop;
+    listWrap.addEventListener('scroll', () => {
+      if (listWrap.isConnected) sideScrollTop = listWrap.scrollTop;
+    });
   }
 
+  let mappedFilter = '';
   function renderMapMarkersAndSidePanel(): void {
-    currentGroups = groupStationsForMap(filteredStations());
+    const list = filteredStations();
+    currentGroups = groupStationsForMap(list);
+    const filter = campus + ':' + stationFilter + ':' + searchQuery.trim();
+    if (!currentGroups.some(g => g.key === selectedGroupKey)) selectedGroupKey = null;
+    if (mappedFilter !== filter || !hasAutoFitted) {
+      mappedFilter = filter;
+      if (!selectedGroupKey) fitMapToStations(list);
+      hasAutoFitted = currentGroups.length > 0;
+    }
+    const count = mapStageEl?.querySelector('.chg-map-count');
+    if (count) count.textContent = `已定位 ${currentGroups.reduce((n, g) => n + g.items.length, 0)} 站`;
     renderMapViewport();
     renderSidePanel();
   }
 
   function renderMapView(): void {
-    contentBox.replaceChildren();
-    contentBox.append(createToolbar());
-
+    contentBox.replaceChildren(createToolbar());
     const layout = el('div', 'chg-map-layout');
-    const mapCol = el('div', 'chg-map-col');
-
-    const legend = el('div', 'chg-map-legend');
-    const mkLg = (dotCls: string, label: string) => {
-      const sp = el('span', 'chg-lg-item');
-      if (dotCls) sp.append(el('span', `chg-lg-dot ${dotCls}`));
-      sp.append(document.createTextNode(label));
-      return sp;
-    };
-    const locatedCnt = stations.filter((s) => s.latitude !== null && s.longitude !== null).length;
-    legend.append(
-      mkLg('green', '有空闲'),
-      mkLg('red', '无空闲'),
-      mkLg('', '圆点数字 = 该位置空闲插座数'),
-      mkLg('', `已定位 ${locatedCnt} 站 · 滚轮缩放 / 拖拽平移`)
-    );
-
     const stage = el('div', `chg-map-stage${isDarkTiles() ? ' dark-tiles' : ''}`);
+    stage.tabIndex = 0;
+    stage.setAttribute('role', 'group');
+    stage.setAttribute('aria-label', campusName() + '充电地图，方向键平移，加减号缩放，Home 复位');
     const tilesLayer = el('div', 'chg-map-tiles');
     const markersLayer = el('div', 'chg-map-markers');
+    const legend = el('div', 'chg-map-legend');
+    const example = el('span', 'chg-map-symbol');
+    example.append(chgIcon('bolt', 12));
+    legend.append(example, '空闲插座数', el('span', 'chg-map-symbol full', '0'), '已满');
+    const count = el('div', 'chg-map-count');
+    const attr = el('div', 'chg-map-attr', demo ? '模拟点位' : '© 高德地图 · GCJ-02');
+    const warning = el('div', 'chg-map-warning', '底图加载不全');
+    warning.setAttribute('role', 'status');
 
     const ctrls = el('div', 'chg-map-ctrls');
-    const btnIn = el('button', 'chg-map-ctrl', '+');
-    btnIn.type = 'button';
-    btnIn.title = '放大';
-    btnIn.addEventListener('click', () => {
-      if (mapZoom < MAX_ZOOM) {
-        mapZoom++;
-        renderMapViewport();
-      }
-    });
-    const btnOut = el('button', 'chg-map-ctrl', '−');
-    btnOut.type = 'button';
-    btnOut.title = '缩小';
-    btnOut.addEventListener('click', () => {
-      if (mapZoom > MIN_ZOOM) {
-        mapZoom--;
-        renderMapViewport();
-      }
-    });
-    const btnFit = el('button', 'chg-map-ctrl', '⌖');
-    btnFit.type = 'button';
-    btnFit.title = '重置' + campusName() + '视角';
-    btnFit.addEventListener('click', () => {
+    const control = (icon: keyof typeof CHG_ICON_PATHS, label: string, run: () => void) => {
+      const btn = el('button', 'chg-map-ctrl');
+      btn.append(chgIcon(icon, 18));
+      btn.type = 'button';
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.addEventListener('click', run);
+      ctrls.append(btn);
+      return btn;
+    };
+    const zoom = (delta: number, dx = 0, dy = 0) => {
+      const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, mapZoom + delta));
+      if (next === mapZoom) return;
+      // Preserve the geographic point below the cursor during wheel zoom.
+      const center = latLngToWorld(mapCenter.lat, mapCenter.lng, mapZoom);
+      const ratio = 2 ** (next - mapZoom);
+      mapCenter = worldToLatLng((center.x + dx) * ratio - dx, (center.y + dy) * ratio - dy, next);
+      mapZoom = next;
+      renderMapViewport();
+    };
+    const fit = () => {
       selectedGroupKey = null;
-      fitMapToStations(stations);
+      fitMapToStations(currentGroups.length ? filteredStations() : stations);
       renderMapViewport();
       renderSidePanel();
-    });
-    const btnDarkMap = el('button', `chg-map-ctrl${isDarkTiles() ? ' on' : ''}`);
-    btnDarkMap.append(chgIcon('moon', 16));
-    btnDarkMap.type = 'button';
-    btnDarkMap.title = '切换暗色底图';
-    btnDarkMap.addEventListener('click', () => {
+    };
+    control('plus', '放大', () => zoom(1)).classList.add('chg-zoom-in');
+    control('minus', '缩小', () => zoom(-1)).classList.add('chg-zoom-out');
+    control('focus', '重置' + campusName() + '视角', fit);
+    const dark = control('moon', '切换暗色底图', () => {
       darkTilesManual = !isDarkTiles();
       stage.classList.toggle('dark-tiles', isDarkTiles());
-      btnDarkMap.classList.toggle('on', isDarkTiles());
+      dark.classList.toggle('on', isDarkTiles());
+      dark.setAttribute('aria-pressed', String(isDarkTiles()));
     });
-    ctrls.append(btnIn, btnOut, btnFit, btnDarkMap);
+    dark.classList.toggle('on', isDarkTiles());
+    dark.setAttribute('aria-pressed', String(isDarkTiles()));
 
-    const attr = el('div', 'chg-map-attr', '© 高德地图 · GCJ-02');
-    stage.append(tilesLayer, markersLayer, ctrls, attr);
-
-    // Drag pan & wheel zoom
-    let dragging = false;
-    let dragStartX = 0;
-    let dragStartY = 0;
-    let startWorld = { x: 0, y: 0 };
-
-    stage.addEventListener('pointerdown', (e) => {
-      if ((e.target as HTMLElement).closest('.chg-marker, .chg-map-ctrls')) return;
-      dragging = true;
-      dragStartX = e.clientX;
-      dragStartY = e.clientY;
-      startWorld = latLngToWorld(mapCenter.lat, mapCenter.lng, mapZoom);
+    let drag: { id: number; x: number; y: number } | null = null;
+    let frame = 0;
+    stage.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0 || (e.target as Element).closest('button')) return;
+      const start = latLngToWorld(mapCenter.lat, mapCenter.lng, mapZoom);
+      drag = { id: e.pointerId, x: e.clientX + start.x, y: e.clientY + start.y };
       stage.classList.add('dragging');
       stage.setPointerCapture(e.pointerId);
     });
-    stage.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - dragStartX;
-      const dy = e.clientY - dragStartY;
-      mapCenter = worldToLatLng(startWorld.x - dx, startWorld.y - dy, mapZoom);
-      renderMapViewport();
+    stage.addEventListener('pointermove', e => {
+      if (drag?.id !== e.pointerId) return;
+      mapCenter = worldToLatLng(drag.x - e.clientX, drag.y - e.clientY, mapZoom);
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (stage === mapStageEl) renderMapViewport();
+      });
     });
-    const endDrag = () => {
-      dragging = false;
+    stage.addEventListener('lostpointercapture', e => {
+      if (drag?.id !== e.pointerId) return;
+      drag = null;
       stage.classList.remove('dragging');
-    };
-    stage.addEventListener('pointerup', endDrag);
-    stage.addEventListener('pointercancel', endDrag);
-    stage.addEventListener(
-      'wheel',
-      (e) => {
-        e.preventDefault();
-        const delta = e.deltaY < 0 ? 1 : -1;
-        const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, mapZoom + delta));
-        if (nextZoom !== mapZoom) {
-          mapZoom = nextZoom;
-          renderMapViewport();
-        }
-      },
-      { passive: false }
-    );
+    });
+    stage.addEventListener('wheel', e => {
+      if (e.ctrlKey || drag || !e.deltaY) return;
+      const rect = stage.getBoundingClientRect();
+      e.preventDefault();
+      zoom(e.deltaY < 0 ? 1 : -1, e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2);
+    }, { passive: false });
+    stage.addEventListener('keydown', e => {
+      if (e.altKey || e.metaKey || e.ctrlKey || drag) return;
+      const center = latLngToWorld(mapCenter.lat, mapCenter.lng, mapZoom);
+      switch (e.key) {
+        case 'ArrowLeft': center.x -= 72; break;
+        case 'ArrowRight': center.x += 72; break;
+        case 'ArrowUp': center.y -= 72; break;
+        case 'ArrowDown': center.y += 72; break;
+        case '+': case '=': zoom(1); break;
+        case '-': zoom(-1); break;
+        case 'Home': fit(); break;
+        default: return;
+      }
+      e.preventDefault();
+      if (e.key.startsWith('Arrow')) {
+        mapCenter = worldToLatLng(center.x, center.y, mapZoom);
+        renderMapViewport();
+      }
+      stage.focus({ preventScroll: true });
+    });
 
     const sidePanel = el('aside', 'chg-side-panel');
     mapStageEl = stage;
     mapTilesEl = tilesLayer;
     mapMarkersEl = markersLayer;
     sidePanelEl = sidePanel;
-
-    mapCol.append(legend, stage);
-    layout.append(mapCol, sidePanel);
+    stage.append(tilesLayer, markersLayer, ctrls, legend, count, warning, attr);
+    layout.append(stage, sidePanel);
     contentBox.append(layout);
-
-    if (!hasAutoFitted && stations.length) {
-      fitMapToStations(stations);
-      hasAutoFitted = true;
-    }
     renderMapMarkersAndSidePanel();
-    requestAnimationFrame(() => renderMapViewport());
   }
 
   let stationGridEl: HTMLDivElement | null = null;
@@ -857,74 +1016,32 @@ export function initCharger(): void {
       stationGridEl.replaceChildren(el('div', 'chg-empty', stations.length ? '没有匹配的充电站' : '暂无充电站数据'));
       return;
     }
-    const frag = document.createDocumentFragment();
-    for (const s of list) {
-      const total = Math.max(s.totalSlots, s.freeNum, 1);
-      const pct = Math.min(100, Math.round((s.freeNum / total) * 100));
-      const card = el('article', `chg-card${s.freeNum > 0 ? ' has-free' : ''}`);
-
-      const top = el('div', 'chg-card-top');
-      top.append(
-        el('div', 'chg-card-name', s.stationName),
-        el('span', `chg-badge ${s.freeNum > 0 ? 'free' : 'full'}`, s.freeNum > 0 ? `${s.freeNum} / ${total} 空闲` : '已满')
-      );
-
-      const addr = el('div', 'chg-card-addr', s.address || '电子科技大学' + campusName());
-
-      const meter = el('div', 'chg-meter');
-      const fill = el('div', 'chg-meter-fill');
-      fill.style.width = `${pct}%`;
-      meter.append(fill);
-
-      const foot = el('div', 'chg-card-foot');
-      const pills = el('div', 'chg-pills');
-      pills.append(el('span', 'chg-pill d', fmtDistance(s.distance)));
-
-      const actions = el('div', 'chg-pills');
-      if (s.latitude !== null && s.longitude !== null) {
-        const locBtn = el('button', 'chg-mini-btn', '地图定位');
-        locBtn.type = 'button';
-        locBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          locateStationOnMap(s);
-        });
-        actions.append(locBtn);
-      }
-      const viewBtn = el('button', 'chg-mini-btn accent', '查看插座 ›');
-      viewBtn.type = 'button';
-      actions.append(viewBtn);
-
-      foot.append(pills, actions);
-      card.append(top, addr, meter, foot);
-      card.addEventListener('click', () => {
-        void openStationDetail(s);
-      });
-      frag.append(card);
-    }
-    stationGridEl.replaceChildren(frag);
+    stationGridEl.replaceChildren(...list.map((s) => stationCard(s, false)));
   }
 
   function renderListView(): void {
-    contentBox.replaceChildren();
-    contentBox.append(createToolbar());
     stationGridEl = el('div', 'chg-station-grid');
-    contentBox.append(stationGridEl);
+    contentBox.replaceChildren(createToolbar(), stationGridEl);
     renderStationCardsOnly();
   }
 
   function locateStationOnMap(s: ChargerStationItem): void {
+    if (s.latitude === null || s.longitude === null) return;
     selectedStation = null;
     currentOutlets = null;
-    mode = 'map';
-    btnMapMode.classList.add('on');
-    btnListMode.classList.remove('on');
-    if (s.latitude !== null && s.longitude !== null) {
-      mapCenter = { lat: s.latitude, lng: s.longitude };
-      mapZoom = 17;
-      hasAutoFitted = true;
-      selectedGroupKey = `${s.latitude.toFixed(5)},${s.longitude.toFixed(5)}`;
+    mapCenter = { lat: s.latitude, lng: s.longitude };
+    mapZoom = 17;
+    hasAutoFitted = true;
+    selectedGroupKey = s.latitude.toFixed(5) + ',' + s.longitude.toFixed(5);
+    if (mode === 'map' && mapStageEl?.isConnected) {
+      renderMapViewport();
+      renderSidePanel();
+    } else {
+      mode = 'map';
+      renderMain();
     }
-    renderMain();
+    sidePanelEl?.querySelector<HTMLButtonElement>('.chg-side-head button')?.focus({ preventScroll: true });
+    mapStageEl?.scrollIntoView({ block: 'nearest' });
   }
 
   function sortOutlets(list: readonly ChargerOutletItem[]): ChargerOutletItem[] {
@@ -1006,15 +1123,21 @@ export function initCharger(): void {
   function renderDetailView(): void {
     if (!selectedStation) return;
     const station = selectedStation;
+    const wasBackFocused = document.activeElement?.classList.contains('chg-back');
     contentBox.replaceChildren();
 
     const head = el('div', 'chg-detail-head');
-    const backBtn = el('button', 'chg-btn', '‹ 返回');
+    const backBtn = el('button', 'chg-btn chg-back', '返回');
+    backBtn.prepend(chgIcon('chevronLeft', 16));
     backBtn.type = 'button';
     backBtn.addEventListener('click', () => {
       selectedStation = null;
       currentOutlets = null;
+      showError(null);
       renderMain();
+      const origin = contentBox.querySelector<HTMLButtonElement>('[data-station-id="' + station.stationId + '"] .accent');
+      origin?.focus({ preventScroll: true });
+      origin?.closest('article')?.scrollIntoView({ block: 'nearest' });
     });
 
     const titleWrapEl = el('div', 'chg-detail-title');
@@ -1026,43 +1149,44 @@ export function initCharger(): void {
     head.append(backBtn, titleWrapEl);
     if (station.latitude !== null && station.longitude !== null) {
       const mapBtn = el('button', 'chg-btn', '地图定位');
+      mapBtn.prepend(chgIcon('station', 16));
       mapBtn.type = 'button';
       mapBtn.addEventListener('click', () => locateStationOnMap(station));
       head.append(mapBtn);
     }
-    const reloadBtn = el('button', 'chg-btn primary', '↻ 刷新插座');
+    const reloadBtn = el('button', 'chg-btn primary', '刷新插座');
+    reloadBtn.prepend(chgIcon('refresh', 16));
     reloadBtn.type = 'button';
-    reloadBtn.addEventListener('click', () => {
-      void loadOutlets(station);
-    });
+    reloadBtn.addEventListener('click', () => { void loadOutlets(station); });
     head.append(reloadBtn);
     contentBox.append(head);
+    if (wasBackFocused) backBtn.focus({ preventScroll: true });
 
     if (!currentOutlets) {
-      contentBox.append(el('div', 'chg-empty', '正在读取插座实时功率与状态…'));
+      const pending = el('div', 'chg-empty chg-outlet-loading', '正在读取插座实时功率与状态…');
+      pending.setAttribute('role', 'status');
+      contentBox.append(pending);
       return;
     }
 
     const { counts, outlets } = currentOutlets;
-    const stBar = el('div', 'chg-stats');
-    const mk = (cls: string, label: string, n: number, ico: keyof typeof CHG_ICON_PATHS) => {
-      const c = el('div', `chg-stat ${cls}`);
-      const b = el('div', 'chg-stat-body');
-      b.append(el('div', 'chg-stat-l', label), el('div', 'chg-stat-n', String(n)));
-      const icoBox = el('div', 'chg-stat-ico');
-      icoBox.append(chgIcon(ico, 18));
-      c.append(b, icoBox);
-      return c;
+    const summary = el('div', 'chg-outlet-summary');
+    const countsBar = el('div', 'chg-chips');
+    const status = (tone: string, label: string, count: number) => {
+      const badge = el('span', 'chg-badge ' + tone, label + ' ');
+      badge.append(el('strong', '', String(count)));
+      return badge;
     };
-    stBar.append(
-      mk('free', '空闲插座', counts.free, 'check'),
-      mk('busy', '充电中', counts.busy, 'bolt'),
-      mk('broken', '故障插座', counts.broken, 'alert')
+    countsBar.append(
+      status('free', '空闲', counts.free),
+      status('busy', '充电中', counts.busy),
+      status('full', '故障', counts.broken)
     );
-    contentBox.append(stBar);
+    summary.append(countsBar);
 
     const sortBar = el('div', 'chg-sort-bar');
-    sortBar.append(el('span', 'chg-sort-label', '插座排序：'));
+    sortBar.setAttribute('role', 'group');
+    sortBar.setAttribute('aria-label', '插座排序');
     const sortDefs: Array<[OutletSort, string]> = [
       ['serial', '序号'],
       ['power', '功率'],
@@ -1072,13 +1196,16 @@ export function initCharger(): void {
     for (const [key, label] of sortDefs) {
       const b = el('button', `chg-sort-btn${outletSort === key ? ' on' : ''}`, label);
       b.type = 'button';
+      b.setAttribute('aria-pressed', String(outletSort === key));
       b.addEventListener('click', () => {
         outletSort = key;
         renderDetailView();
+        contentBox.querySelector<HTMLButtonElement>('.chg-sort-btn.on')?.focus({ preventScroll: true });
       });
       sortBar.append(b);
     }
-    contentBox.append(sortBar);
+    summary.append(sortBar);
+    contentBox.append(summary);
 
     const listBox = el('div', 'chg-outlet-list');
     const sorted = sortOutlets(outlets);
@@ -1089,7 +1216,9 @@ export function initCharger(): void {
         const cls = o.status === 1 ? 'free' : o.status === 2 ? 'busy' : 'broken';
         const statusText = o.status === 1 ? '空闲' : o.status === 2 ? '充电中' : '故障';
         const row = el('div', `chg-outlet-row ${cls}`);
-        row.append(el('span', 'chg-outlet-serial', `插座${o.serial}`));
+        const serial = el('span', 'chg-outlet-serial', '插座 ' + o.serial);
+        serial.prepend(chgIcon('plug', 17));
+        row.append(serial);
 
         const chips = el('div', 'chg-chips');
         if (o.status === 2) {
@@ -1105,6 +1234,7 @@ export function initCharger(): void {
           const myBtn = el('button', `chg-my-btn${isMine ? ' active' : ''}`);
           myBtn.append(chgIcon('bolt', 14), document.createTextNode(isMine ? ' 监控中' : ' 我的插座'));
           myBtn.type = 'button';
+          myBtn.setAttribute('aria-label', (isMine ? '监控中' : '我的插座') + ' · 插座 ' + o.serial);
           myBtn.disabled = isMine || !o.outletNo;
           myBtn.addEventListener('click', () => startTrackingOutlet(station, o));
           row.append(myBtn);
@@ -1115,18 +1245,33 @@ export function initCharger(): void {
     contentBox.append(listBox);
   }
 
+  let outletRequest = 0;
   async function loadOutlets(station: ChargerStationItem): Promise<void> {
     const version = campusVersion;
+    const request = ++outletRequest;
+    const isCurrent = () => request === outletRequest && version === campusVersion && selectedStation === station;
+    const pending = contentBox.querySelector('.chg-outlet-loading');
+    if (pending) pending.textContent = '正在读取插座实时功率与状态…';
+    const reload = contentBox.querySelector<HTMLButtonElement>('.chg-detail-head .primary');
+    if (reload) {
+      reload.disabled = true;
+      reload.querySelector('svg')?.classList.add('chg-spin');
+    }
     showError(null);
     try {
       const data = await apiGet<ChargerOutletsPayload>(`/api/charger/outlets?stationId=${station.stationId}`);
-      if (version === campusVersion && selectedStation === station) {
+      if (isCurrent()) {
         currentOutlets = data;
         updateTrackedFromOutlets(station, data.outlets);
         renderDetailView();
       }
     } catch (err) {
-      if (version !== campusVersion || selectedStation !== station) return;
+      if (!isCurrent()) return;
+      if (pending) pending.textContent = '暂时无法读取插座状态，点击「刷新插座」重试';
+      if (reload) {
+        reload.disabled = false;
+        reload.querySelector('svg')?.classList.remove('chg-spin');
+      }
       markStale(station.stationId);
       showError(`插座数据加载失败：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -1140,6 +1285,11 @@ export function initCharger(): void {
   }
 
   function renderMain(): void {
+    for (const button of [btnMapMode, btnListMode]) {
+      const pressed = (button === btnMapMode) === (mode === 'map');
+      button.classList.toggle('on', pressed);
+      button.setAttribute('aria-pressed', String(pressed));
+    }
     if (!loadedOnce || !stations.length) {
       statsBar.replaceChildren();
       renderTracker();
@@ -1219,6 +1369,11 @@ export function initCharger(): void {
         renderStats();
         await loadOutlets(selectedStation);
         if (version !== campusVersion) return;
+      } else if (stations.length && contentBox.contains(modeSeg)) {
+        // Preserve keyboard focus, IME composition and map position during polling.
+        renderStats();
+        renderTracker();
+        updateResults();
       } else {
         renderMain();
       }
@@ -1254,25 +1409,22 @@ export function initCharger(): void {
     }
   }
 
-  btnMapMode.addEventListener('click', () => {
-    selectedStation = null;
-    currentOutlets = null;
-    mode = 'map';
-    btnMapMode.classList.add('on');
-    btnListMode.classList.remove('on');
+  function changeMode(next: ViewMode, button: HTMLButtonElement): void {
+    if (mode === next) return;
+    mode = next;
     renderMain();
-  });
+    button.focus({ preventScroll: true });
+  }
 
-  btnListMode.addEventListener('click', () => {
-    selectedStation = null;
-    currentOutlets = null;
-    mode = 'list';
-    btnListMode.classList.add('on');
-    btnMapMode.classList.remove('on');
-    renderMain();
-  });
+  btnMapMode.addEventListener('click', () => changeMode('map', btnMapMode));
+  btnListMode.addEventListener('click', () => changeMode('list', btnListMode));
 
   btnRefresh.addEventListener('click', () => {
+    // A manual refresh should also retry visible tiles that previously failed.
+    if (mode === 'map' && !selectedStation) {
+      mapTilesEl?.querySelectorAll('img[hidden]').forEach(tile => tile.remove());
+      renderMapViewport();
+    }
     void loadStations();
   });
 
@@ -1280,7 +1432,7 @@ export function initCharger(): void {
     autoRefresh = enabled;
     renderTracker();
     btnAuto.classList.toggle('on', autoRefresh);
-    btnAuto.textContent = autoRefresh ? '自动刷新 ✓' : '自动刷新';
+    btnAuto.setAttribute('aria-checked', String(autoRefresh));
     if (autoTimer !== null) {
       window.clearInterval(autoTimer);
       autoTimer = null;
@@ -1316,7 +1468,8 @@ export function initCharger(): void {
     if (darkTilesManual === null && mapStageEl) {
       mapStageEl.classList.toggle('dark-tiles', isDarkTiles());
       const btn = mapStageEl.querySelector('.chg-map-ctrl[title="切换暗色底图"]');
-      if (btn) btn.classList.toggle('on', isDarkTiles());
+      btn?.classList.toggle('on', isDarkTiles());
+      btn?.setAttribute('aria-pressed', String(isDarkTiles()));
     }
   });
   themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

@@ -155,7 +155,8 @@ export const planner = String.raw`
       'primary'
     );
     form.append(
-      flex(label('名称', name), kind, label('地点', place)),
+      node('strong', e.id ? '编辑日程' : '添加日程'),
+      flex(label('名称', name), label('类型', kind), label('地点', place)),
       flex(label('日期', date), label('开始 / 截止', from), label('结束', to)),
       error,
       flex(
@@ -165,96 +166,181 @@ export const planner = String.raw`
     );
     main.querySelector('#taskForm')?.remove();
     form.id = 'taskForm';
-    main.querySelector('h2').after(form);
+    (main.querySelector('.agenda-head') || main.querySelector('h2')).after(form);
     name.focus();
   }
-  panels.plan = () => {
-    main.append(btn('待办中心', () => open('todos')));
-    anchor = anchor || nowDay;
-    const start =
-      period === 'day'
-        ? anchor
-        : period === 'week'
-          ? dayShift(anchor, -weekDay(anchor))
-          : anchor.slice(0, 7) + '-01';
-    const end =
-      period === 'month' ? dayShift(start, 32).slice(0, 7) + '-01' : dayShift(start, period === 'day' ? 1 : 7);
-    const rows = index.filter((e) => e.date >= start && e.date < end);
-    const move = (n) => {
-      anchor =
-        period === 'month'
-          ? n > 0
-            ? end
-            : dayShift(start, -1).slice(0, 7) + '-01'
-          : dayShift(start, n * (period === 'week' ? 7 : 1));
-      redraw();
-    };
-    const date = inp('date', anchor, { 'aria-label': '日程日期' });
-    date.onchange = () => {
-      if (date.value) {
-        anchor = date.value;
-        redraw();
-      }
-    };
-    const modes = [
-      ['day', '日'],
-      ['week', '周'],
-      ['month', '月'],
-    ].map(([v, l]) =>
-      btn(
-        l,
-        () => {
-          period = v;
-          redraw();
-        },
-        period === v ? 'selected' : ''
-      )
-    );
-    const download = btn('导入系统日历', () => toCalendar(rows.filter((e) => !e.done)));
-    download.disabled = !rows.some((e) => !e.done);
-    const tasks = index.filter((e) => e.id && e.date === nowDay);
-    main.append(
-      flex(
-        ...modes,
-        btn('上一' + { day: '天', week: '周', month: '月' }[period], () => move(-1)),
-        date,
-        btn('下一' + { day: '天', week: '周', month: '月' }[period], () => move(1)),
-        btn('今天', () => {
-          anchor = nowDay;
-          redraw();
-        })
-      ),
-      flex(
-        btn('＋ 添加日程', () => editTask(), 'primary'),
-        download,
-        help('导出当前视图未完成的日程 · 今日任务 ' + tasks.filter((e) => e.done).length + '/' + tasks.length)
-      )
-    );
-    if (!state.brief.term?.startDate && state.courses.length) main.append(help('缺少学期起始日期，暂不排列课程。'));
-    if (period !== 'day') {
-      const grid = box('desk-month', ...DAYS.map((d) => node('strong', d)));
-      for (let i = 0; i < weekDay(start); i++) grid.append(node('span'));
-      for (let day = start; day < end; day = dayShift(day, 1)) {
-        const entries = rows.filter((e) => e.date === day);
-        const target = day,
-          cell = btn(String(+day.slice(-2)), () => {
-            anchor = target;
-            period = 'day';
-            redraw();
-          });
-        cell.className = [
-          entries.length ? 'has' : '',
-          day === nowDay ? 'current' : '',
-          entries.some((e) => e.conflict) ? 'conflict' : '',
-        ].join(' ');
-        if (entries.length) cell.append(node('small', entries.length + ' 项 · ' + entries[0].name));
-        grid.append(cell);
-      }
-      main.append(grid);
+  const monthLabel = (date) => date.slice(0, 4) + ' 年 ' + Number(date.slice(5, 7)) + ' 月';
+  const shortDay = (date) => Number(date.slice(5, 7)) + '月' + Number(date.slice(8)) + '日';
+  const agendaType = (entry) => entry.id ? 'task' : entry.kind === '考试' ? 'exam' : 'class';
+  function planButton(text, symbol, fn, cls = '') {
+    const b = btn(text, fn, cls);
+    b.prepend(icon(symbol));
+    return b;
+  }
+  function planArrow(title, n, fn) {
+    const b = planButton('', n < 0 ? 'left' : 'right', fn, 'agenda-arrow');
+    b.setAttribute('aria-label', title);
+    b.title = title;
+    return b;
+  }
+  function renderAgendaCalendar(start, end, choose) {
+    const first = anchor.slice(0, 7) + '-01';
+    const next = dayShift(first, 32).slice(0, 7) + '-01';
+    const byDay = new Map();
+    for (const e of index) {
+      if (e.date < first || e.date >= next) continue;
+      if (!byDay.has(e.date)) byDay.set(e.date, []);
+      byDay.get(e.date).push(e);
     }
-    if (!rows.length) main.append(help('这段时间没有已知日程。'));
-    const list = box('');
+    const calendar = box('agenda-calendar');
+    const grid = box('agenda-dates', ...DAYS.map(d => node('small', d.slice(1))));
+    const date = inp('date', anchor, { 'aria-label': '日程日期', min: '2000-01-01', max: '2099-12-31' });
+    date.onchange = () => {
+      if (date.value && date.validity.valid) choose(date.value, 'day', '.agenda-picker input');
+    };
+    const picker = el('label', {className: 'agenda-picker'}, [monthLabel(anchor), icon('chevron'), date]);
+    const flip = n => {
+      const base = n > 0 ? next : dayShift(first, -1).slice(0, 7) + '-01';
+      const last = dayShift(dayShift(base, 32).slice(0, 7) + '-01', -1);
+      const target = base.slice(0, 8) + anchor.slice(8);
+      choose(target > last ? last : target, period, '.agenda-cal-head button:' + (n > 0 ? 'last' : 'first') + '-of-type');
+    };
+    calendar.append(box('agenda-cal-head', picker, planArrow('上一月', -1, () => flip(-1)), planArrow('下一月', 1, () => flip(1))));
+    const week = dayShift(anchor, -weekDay(anchor));
+    const weekEnd = dayShift(week, 7);
+    const reveal = planButton('展开月历', 'calendar', () => {
+      const expanded = calendar.classList.toggle('expanded');
+      reveal.setAttribute('aria-expanded', String(expanded));
+      reveal.lastChild.textContent = expanded ? '收起月历' : '展开月历';
+    }, 'agenda-expand');
+    reveal.setAttribute('aria-expanded', 'false');
+    picker.after(reveal);
+    for (let i = 0; i < weekDay(first); i++)
+      grid.append(node('span', '', week < first ? '' : 'outside-week'));
+    for (let day = first; day < next; day = dayShift(day, 1)) {
+      const entries = byDay.get(day) || [];
+      const dots = box('agenda-dots');
+      for (const type of new Set(entries.map(agendaType))) dots.append(node('i', '', 'agenda-dot-' + type));
+      const cell = btn(String(Number(day.slice(8))), () => choose(day, 'day', '[data-plan-day="' + day + '"]'));
+      cell.dataset.planDay = day;
+      cell.className = 'agenda-day';
+      cell.classList.toggle('outside-week', day < week || day >= weekEnd);
+      cell.classList.toggle('in-week', period === 'week' && day >= start && day < end);
+      cell.setAttribute('aria-pressed', String(day === anchor));
+      if (day === nowDay) cell.setAttribute('aria-current', 'date');
+      const conflict = entries.some(e => e.conflict);
+      if (conflict) cell.classList.add('conflict');
+      const desc = day + ' ' + DAYS[weekDay(day)] + '，' + entries.length + ' 项' + (conflict ? '，时间冲突' : '');
+      cell.setAttribute('aria-label', desc);
+      cell.title = desc;
+      cell.append(dots);
+      grid.append(cell);
+    }
+    const legend = box('agenda-key');
+    for (const [type, name] of [['class', '课程'], ['exam', '考试'], ['task', '个人']])
+      legend.append(box('', node('i', '', 'agenda-dot-' + type), name));
+    calendar.append(grid, legend);
+    return calendar;
+  }
+  function agendaEmpty(end, choose) {
+    const empty = box('agenda-empty');
+    const art = $('agendaArt').content.cloneNode(true);
+    const next = index.find(e => !e.done && e.date >= end);
+    empty.append(art, node('strong', {day:'这一天还没有安排',week:'这一周还没有安排',month:'这个月还没有安排'}[period]),
+      node('span', '可以添加一条日程，或换个日期看看。'));
+    if (next) {
+      const jump = btn('下一项 · ' + shortDay(next.date) + ' ' + DAYS[weekDay(next.date)],
+        () => choose(next.date, 'day'), 'agenda-jump');
+      jump.append(icon('arrow'));
+      empty.append(jump);
+    }
+    return empty;
+  }
+
+  panels.plan = () => {
+    anchor = anchor || nowDay;
+    const start = period === 'day' ? anchor : period === 'week' ? dayShift(anchor, -weekDay(anchor)) : anchor.slice(0, 7) + '-01';
+    const end = period === 'month' ? dayShift(start, 32).slice(0, 7) + '-01' : dayShift(start, period === 'day' ? 1 : 7);
+    const rows = index.filter(e => e.date >= start && e.date < end);
+    const choose = (date, mode, selector) => {
+      const previous = period;
+      anchor = date;
+      period = mode;
+      redraw();
+      const target = main.querySelector(selector || '.agenda-range');
+      target?.focus({ preventScroll: true });
+      if (previous !== period && !reducedMotion()) {
+        const thumb = main.querySelector('.agenda-modes i');
+        const order = ['day', 'week', 'month'];
+        const delta = 100 * (order.indexOf(previous) - order.indexOf(period));
+        thumb.animate?.([{ transform: 'translateX(' + delta + '%)' }, { transform: 'translateX(0)' }],
+          { duration: 325, easing: 'cubic-bezier(.2,.93,.34,1.12)' });
+      }
+    };
+    const move = n => {
+      const date = period === 'month'
+        ? n > 0 ? end : dayShift(start, -1).slice(0, 7) + '-01'
+        : dayShift(anchor, n * (period === 'week' ? 7 : 1));
+      choose(date, period, '.agenda-nav button:' + (n > 0 ? 'last' : 'first') + '-of-type');
+    };
+    const modes = box('agenda-modes', node('i'));
+    modes.setAttribute('role', 'group');
+    modes.setAttribute('aria-label', '日程视图');
+    for (const [key, text] of [['day', '日'], ['week', '周'], ['month', '月']]) {
+      const b = btn(text, () => choose(anchor, key, '.agenda-modes [aria-pressed="true"]'));
+      b.setAttribute('aria-pressed', String(key === period));
+      modes.append(b);
+    }
+    const download = planButton('导入系统日历', 'download', () => toCalendar(rows.filter(e => !e.done)), 'agenda-export');
+    download.disabled = !rows.some(e => !e.done);
+    download.title = download.disabled ? '当前视图没有可导出的日程' : '下载当前视图中未完成的日程（ICS）';
+    const today = btn('今天', () => choose(nowDay, 'day', '.agenda-today'), 'agenda-today');
+    download.setAttribute('aria-label', '导入系统日历');
+    const heading = main.querySelector('h2');
+    const add = btn('＋ 添加日程', () => editTask(), 'primary agenda-add');
+    const head = box('agenda-head', heading, download, add);
+    const tasks = index.filter(e => e.id && e.date === nowDay);
+    const done = tasks.filter(e => e.done).length;
+    const todo = planButton('待办中心', 'tasks', () => open('todos'), 'agenda-todos');
+    todo.append(node('span', tasks.length ? '今日完成 ' + done + ' / ' + tasks.length : '今日暂无待办'), icon('right'));
+    const calendar = renderAgendaCalendar(start, end, choose);
+    const body = box('agenda-body');
+    body.dataset.period = period;
+    const navTitle = period === 'day' ? shortDay(anchor) + ' ' + DAYS[weekDay(anchor)] :
+      period === 'week' ? shortDay(start) + ' – ' + shortDay(dayShift(end, -1)) : monthLabel(anchor);
+    const range = node('strong', navTitle, 'agenda-range');
+    range.setAttribute('aria-live', 'polite');
+    range.tabIndex = -1;
+    const unit = { day: '天', week: '周', month: '月' }[period];
+    const nav = box('agenda-nav', planArrow('上一' + unit, -1, () => move(-1)), range, planArrow('下一' + unit, 1, () => move(1)));
+    const tools = box('agenda-tools', nav, today, modes);
+    const section = box('agenda-board');
+    body.append(box('agenda-aside', calendar, todo), tools, section);
+    main.append(head, body);
+    if (!state.brief.term?.startDate && state.courses.length) section.append(help('缺少学期起始日期，暂不排列课程。'));
+    if (period === 'week') {
+      const strip = box('agenda-week');
+      for (let i = 0; i < 7; i++) {
+        const day = dayShift(start, i);
+        const count = rows.filter(r => r.date === day).length;
+        const b = btn(DAYS[i], () => choose(day, 'day'));
+        b.append(node('b', String(+day.slice(8))), node('small', count ? count + ' 项' : '—'));
+        if (day === nowDay) b.setAttribute('aria-current', 'date');
+        strip.append(b);
+      }
+      section.append(strip);
+    }
+    const list = box('agenda-events');
+    if (!rows.length) list.append(agendaEmpty(end, choose));
+    let lastDay = '';
     for (const e of rows) {
+      if (period !== 'day' && lastDay !== e.date) {
+        lastDay = e.date;
+        const jump = btn(shortDay(e.date) + ' ' + DAYS[weekDay(e.date)], () => choose(e.date, 'day'), 'agenda-group');
+        jump.append(icon('right'));
+        list.append(jump);
+      }
+
       const actions = [];
       if (e.id)
         actions.push(
@@ -276,20 +362,36 @@ export const planner = String.raw`
             }
           })
         );
-      const row = line(
-        (e.done ? '已完成 · ' : '') + e.name,
-        [e.kind, e.date, e.from ? e.from + '–' + e.to : '时间待定', e.place].filter(Boolean).join(' · '),
-        node('span', e.conflict ? '时间冲突' : '', 'desk-warn'),
-        node('small', remaining(e), 'desk-remaining'),
-        ...actions
-      );
+      const info = box('agenda-copy', node('strong', e.name));
+      const meta = box('agenda-meta', node('span', e.kind, 'agenda-type'));
+      if (e.place) meta.append(box('agenda-place', icon('pin'), e.place));
+      if (e.done) meta.append(node('span', '已完成', 'agenda-done'));
+      if (e.conflict) meta.append(node('span', '时间冲突', 'desk-warn'));
+      meta.append(node('small', remaining(e), 'desk-remaining'));
+      info.append(meta);
+      const time = box('agenda-time', node('strong', e.from || '待定'), node('small', e.to || ''));
+      const row = box('agenda-event', time, info);
+      row.dataset.type = agendaType(e);
+      row.classList.toggle('completed', !!e.done);
+      if (actions.length) row.append(box('agenda-actions', ...actions));
       list.append(row);
+    }
+    if (period === 'day' && rows.length > 0 && rows.length <= 2) {
+      const next = index.find(e => !e.done && e.date >= end);
+      if (next) {
+        const jump = planButton('下一项', 'calendar', () => choose(next.date, 'day'), 'agenda-next');
+        jump.append(node('span', shortDay(next.date) + ' ' + (next.from || '')), node('strong', next.name), icon('right'));
+        list.append(jump);
+      }
     }
     list.id = 'agendaRows';
     list.dataset.start = start;
     list.dataset.end = end;
-    main.append(list);
-    main.append(help('个人日程保存在本机浏览器，作业以开始时间作为截止提醒时间。'));
+    section.append(list);
+    const note = help('个人日程保存在本机浏览器，作业以开始时间为截止时间。仅导出当前视图中未完成的日程。');
+    note.classList.add('agenda-note');
+    note.prepend(icon('privacy'));
+    main.append(note);
   };
   let previewDay = '';
   let previewOwner, previewToday;
