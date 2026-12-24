@@ -208,6 +208,10 @@ html.week-only { overflow:hidden }
 .helper-mode { color:var(--ok); background:var(--mint); font-size:12px; padding:3px 7px; border-radius:10px }
 .helper-config { background:var(--sky); padding:12px; border-radius:14px; display:grid; gap:9px }
 .helper-config a { color:var(--accent-text) }
+.helper-config label {display:flex;align-items:center;gap:7px;font-size:13px}
+.helper-references summary {color:var(--accent-text);margin-top:8px;cursor:pointer}
+.helper-body > .desk-flex {margin:0}
+.helper-body > .desk-flex select {flex:1;min-width:0;font-size:13px}
 .helper-config .desk-flex { margin:0 }
 .helper-config .desk-btn:not(.primary) { background:var(--surface) }
 .helper-balance { padding:9px 12px; border-radius:10px; background:var(--surface);

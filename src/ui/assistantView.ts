@@ -39,6 +39,36 @@ export const assistantView = String.raw`
         'deepseek-flash',
         'DeepSeek 模型'
       );
+    const analyze = inp('checkbox', '', {});
+    analyze.checked = true;
+    const scope = select(
+      [
+        ['auto', '自动匹配'],
+        ['overview', '校园概览'],
+        ['profile', '个人资料（仅本机）'],
+        ['grades', '成绩与绩点'],
+        ['courses', '我的课表'],
+        ['exams', '考试'],
+        ['tasks', '日程与待办'],
+        ['plan', '培养方案'],
+        ['inbox', '消息中心'],
+        ['spending', '消费'],
+        ['card', '一卡通'],
+        ['power', '宿舍用电'],
+        ['bus', '校车'],
+        ['library', '图书馆'],
+        ['online', '网络课程'],
+        ['fees', '学费'],
+        ['flows', '办事进度'],
+        ['elect-log', '选课记录'],
+        ['restudy', '重修申请'],
+        ['eval', '评教'],
+        ['textbooks', '教材'],
+      ],
+      'auto',
+      '问答数据范围'
+    );
+    let reading;
     const note = help('请勿在问答中输入密钥或口令。');
     const checkBalance = btn('查询余额', queryBalance);
     const balanceInfo = el('div', { className: 'helper-balance', role: 'status', 'aria-live': 'polite' });
@@ -47,6 +77,7 @@ export const assistantView = String.raw`
       note,
       key,
       flex(label('启用 DeepSeek', use), model),
+      label('向 DeepSeek 发送与问题相关的校园摘要', analyze),
       flex(
         btn('保存设置', () => configure('set'), 'primary'),
         checkBalance,
@@ -72,7 +103,7 @@ export const assistantView = String.raw`
     });
     const send = btn('发送', ask, 'primary');
     const quick = flex(
-      ...['下一节课', '近期考试', '班车', '待办'].map((q) =>
+      ...['下一节课', '近期考试', '班车', '待办', '我的成绩'].map((q) =>
         btn(q, () => {
           question.value = q;
           ask(true);
@@ -87,6 +118,7 @@ export const assistantView = String.raw`
       quick,
       box('helper-line', question, send),
       flex(
+        scope,
         clear,
         btn('恢复位置', () => position(null))
       )
@@ -116,7 +148,8 @@ export const assistantView = String.raw`
     const creditNote = el('p', { id: 'assistantCreditNote' });
     function showCredit(fromQuery) {
       if (creditDialog.open || layout.private) return;
-      creditNote.textContent = (fromQuery ? '当前余额不足以调用 API。' : '本次已使用本地问答。') +
+      creditNote.textContent =
+        (fromQuery ? '当前余额不足以调用 API。' : '本次已使用本地问答。') +
         'DeepSeek 已暂停。充值后，请在设置中重新启用。';
       creditDialog.showModal();
       resume.focus();
@@ -124,7 +157,11 @@ export const assistantView = String.raw`
     creditDialog.append(
       el('h2', { id: 'assistantCreditTitle', text: 'DeepSeek 余额不足' }),
       creditNote,
-      flex(btn('打开设置', () => dismissCredit(true)), resume, recharge)
+      flex(
+        btn('打开设置', () => dismissCredit(true)),
+        resume,
+        recharge
+      )
     );
     document.body.append(root, creditDialog);
     let remote = false,
@@ -175,6 +212,7 @@ export const assistantView = String.raw`
     function display(d) {
       remote = !!d.enabled;
       use.checked = remote;
+      analyze.checked = d.analyze !== false;
       model.value = d.model || 'deepseek-flash';
       key.placeholder = d.configured ? '已配置，留空则保留' : 'DeepSeek API 密钥';
       status.textContent = remote ? 'DeepSeek' : '本地问答';
@@ -206,10 +244,13 @@ export const assistantView = String.raw`
         if (key.value.trim()) return;
         if (d.balances?.length) {
           for (const b of d.balances) {
-            balanceInfo.append(box('helper-currency',
-              node('strong', '可用余额  ' + b.total + ' ' + b.currency),
-              node('span', '充值余额 ' + b.paid + '  ·  赠金 ' + b.granted)
-            ));
+            balanceInfo.append(
+              box(
+                'helper-currency',
+                node('strong', '可用余额  ' + b.total + ' ' + b.currency),
+                node('span', '充值余额 ' + b.paid + '  ·  赠金 ' + b.granted)
+              )
+            );
           }
         } else balanceInfo.textContent = d.reason || (d.insufficientBalance ? '余额不足' : '请重新查询余额');
         if (d.insufficientBalance) showCredit(true);
@@ -227,10 +268,16 @@ export const assistantView = String.raw`
       try {
         const { spki, label } = await apiPost('/api/assistant', { owner: account, op: 'prepare' });
         const publicKey = await crypto.subtle.importKey(
-          'spki', Uint8Array.from(atob(spki), c => c.charCodeAt(0)), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']
+          'spki',
+          Uint8Array.from(atob(spki), (c) => c.charCodeAt(0)),
+          { name: 'RSA-OAEP', hash: 'SHA-256' },
+          false,
+          ['encrypt']
         );
         const ciphertext = await crypto.subtle.encrypt(
-          { name: 'RSA-OAEP', label: new TextEncoder().encode(label) }, publicKey, data
+          { name: 'RSA-OAEP', label: new TextEncoder().encode(label) },
+          publicKey,
+          data
         );
         return btoa(String.fromCharCode(...new Uint8Array(ciphertext)));
       } catch {
@@ -243,7 +290,7 @@ export const assistantView = String.raw`
       clearBalance();
       const account = owner,
         seq = ++configSeq;
-      key.disabled = use.disabled = model.disabled = !remoteAllowed();
+      key.disabled = use.disabled = analyze.disabled = model.disabled = !remoteAllowed();
       if (!remoteAllowed()) {
         key.value = '';
         display({});
@@ -255,7 +302,7 @@ export const assistantView = String.raw`
       key.value = '';
       try {
         if (op === 'set') {
-          Object.assign(body, { enabled: use.checked, model: model.value });
+          Object.assign(body, { enabled: use.checked, model: model.value, analyze: analyze.checked });
           if (entered) {
             if (!/^sk-[A-Za-z0-9_-]{12,240}$/.test(entered)) throw Error('请检查 DeepSeek API 密钥格式');
             note.textContent = '正在加密保存…';
@@ -269,7 +316,9 @@ export const assistantView = String.raw`
         note.textContent =
           (op === 'forget' ? '已清除密钥。' : op === 'set' ? '设置已保存。' : '') +
           (d.encrypted
-            ? (d.configured ? '密钥已在本机加密保存，更新后保留。' : '密钥将加密保存在本机。')
+            ? d.configured
+              ? '密钥已在本机加密保存，更新后保留。'
+              : '密钥将加密保存在本机。'
             : '当前仅在会话内保留密钥，最长两小时。') +
           '仅查余额或云端提问时向 DeepSeek 鉴权，提问可能产生费用。';
       } catch (e) {
@@ -301,6 +350,10 @@ export const assistantView = String.raw`
       messages.append(row);
       while (messages.children.length > 24) messages.firstElementChild.remove();
       messages.scrollTop = messages.scrollHeight;
+      // Keep the summary visible when a grade report is taller than the chat.
+      if (row.offsetHeight > messages.clientHeight) {
+        messages.scrollTop += row.getBoundingClientRect().top - messages.getBoundingClientRect().top;
+      }
       return row;
     }
     function local(q) {
@@ -308,7 +361,6 @@ export const assistantView = String.raw`
       const format = (e) =>
         [e.date, (e.from || '') + (e.to ? '–' + e.to : ''), e.name, e.place].filter(Boolean).join(' ');
       const list = index.filter((e) => !e.done && e.date + (e.to || e.from || '23:59') >= now);
-      const b = state.brief || {};
       if (/复习|备考|学习计划/.test(q)) {
         const next = list.find((e) => e.kind === '考试');
         return (
@@ -326,69 +378,25 @@ export const assistantView = String.raw`
         return '打开成绩页，输入课程名或课号筛选。展开学业分析可对比学期、检查学分缺口和模拟目标绩点。';
       if (/自习|空教室/.test(q))
         return '在「自习室」选择日期、节次、校区和楼栋。请留意临时借用提示，到场后再核对。';
-      if (/班车|校车/.test(q))
-        return (
-          b.nextBus?.departures
-            ?.map((d) => d.routeName + ' · ' + (d.nextTime || '今天暂无后续班次'))
-            .join('\n') || '打开班车板块查看两校区时刻表，实际班次以学校通知为准。'
-        );
-      if (/电量|电费/.test(q))
-        return b.power?.remainingEnergyKwh != null
-          ? '最近记录剩余 ' + b.power.remainingEnergyKwh + ' 度。'
-          : '暂时没有电量记录，请在生活页查询。';
-      if (/余额|一卡通/.test(q))
-        return b.ecard?.balanceCny != null
-          ? '最近记录余额 ' + money(b.ecard.balanceCny)
-          : '尚无可用余额，请点首页一卡通卡片刷新。';
-      if (/通知|消息|邮箱/.test(q))
-        return (
-          state.notices
-            ?.slice(0, 3)
-            .map((n) => n.title)
-            .join('\n') || '请进入消息中心查看已加载的通知，连接邮箱后可读取未读邮件。'
-        );
-      if (/考试|考表|待办|任务|作业|课程|课表|节课|上课|有.*课|今天|明天|后天|日程/.test(q)) {
-        const kind = /考试|考表/.test(q)
-          ? '考试'
-          : /待办|任务|作业/.test(q)
-            ? '任务'
-            : /课/.test(q)
-              ? '课程'
-              : '';
-        const date = /后天/.test(q)
-          ? dayShift(nowDay, 2)
-          : /明天/.test(q)
-            ? dayShift(nowDay, 1)
-            : /今天/.test(q)
-              ? nowDay
-              : '';
-        const named = list.filter((e) => e.name && q.includes(e.name));
-        const results = (named.length ? named : list).filter(
-          (e) =>
-            (!date || e.date === date) &&
-            (!kind || (kind === '任务' ? !['课程', '考试'].includes(e.kind) : kind === e.kind))
-        );
-        return (
-          results
-            .slice(0, /下[一]?节/.test(q) ? 1 : 5)
-            .map(format)
-            .join('\n') || '当前本地记录没有匹配的安排。可以先同步课表和考表，再核对日程。'
-        );
-      }
+      if (/(DeepSeek|API).*余额/i.test(q)) return '请点「设置」里的「查询余额」，查看 DeepSeek 账户余额。';
       const courses = list.filter((e) => e.name && (q.includes(e.name) || e.name.includes(q)));
       if (courses.length) return courses.slice(0, 4).map(format).join('\n');
       const news = state.notices?.filter((n) => n.title?.includes(q)).slice(0, 3);
       if (news?.length) return '相关通知\n' + news.map((n) => n.title).join('\n');
       if (/问答|助手|deepseek|密钥/i.test(q))
         return '在窗口上方点「设置」，可以只配置密钥，也可以同时勾选启用 DeepSeek。关闭或额度不足会继续用本地问答。';
-      return '本地问答可查课程、近期考试、待办、班车、电量、余额和通知，也能介绍选课、同步和备份。请试试「明天有什么课」。';
+      return '可以在下方选择「成绩与绩点」「我的课表」等查询范围，或输入「明天有什么课」「上学期绩点是多少」。';
     }
     async function ask(forceLocal) {
       const q = question.value.trim(),
         seq = generation,
         configAtSend = configSeq;
       if (!q || send.disabled || !state.brief) return;
-      if (/(?:sk-[\w-]{8,}|密码[是为：:=]|验证码[是为：:=]|cookie\s*[:=]|bearer\s+|[?&]token=)/i.test(q)) {
+      if (
+        /(?:sk-[\w-]{6,}|(?:密码|口令|验证码|密钥|令牌|cookie|token|sessionid|castgc)\s*[是为：:=]|bearer\s+)/i.test(
+          q
+        )
+      ) {
         question.value = '';
         return say('本地问答', '疑似包含口令或密钥，已清除。请在「设置」里单独配置 API 密钥。');
       }
@@ -397,17 +405,48 @@ export const assistantView = String.raw`
       say('我', q);
       send.disabled = true;
       const pending = say('校园助手', '正在查询…');
-      let reason = '', insufficientBalance = false;
+      const controller = (reading = new AbortController());
+      const account = owner;
+      const active = () =>
+        seq === generation && account === owner && !layout.private && !controller.signal.aborted;
+      let reason = '',
+        insufficientBalance = false;
       try {
-        const personal =
-          /我的|我今天|我明天|下[一]?节|近期考试|余额|电量|待办|邮箱|学号|密码|验证码|密钥|sk-[\w-]+|(?:今天|明天|后天).*(?:课|考|日程|安排)/i;
-        if (forceLocal !== true && remote && remoteAllowed() && !personal.test(q)) {
+        const parts = await campusFacts(q, forceLocal === true ? 'auto' : scope.value, controller.signal);
+        if (!active()) return;
+        const sources = parts.filter((p)=>p.share).map((p) => p.title).join('、');
+        const facts = parts.map((p) => '【' + p.title + '】\n' + p.text).join('\n\n');
+        const summary = assistantSummary(parts, q);
+        const share = parts.length && analyze.checked ? summary : null;
+        const general = !parts.length && summary.question && !/我的|我今天|我明天|余额|邮箱|授权码/.test(q);
+        if (
+          forceLocal !== true &&
+          remote &&
+          use.checked &&
+          remoteAllowed() &&
+          configAtSend === configSeq &&
+          (general || (share?.context && share.question))
+        ) {
           try {
-            const res = await apiPost('/api/assistant', { op: 'ask', owner, question: q });
+            pending.lastElementChild.textContent = share ? '正在分析 · ' + sources : '正在询问 DeepSeek…';
+            const res = await apiPost('/api/assistant', {
+              op: 'ask',
+              owner,
+              ...(share || { question: summary.question }),
+            });
             if (seq !== generation) return;
             if (configAtSend === configSeq) display(res);
             if (res.answer) {
-              say('DeepSeek', res.answer);
+              pending.remove();
+              if (!active() || configAtSend !== configSeq) return;
+              const answer = say(sources ? 'DeepSeek · ' + sources : 'DeepSeek', res.answer);
+              if (facts)
+                answer.append(
+                  el('details', { className: 'helper-references' }, [
+                    node('summary', '查看本机依据'),
+                    node('div', facts),
+                  ])
+                );
               return;
             }
             reason = res.reason;
@@ -416,12 +455,16 @@ export const assistantView = String.raw`
             reason = '服务暂时不可用';
           }
         }
-        if (seq === generation) say('本地问答', (reason ? reason + '，已切换到本地问答。\n' : '') + local(q));
+        pending.remove();
+        if (active()) say('本地问答', (reason ? reason + '，已切换到本地问答。\n' : '') + (facts || local(q)));
+      } catch {
+        if (active()) say('本地问答', '本次查询未完成，请检查登录状态或选择数据范围后重试。');
+      } finally {
         if (seq === generation && insufficientBalance) {
           clearBalance();
           showCredit(false);
         }
-      } finally {
+        if (reading === controller) reading = null;
         pending.remove();
         if (seq === generation) send.disabled = false;
       }
@@ -440,6 +483,8 @@ export const assistantView = String.raw`
     };
     function reset(close = true) {
       generation++;
+      reading?.abort();
+      scope.value = 'auto';
       if (creditDialog.open) creditDialog.close();
       messages.replaceChildren();
       question.value = key.value = '';
@@ -453,7 +498,7 @@ export const assistantView = String.raw`
         settings.hidden = true;
         display({});
       }
-      say('校园助手', '可以问我下一节课在哪、近期考试或班车。快捷问题只查询本机数据。');
+      say('校园助手', '可以问我上学期绩点、明天的课或本月消费。下方可选数据范围，快捷问题只在本机回答。');
     }
     reset();
     return { reset };
