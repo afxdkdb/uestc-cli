@@ -119,9 +119,9 @@ jobs:
     timeout-minutes: 15
     needs: [pack-cli, build-windows, macos, ios]
     env:
-      # v2.0.0 and v2.1.0 are GitHub-only. The signed Android APK is added to the draft
+      # v2.0.0, v2.1.0 and v2.1.1 are GitHub-only. The signed Android APK is added to the draft
       # outside Actions before the maintainer publishes the complete release.
-      PUBLISH_TO_NPM: ${{ github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && secrets.NPM_TOKEN != '' }}
+      PUBLISH_TO_NPM: ${{ github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -162,8 +162,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          draft: ${{ github.ref_name == 'v2.0.0' || github.ref_name == 'v2.1.0' }}
-          make_latest: ${{ github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' }}
+          draft: ${{ github.ref_name == 'v2.0.0' || github.ref_name == 'v2.1.0' || github.ref_name == 'v2.1.1' }}
+          make_latest: ${{ github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' }}
           body: |
             课表、成绩等本科教务查询在桌面自动模式下优先使用学校 WebVPN。电费和一卡通沿用原连接。学校要求额外验证时请按提示完成。
             macOS 请下载 universal.dmg。iOS 的 Campus-unsigned.ipa 需要自行签名。

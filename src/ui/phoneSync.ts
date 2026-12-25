@@ -80,6 +80,8 @@ export const phoneSync = String.raw`
       const fresh = await get('local');
       if (account !== owner || b.principal !== fresh.brief.principal) return;
       $('problem').hidden = true;
+      delete $('problem').dataset.module;
+      $('syncReport').hidden = true;
       applyAcademicData(b, fresh, 'both');
       showToast('已同步 ' + data.courses + ' 条课程、' + data.exams + ' 场考试' +
         (data.retained ? '，空表类别保留了原记录' : ''));
