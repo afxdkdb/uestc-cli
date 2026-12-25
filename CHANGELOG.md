@@ -4,6 +4,8 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+- 校园 WebVPN 单独认证失败不再触发主账号静默重登。同步页区分 WebVPN 未连接和校园账号过期，可直接打开同步设置。切换连接方式后移除旧的 WebVPN 提示。
+
 ## [2.1.1] - 2026-12-25
 
 - 修复手机端教务直连收到不完整的 HTTP 202 响应后只有报错、无法从首页继续同步的问题。可选择「用教务网页同步」或手动读取，保留部分成功的结果。只有网页同步成功才启用后续自动更新。

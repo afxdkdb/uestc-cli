@@ -145,6 +145,7 @@ function sendError(
         kind: appErr.kind,
         message: appErr.message,
         http202: http202Outcome(appErr),
+        ...(appErr.kind === 'unauthenticated' && appErr.details?.authScope === 'webvpn' ? { authScope: 'webvpn' } : {}),
         ...(appErr.hint ? { hint: appErr.hint } : {}),
       },
     },

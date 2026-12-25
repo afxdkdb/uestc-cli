@@ -183,6 +183,8 @@ export const preferences = String.raw`
       try {
         const body = owner ? { owner, autoSync: automatic.checked } : {};
         render(await apiPost('/api/academic/route?mode=' + choice.value, body));
+        if (event.target === choice && state.academic?.mode !== 'webvpn' && $('problem').querySelector('.webvpn-help'))
+          $('problem').hidden = true;
         store(account + '-school-pause', null);
       } catch (e) {
         const data = await apiGet('/api/academic/route').catch(() => null);

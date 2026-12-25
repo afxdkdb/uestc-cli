@@ -650,7 +650,20 @@ ${bootstrapCode}
 
   function academicHelp(box, e) {
     if (state.mode || state.isStatic) return;
-    if (e.kind === 'unauthenticated') {
+    if (e.kind === 'unauthenticated' && e.authScope === 'webvpn') {
+      const message = state.health === 'active'
+        ? '校园账号已登录。请在学校 WebVPN 页面核实访问权限或完成额外验证。'
+        : '请在学校 WebVPN 页面核实访问权限或完成额外验证。';
+      box.replaceChildren(el('div', {className:'phone-academic-help webvpn-help'}, [
+        el('strong', {text:box.textContent}),
+        el('span', {text:message + '网页和应用的登录状态相互独立。'}),
+        el('div', {className:'desk-flex school-actions'}, [
+          el('a', {className:'btn', href:'https://webvpn.uestc.edu.cn/', text:'打开学校 WebVPN',
+            target:'_blank', rel:'noopener noreferrer'}),
+          el('button', {type:'button', className:'btn', text:'同步设置', onclick:() => desk.open('settings')})
+        ])
+      ]));
+    } else if (e.kind === 'unauthenticated') {
       box.append(' ', el('button', { type:'button', className:'link', text:'重新登录', onclick:() => {
         if ($('campusDesk').open) $('campusDesk').close();
         $('loginButton').click();
@@ -727,7 +740,9 @@ ${bootstrapCode}
     const resp = await fetch(path, { mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
-      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind, http202:j.error?.http202});
+      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{
+        kind:j.error?.kind, http202:j.error?.http202, authScope:j.error?.authScope
+      });
     }
     return j.data;
   }
@@ -742,7 +757,9 @@ ${bootstrapCode}
     });
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
-      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{kind:j.error?.kind, http202:j.error?.http202});
+      throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{
+        kind:j.error?.kind, http202:j.error?.http202, authScope:j.error?.authScope
+      });
     }
     return j.data;
   }

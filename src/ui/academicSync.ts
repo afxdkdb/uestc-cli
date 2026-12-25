@@ -186,6 +186,8 @@ export function createAcademicSync(deps: UiServerDeps, idle: () => boolean, setB
       http202 = http202Outcome(error);
       if (error instanceof AppError && error.kind === 'captcha') {
         message = '学校要求安全验证，自动同步已暂停至下一周期，原记录未更改';
+      } else if (error instanceof AppError && error.details?.authScope === 'webvpn') {
+        message = '校园 WebVPN 未连接，请核实 WebVPN 访问权限或验证要求。原课表和考表已保留。';
       } else if (http202 === 'incomplete') {
         message = '教务系统暂未返回完整数据（HTTP 202），已保留原课表和考表，将在下一周期再试。';
       } else {
