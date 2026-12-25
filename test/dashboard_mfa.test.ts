@@ -193,3 +193,49 @@ test('only explicit WeChat approval is offered without a service code form', asy
   await assert.rejects(sendReauthDynamicCode(http,ctx,3), /验证表单/);
   await assert.rejects(submitReauthVerification(http,ctx,{methodId:3,trustDevice:false}), /验证表单/);
 });
+
+test('a WeChat service return is specific to WebVPN and requires an independent readiness check', async () => {
+  const idas='https://idas.uestc.edu.cn/authserver';
+  const vpn='https://webvpn.uestc.edu.cn';
+  const service=vpn+'/login?cas_login=true';
+  const callback=idas+'/callback?client_name=WeiXinClient';
+  const open='https://open.weixin.qq.com/connect/qrconnect?appid=fixture&state=test&redirect_uri='+encodeURIComponent(callback);
+  for (const [landing,status,ready,success] of [
+    [vpn+'/',200,true,true], [vpn+'/',200,false,false], [vpn+'/login',200,true,false],
+    [vpn+'/',202,true,false], ['https://other.invalid/',200,true,false],
+    ['https://webvpn.uestc.edu.cn.invalid/',200,true,false],
+  ] as const) {
+    let checks=0;
+    const auth=new UestcAuth({
+      store: {loadSession:()=>({cookies:[],principal:'fixture'}),saveSession:()=>{}} as unknown as UestcAuth['store'],
+      httpConfig:{fetchImpl:async()=>{throw Error('unexpected network');}},
+    });
+    const response=(url:string,body:string,status=200,headers=new Headers())=>({url,body,status,headers});
+    Object.assign(auth.cookies,{hasCookie:()=>true});
+    Object.assign(auth.http,{get:async (url:string)=>{
+      if(url.startsWith(idas+'/login?'))return response(url,'',302,new Headers({location:idas+'/reAuthCheck'}));
+      if(url===idas+'/reAuthCheck')return response(url,`<script>var reAuthParams =
+        {reAuthUserId:'fixture',reAuthType:'8',service:'${service}'};</script>
+        <div class="reauth-tab-item" data-type="8" data-name="微信扫码"></div>`);
+      if(url.startsWith(idas+'/combinedLogin.do?'))return response(open,'');
+      if(url.startsWith('https://open.weixin.qq.com/'))return response(url,'<uuid>test_uuid</uuid>');
+      if(url.startsWith('https://lp.open.weixin.qq.com/'))return response(url,'window.wx_errcode=405;window.wx_code="TEST_CODE";');
+      if(url.startsWith(callback))return response(landing,'',status);
+      if(url===vpn+'/user/portal_groups'){checks++;return response(url,'[]',ready?200:302);}
+      throw Error('unexpected endpoint');
+    }});
+    const login=dashboardLogin({auth,academicAccess:{info:()=>({selected:'webvpn'})}} as unknown as UiServerDeps);
+    const start=await login.request(false,undefined,'webvpn',undefined,'window');
+    assert.ok('id' in start && start.id && start.status==='challenge');
+    const scan=await login.request(false,start.id,'wechat',Buffer.from('{"methodId":8}'),'window');
+    assert.equal(scan.status,'scan');
+    const finish=login.request(false,start.id,'poll',undefined,'window');
+    if(success) assert.equal((await finish).status,'authenticated');
+    else await assert.rejects(finish,(err:unknown)=>err instanceof AppError &&
+      ['unauthenticated','security','login','service'].includes(err.kind));
+    if(login.verifyingVpn())await login.request(false,start.id,'cancel-vpn',undefined,'window');
+    assert.equal(checks,Number(landing===vpn+'/'&&status===200));
+    assert.equal(auth.getPrincipal(),'fixture');
+    assert.equal(!!auth.getState().readySubsystems?.webvpn,success);
+  }
+});

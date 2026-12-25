@@ -1994,7 +1994,17 @@ ${bootstrapCode}
       canvas.hidden = true;
       clear(challengeBox);
       status.textContent = '学校要求二次验证，请选择方式';
-      if (vpnLogin && !methods.length) throw Error('学校未提供应用支持的二次验证方式。');
+      if (vpnLogin) {
+        if (!methods.length) throw Error('学校未提供应用支持的二次验证方式。');
+        // Keep the school's original method IDs and names. Selecting a
+        // default in the UI never sends a code or changes the school login.
+        const priority = m => m.kind !== 'dynamic_code' ? 3 :
+          /短信/.test(m.name) ? 0 : /企业微信|企微/.test(m.name) ? 1 : 2;
+        methods = [...methods].sort((a,b) => priority(a) - priority(b));
+        status.textContent = methods[0].kind === 'wechat'
+          ? '本次仅支持微信扫码。没有可用的短信或企业微信验证码选项。'
+          : '请选择学校提供的验证方式。点「获取动态码」后，再输入收到的验证码。';
+      }
       if (!methods.length) throw Error('学校未提供扫码或动态码方式，请使用窗口内的统一身份认证页。');
       return new Promise(resolve=>{
         cancelChallenge=()=>resolve(null);
@@ -2027,7 +2037,11 @@ ${bootstrapCode}
             if(run===generation){status.textContent=e.message||'验证未完成';$('retryLogin').hidden=false;}
           }finally{pick.disabled=send.disabled=submit.disabled=false;}
         }
-        pick.onchange=update;
+        pick.onchange=()=>{
+          update();
+          if (vpnLogin) status.textContent = methods[pick.selectedIndex].kind === 'wechat'
+            ? '请在另一台设备上用微信扫码确认。' : '请获取动态码，输入收到的验证码后点「验证」。';
+        };
         send.onclick=()=>act(methods[pick.selectedIndex].kind==='wechat'?'wechat':'send');
         submit.onclick=()=>act('verify');
         code.onkeydown=e=>{if(e.key==='Enter'&&!submit.disabled)submit.click();};
