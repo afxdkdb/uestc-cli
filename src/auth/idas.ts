@@ -623,13 +623,21 @@ export class UestcAuth {
       callback = this.http.clone({ cookies });
     }
     const resp = await callback.get(callbackUrl, { channel: 'wechat' });
-    assertAuthResponse(resp, this.authBase);
+    // A service-specific scan may finish on the registered service itself.
+    // Primary sign-in and unrelated challenges must always return to IDAS.
+    const ctx = this.state.pendingReauth;
+    const service = new URL(SUBSYSTEM_REGISTRY.webvpn.ssoUrl).searchParams.get('service');
+    const landing = new URL(resp.url);
+    const vpnReturn = this.verifyingVpn && pending.mode === 'reauth' && !!service &&
+      pending.reauthService === service && ctx?.service === service &&
+      ctx.reAuthUserId === this.getPrincipal() && landing.origin === new URL(service).origin &&
+      !landing.username && !landing.password;
+    assertAuthResponse(resp, vpnReturn ? service : this.authBase);
 
     if (pending.mode === 'reauth') {
-      const ctx = this.state.pendingReauth;
-      if ((isReauthUrl(resp.url) || resp.url.includes('/authserver/login')) && ctx) {
+      if (!vpnReturn && (isReauthUrl(resp.url) || resp.url.includes('/authserver/login')) && ctx) {
         await finishReauthToService(this.http, ctx, this.authBase);
-      } else if (resp.url.includes('webvpn.uestc.edu.cn/login')) {
+      } else if (vpnReturn && (landing.pathname === '/login' || landing.pathname.startsWith('/login/'))) {
         throw new AppError('login', '微信 MFA 回调落在 WebVPN 登录页，未能完成认证');
       }
       if (!this.cookies.hasCookie('CASTGC', new URL(this.authBase).hostname))

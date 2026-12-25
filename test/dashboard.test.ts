@@ -4124,10 +4124,12 @@ it('mobile WebVPN challenge requires user action and only resumes sync after ver
       }
       if(url==='/api/login/webvpn'){
         starts++;
-        return ok({status:'challenge',id:'app',methods:[{id:4,name:'手机',kind:'dynamic_code'}]});
+        return ok({status:'challenge',id:'app',methods:[
+          {id:8,name:'微信扫码',kind:'wechat'},{id:4,name:'企业微信',kind:'dynamic_code'},
+          {id:3,name:'短信验证码',kind:'dynamic_code'}]});
       }
       if(url==='/api/login/cancel-vpn'){stops++;return ok({status:'cancelled'});}
-      if(url==='/api/login/verify' && init.headers['X-Uestc-Attempt']==='app'){
+      if(url==='/api/login/verify' && init.headers['X-Uestc-Attempt']==='app' && JSON.parse(init.body).methodId===4){
         verified=true;return ok({status:'authenticated'});
       }
       return ok({brief,health:'active',courses:[],exams:[],academic:{mode:'webvpn',selected:'webvpn',autoSync:false}});
@@ -4145,6 +4147,12 @@ it('mobile WebVPN challenge requires user action and only resumes sync after ver
         find('#cancelLogin').click();await wait();
         if(stops!==1||syncs!==1||verified)throw Error('cancel');
         open.click();await wait();
+        const picker=find('#loginChallenge select');
+        if(picker.value!=='3'||picker.options.length!==3)throw Error('sms preference');
+        picker.value='8';picker.dispatchEvent(new Event('change'));
+        if(!find('#loginChallenge input').hidden)throw Error('scan');
+        picker.value='4';picker.dispatchEvent(new Event('change'));
+        if(find('#loginChallenge input').hidden)throw Error('code');
         find('#loginChallenge input').value='123456';
         find('#loginChallenge button:last-child').click();await wait();
         if(!verified||syncs!==2||find('#loginDialog').open||stops!==1)throw Error('resume sync');
