@@ -100,16 +100,16 @@ export function parseReauthTabs(html: string): ReauthMethodInfo[] {
   return out;
 }
 
-export function parseReauthPage(html: string, principal?: string): PendingReauthState {
+export function parseReauthPage(html: string, principal?: string, servicePage?: URL): PendingReauthState {
   const targetKeys = ['service', 'reAuthType', 'isMultifactor', 'reAuthUserId', 'pwdEncryptSalt'];
-  const blockRe = /var\s+reAuthParams\s*=\s*(\{[\s\S]*?\});/g;
+  const blockRe = /\b(?:var|let|const)\s+reAuthParams\s*=\s*(\{[\s\S]*?\})\s*;/g;
   let bestBlock: string | undefined;
   let bestHits = 0;
 
   let m: RegExpExecArray | null;
   while ((m = blockRe.exec(html)) !== null) {
     const block = m[1] ?? '';
-    const hits = targetKeys.filter((k) => extractParam(block, k) !== undefined).length;
+    const hits = targetKeys.filter((k) => !!extractParam(block, k)).length;
     if (hits > bestHits) {
       bestHits = hits;
       bestBlock = block;
@@ -117,12 +117,33 @@ export function parseReauthPage(html: string, principal?: string): PendingReauth
   }
 
   if (!bestBlock || bestHits === 0) {
+    if (servicePage) throw new AppError('schema_changed', '无法识别学校的 WebVPN 验证页。');
     throw new AppError('schema_changed', 'MFA 二次验证页面缺少 reAuthParams 参数块');
   }
 
-  const reAuthType = extractParam(bestBlock, 'reAuthType');
-  const isMultifactor = extractParam(bestBlock, 'isMultifactor');
+  const availableMethods = parseReauthTabs(html);
+  const current = availableMethods.filter(method => method.current);
+  // Some service pages declare the active method in the selected tab and
+  // the MFA flag in the school redirect. Never guess a method or identity.
+  const flag = servicePage?.searchParams.get('isMultifactor');
+  const reAuthType = extractParam(bestBlock, 'reAuthType') ||
+    (servicePage && current.length === 1 ? String(current[0]!.id) : undefined);
+  const isMultifactor = extractParam(bestBlock, 'isMultifactor') ||
+    (flag === 'true' || flag === 'false' ? flag : undefined);
   const reAuthUserId = extractParam(bestBlock, 'reAuthUserId');
+  // WeChat has a separate, interactive school approval flow. No code
+  // form is available unless the school supplied all of its parameters.
+  const scanMethods = availableMethods.filter(method => method.kind === 'wechat');
+  if (servicePage && reAuthType && reAuthUserId && !isMultifactor && scanMethods.length) {
+    return {
+      createdAt: Date.now(), service: extractParam(bestBlock, 'service') ?? '',
+      reAuthUserId, reAuthType, availableMethods: scanMethods,
+    };
+  }
+  if (servicePage && (!reAuthType || !isMultifactor || !reAuthUserId)) {
+    const missing = !reAuthUserId ? '当前账号' : !reAuthType ? '验证方式' : '验证要求';
+    throw new AppError('schema_changed', '学校页面未能确认' + missing + '，无法在应用内继续验证。');
+  }
   if (!reAuthType || !isMultifactor || !reAuthUserId) {
     throw new AppError('schema_changed', 'MFA 二次验证页面缺少关键字段（reAuthType/isMultifactor/reAuthUserId）');
   }
@@ -136,7 +157,7 @@ export function parseReauthPage(html: string, principal?: string): PendingReauth
     isMultifactor,
     reAuthUserId,
     ...(pwdEncryptSalt ? { pwdEncryptSalt } : {}),
-    availableMethods: parseReauthTabs(html),
+    availableMethods,
   };
 }
 
@@ -159,6 +180,7 @@ export async function changeReauthType(
   methodId: number,
   authBase = IDAS_AUTH_BASE
 ): Promise<PendingReauthState> {
+  if (!ctx.isMultifactor) throw new AppError('input', '学校未提供可切换的验证表单');
   const resp = await http.postForm(
     `${authBase}/reAuthCheck/changeReAuthType.do`,
     {
@@ -201,6 +223,7 @@ export async function sendReauthDynamicCode(
   methodId: number,
   authBase = IDAS_AUTH_BASE
 ): Promise<{ methodId: number; res: string }> {
+  if (!ctx.isMultifactor) throw new AppError('input', '学校未提供动态码验证表单');
   const authCodeTypeName = AUTH_CODE_TYPE_MAP[methodId];
   if (!authCodeTypeName) {
     throw new AppError('input', `验证方式 ${methodId} 不支持发送动态验证码`);
@@ -291,6 +314,7 @@ export async function submitReauthVerification(
   }
 ): Promise<void> {
   const authBase = options.authBase ?? IDAS_AUTH_BASE;
+  if (!ctx.isMultifactor) throw new AppError('input', '学校未提供可提交的验证表单');
   const kind = classifyReauthMethod(options.methodId);
   if (kind === 'unsupported' || kind === 'wechat') {
     throw new AppError('input', `方式 ${options.methodId} 请走对应的校验入口（微信请使用 --wechat）`);

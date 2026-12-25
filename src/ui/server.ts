@@ -145,7 +145,9 @@ function sendError(
         kind: appErr.kind,
         message: appErr.message,
         http202: http202Outcome(appErr),
-        ...(appErr.kind === 'unauthenticated' && appErr.details?.authScope === 'webvpn' ? { authScope: 'webvpn' } : {}),
+        ...(appErr.kind === 'unauthenticated' && appErr.details?.authScope === 'webvpn' ? {
+          authScope: 'webvpn', requiresMfa: appErr.details.requiresMfa === true,
+        } : {}),
         ...(appErr.hint ? { hint: appErr.hint } : {}),
       },
     },
@@ -364,7 +366,7 @@ export async function startUiServer(
   let requests = 0;
   let unconfirmedLogin = false;
   const storageError = () => new AppError('config', '未能确认本机已保存本次登录，已暂停同步。请检查磁盘空间、写入权限和其他窗口的登录状态，再重试。');
-  const idle = () => !unconfirmedLogin && !requests && !syncInFlight && !login.busy();
+  const idle = () => !unconfirmedLogin && !requests && !syncInFlight && !login.busy() && !login.verifyingVpn();
   const setBackgroundBusy = (busy: boolean) => { backgroundBusy = syncInFlight = busy; };
   let backgroundRevision = 0;
   const academicSync = createAcademicSync(deps, idle, setBackgroundBusy, (before, after, start, tables) => {
@@ -503,7 +505,7 @@ export async function startUiServer(
 
     if (url.pathname.startsWith('/api/')) {
       const isLogin = req.method === 'POST' && (
-        (mobile && url.pathname === '/api/login/account') ||
+        (mobile && ['/api/login/account','/api/login/webvpn','/api/login/cancel-vpn'].includes(url.pathname)) ||
         ['/api/login/start','/api/login/poll','/api/login/send','/api/login/verify','/api/login/wechat'].includes(url.pathname)
       );
       if (unconfirmedLogin && !isLogin) throw storageError();
@@ -516,11 +518,17 @@ export async function startUiServer(
         return;
       }
       if (isLogin) {
-        assistant.clear();
-        schoolSync?.cancel();
-        selectionEpoch = crypto.randomUUID();
-        options.tray?.({reset:true});
-        mailbox.close();
+        if (url.pathname === '/api/login/webvpn' && (unconfirmedLogin || options.mode ||
+            academicAccess.info().selected !== 'webvpn'))
+          throw new AppError('input','请先选择学校 WebVPN 并登录');
+        if (url.pathname.endsWith('/start') || url.pathname.endsWith('/account') ||
+            (!login.verifyingVpn() && !url.pathname.endsWith('/webvpn') && !url.pathname.endsWith('/cancel-vpn'))) {
+          assistant.clear();
+          schoolSync?.cancel();
+          selectionEpoch = crypto.randomUUID();
+          options.tray?.({reset:true});
+          mailbox.close();
+        }
         const id = req.headers['x-uestc-attempt'];
         const data = await login.request(url.pathname.endsWith('/start'), typeof id === 'string' ? id : undefined,
           url.pathname.slice('/api/login/'.length), postBody, client).catch(err => {

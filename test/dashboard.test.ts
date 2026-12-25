@@ -4109,3 +4109,49 @@ it('links grade terms to the course list, exports a PDF and pins a favorite page
     expect(pin.getAttribute('aria-pressed')==='true','pin toggle failed');
   `);
 });
+
+it('mobile WebVPN challenge requires user action and only resumes sync after verification', {skip: !browser}, () => {
+  const html=renderDashboardHtml({nonce,mobile:true});
+  const mock=`<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let syncs=0,starts=0,stops=0,verified=false;
+    const ok=data=>({ok:true,json:async()=>({ok:true,data})});
+    window.fetch=async (url,init)=>{
+      if(url.startsWith('/api/eams/sync')){
+        syncs++;
+        if(!verified)return {ok:false,json:async()=>({ok:false,error:{kind:'unauthenticated',
+          authScope:'webvpn',requiresMfa:true,message:'HTTP 302'}})};
+      }
+      if(url==='/api/login/webvpn'){
+        starts++;
+        return ok({status:'challenge',id:'app',methods:[{id:4,name:'手机',kind:'dynamic_code'}]});
+      }
+      if(url==='/api/login/cancel-vpn'){stops++;return ok({status:'cancelled'});}
+      if(url==='/api/login/verify' && init.headers['X-Uestc-Attempt']==='app'){
+        verified=true;return ok({status:'authenticated'});
+      }
+      return ok({brief,health:'active',courses:[],exams:[],academic:{mode:'webvpn',selected:'webvpn',autoSync:false}});
+    };
+  </script>`;
+  const probe=`<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const find=s=>document.querySelector(s),wait=()=>new Promise(done=>setTimeout(done,150));
+      try{
+        await wait();find('#btnSync').click();await wait();
+        const open=find('#problem .webvpn-help button.btn-primary');
+        if(!open||starts||syncs!==1)throw Error('user action');
+        open.click();await wait();
+        if(!find('#loginDialog').open||!find('#phoneLogin').hidden||starts!==1)throw Error('wrong dialog');
+        find('#cancelLogin').click();await wait();
+        if(stops!==1||syncs!==1||verified)throw Error('cancel');
+        open.click();await wait();
+        find('#loginChallenge input').value='123456';
+        find('#loginChallenge button:last-child').click();await wait();
+        if(!verified||syncs!==2||find('#loginDialog').open||stops!==1)throw Error('resume sync');
+        document.body.textContent='mobile vpn challenge passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'mobile vpn challenge passed',['--virtual-time-budget=5000','--window-size=390,844']);
+});

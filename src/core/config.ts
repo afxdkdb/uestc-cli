@@ -24,7 +24,8 @@ export interface PendingReauthState {
   principal?: string;
   service: string;
   reAuthType: string;
-  isMultifactor: string;
+  /** Absent for school-approved interactive QR-only challenges. */
+  isMultifactor?: string;
   reAuthUserId: string;
   pwdEncryptSalt?: string;
   availableMethods: ReauthMethodInfo[];

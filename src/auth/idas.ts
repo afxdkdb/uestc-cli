@@ -7,8 +7,9 @@ import {
 import { CookieJar } from '../core/cookies.js';
 import { encryptIdasPassword } from '../core/crypto.js';
 import { AppError, http202Outcome } from '../core/errors.js';
+import { SUBSYSTEM_REGISTRY } from './subsystem.js';
 import { assertAuthResponse } from '../core/response.js';
-import { extractElementById, extractInputs, stripHtmlTags } from '../core/html.js';
+import { decodeHtmlEntities, extractElementById, extractInputs, stripHtmlTags } from '../core/html.js';
 import { SafeHttpClient, type SafeHttpClientConfig } from '../core/http.js';
 import { writeDiag } from '../core/output.js';
 import { renderQrToTerminal } from '../core/qr.js';
@@ -95,6 +96,16 @@ export interface UestcAuthOptions {
   wechatEndpoints?: WechatEndpoints;
 }
 
+// Compare declarations as data only. Never execute school page scripts,
+// accept unrelated services or use a response-provided destination.
+function matchesService(value: string, expected: string) {
+  if (!value || value.length > 1024) return false;
+  const literal = decodeHtmlEntities(value.replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|(\/))/gi,
+    (_, byte, unit, slash) => slash || String.fromCharCode(parseInt(byte || unit, 16))));
+  try { return literal === expected || decodeURIComponent(literal) === expected; }
+  catch { return false; }
+}
+
 export class UestcAuth {
   readonly store: ConfigStore;
   readonly cookies: CookieJar;
@@ -103,6 +114,7 @@ export class UestcAuth {
   readonly personCenterUrl: string;
   readonly wechatEndpoints: WechatEndpoints;
   private state: PersistedSessionData;
+  private verifyingVpn = false;
 
   constructor(options: UestcAuthOptions) {
     this.store = options.store;
@@ -209,7 +221,13 @@ export class UestcAuth {
       updatedAt: Date.now(),
     };
     try {
-      this.store.saveSession(this.state);
+      // The interactive WebVPN challenge belongs to this window only.
+      const saved = { ...this.state };
+      if (this.verifyingVpn) {
+        delete saved.pendingWechat;
+        delete saved.pendingReauth;
+      }
+      this.store.saveSession(saved);
     } catch (err) {
       if (err instanceof AppError && err.kind === 'security') throw err;
       throw new AppError('config', '本机登录状态保存失败，请检查配置目录的写入权限和磁盘空间。');
@@ -408,6 +426,52 @@ export class UestcAuth {
       methodName: method?.name ?? String(methodId),
       res: sent.res,
     };
+  }
+
+  async beginWebVpnReauth() {
+    const principal = this.getPrincipal();
+    if (!principal || this.state.pendingWechat || this.state.pendingReauth || this.authBase !== IDAS_AUTH_BASE)
+      throw new AppError('login', '请先完成校园账号登录');
+    const entry = new URL(SUBSYSTEM_REGISTRY.webvpn.ssoUrl);
+    const service = entry.searchParams.get('service');
+    const options = { channel:'campus', followRedirects:false, useWebVpn:false } as const;
+    const declared: string[] = [];
+    let response = await this.http.get(entry.href, options);
+    for (let hop = 0; hop < 3 && [301,302,303,307,308].includes(response.status); hop++) {
+      const location = response.headers.get('location');
+      if (!location) break;
+      let step: URL;
+      try { step = new URL(location, response.url); }
+      catch { throw new AppError('security', '学校验证地址无效'); }
+      if (step.origin !== entry.origin || step.username || step.password ||
+          !/^\/authserver\/(?:reAuthCheck(?:\/reAuthLoginView)?|reAuthLoginView)(?:\.do)?$/.test(step.pathname))
+        throw new AppError('login', '学校未提供 WebVPN 二次验证页，请返回同步设置。');
+      const destinations = step.searchParams.getAll('service');
+      if (destinations.length > 1 || destinations.some(value => !service || !matchesService(value,service)))
+        throw new AppError('security', '学校验证地址与 WebVPN 不一致，已停止。');
+      declared.push(...destinations);
+      response = await this.http.get(step.href, options);
+    }
+    assertAuthResponse(response, this.authBase);
+    if (!isReauthUrl(new URL(response.url).pathname) || principal !== this.getPrincipal())
+      throw new AppError('login', '无法确认当前账号的 WebVPN 验证请求');
+    const pending = parseReauthPage(response.body, undefined, new URL(response.url));
+    if (pending.reAuthUserId !== principal)
+      throw new AppError('security', '学校验证账号与当前校园账号不一致，已停止。');
+    if (pending.service) declared.push(pending.service);
+    if (!declared.length)
+      throw new AppError('security', '学校验证页未指定服务，无法确认是 WebVPN。');
+    if (!service || !declared.every(value => matchesService(value, service)))
+      throw new AppError('security', '二次验证的服务与学校 WebVPN 不一致，已停止。');
+    this.verifyingVpn = true;
+    this.state.pendingReauth = { ...pending, service };
+  }
+
+  endWebVpnReauth() {
+    if (!this.verifyingVpn) return;
+    this.verifyingVpn = false;
+    delete this.state.pendingReauth;
+    delete this.state.pendingWechat;
   }
 
   async startDashboardReauth() {
