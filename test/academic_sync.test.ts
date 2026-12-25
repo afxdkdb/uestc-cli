@@ -19,6 +19,7 @@ function setup() {
       state.reads++;
       assert.deepEqual(options, { refresh: true, preview: true, requireResults: true, semesterId: label });
       if (state.problem === 'captcha') throw new AppError('captcha', '202', {details:{status:202}});
+      if (state.problem === 'vpn') throw new AppError('unauthenticated', '302', {details:{authScope:'webvpn',status:302}});
       if (state.problem === 'pending') throw new AppError('service', '202', {details:{status:202}});
       return { semesterId: '42', fromCache: false, courses: [{ courseName: state.problem === 'newCourse' ? 'updated' : 'example' }] };
     },
@@ -133,6 +134,7 @@ it('protects both tables on failed, cached, empty, concurrent or cross-account r
     'captcha',
     'pending',
     'pendingExam',
+    'vpn',
     'expired',
     'busy',
     'stopped',
@@ -156,6 +158,11 @@ it('protects both tables on failed, cached, empty, concurrent or cross-account r
       assert.equal(state.reads, 3);
       assert.match(app.info().message, /安全验证/);
       assert.equal(app.info().http202, 'verification');
+    }
+    if (problem === 'vpn') {
+      assert.equal(state.reads, 3);
+      assert.match(app.info().message, /WebVPN/);
+      assert.doesNotMatch(app.info().message, /重新登录/);
     }
     if (problem.startsWith('pending')) {
       assert.equal(state.reads, problem === 'pending' ? 3 : 4);

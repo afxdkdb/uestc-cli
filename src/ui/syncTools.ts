@@ -249,7 +249,7 @@ export const syncTools = String.raw`
         bar.dataset.module = key;
         bar.textContent = (key === 'schedule' ? '课表' : '考表') + '未更新。' +
           (stamps[key] ? '已保留 ' + fmt(stamps[key]) + ' 的记录。' : '') + e.message;
-        academicHelp(bar, {kind:e.kind, message:e.message, http202:e.http202, otherTerm:!!semesterId});
+        academicHelp(bar, {kind:e.kind, message:e.message, http202:e.http202, authScope:e.authScope, otherTerm:!!semesterId});
       }
       throw e;
     } finally {

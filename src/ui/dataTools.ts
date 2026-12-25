@@ -349,6 +349,10 @@ export const dataTools = String.raw`
                 : '缺少预期字段，可能为空或接口有变化';
             status.textContent = hint + ' · ' + Math.round(performance.now() - start) + ' ms';
           } catch (e) {
+            if (e.authScope === 'webvpn') {
+              status.textContent = '校园 WebVPN 未连接，请核实 WebVPN 访问权限或验证要求';
+              break;
+            }
             if (e.http202 === 'incomplete') {
               status.textContent = '暂未取得完整数据（HTTP 202），请稍后再试';
               break;

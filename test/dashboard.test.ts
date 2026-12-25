@@ -3594,6 +3594,42 @@ it('Android school sync reports its step and stops an in-flight read when cancel
   assert.equal(requests, 1);
 });
 
+it('offers WebVPN settings for a subsystem failure and keeps sign-in for an expired campus account', {skip: !browser}, () => {
+  const html = renderDashboardHtml({ nonce, mobile:true });
+  const mock = `<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let calls=0;
+    window.fetch=async url=>{
+      if(url.startsWith('/api/eams/sync')){
+        const authScope=++calls===1?'webvpn':undefined;
+        return {ok:false,json:async()=>({ok:false,error:{kind:'unauthenticated',authScope,message:'HTTP 302'}})};
+      }
+      return {ok:true,json:async()=>({ok:true,data:{brief,health:'active',courses:[],exams:[],
+        academic:{mode:'webvpn',selected:'webvpn',autoSync:false}}})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const find=s=>document.querySelector(s),wait=()=>new Promise(done=>setTimeout(done,180));
+      try{
+        await wait();
+        const p=find('#problem'),sync=find('#btnSync');
+        sync.click();await wait();
+        if(p.hidden || p.textContent.includes('重新登录') || !p.textContent.includes('校园账号已登录') ||
+          p.querySelector('a')?.href!=='https://webvpn.uestc.edu.cn/' || calls!==1)throw Error('webvpn state');
+        p.querySelector('button').click();await wait();
+        if(!find('#campusDesk').open || !find('#campusDesk').textContent.includes('本科教务连接'))throw Error('settings');
+        find('#deskClose').click();await wait();
+        sync.click();await wait();
+        if(!p.textContent.includes('重新登录') || p.textContent.includes('WebVPN') || calls!==2)throw Error('expired');
+        document.body.textContent='vpn scope passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'vpn scope passed',['--virtual-time-budget=5000','--window-size=390,844']);
+});
+
 it('mobile pending 202 offers opt-in school sync without replay, preserves partial results and resumes both tables', {skip: !browser}, () => {
   const html = renderDashboardHtml({ nonce, mobile:true, splitAssets:true });
   const mock = `<script nonce="${nonce}">

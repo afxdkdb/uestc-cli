@@ -267,3 +267,39 @@ it('requires an authenticated same-origin route change and reports an incomplete
     await ui.close();
   }
 });
+
+it('reports a WebVPN-only redirect without exposing SSO details or retrying academic requests', async () => {
+  for (const [redirect, stage, count] of [
+    ['https://idas.uestc.edu.cn/authserver/reAuthCheck', '额外身份验证', 2],
+    ['https://webvpn.uestc.edu.cn/login', '尚未确认登录', 3],
+    ['https://other.invalid/login', '统一认证尚未返回', 2],
+  ] as const) {
+    let requests = 0;
+    const { deps, writes } = fixture(async (url) => {
+      requests++;
+      assert.ok(requests <= count);
+      assert.ok(['idas.uestc.edu.cn', 'webvpn.uestc.edu.cn'].includes(new URL(url).hostname));
+      const next = requests === 1 ? redirect : 'https://webvpn.uestc.edu.cn/login';
+      return new Response('PRIVATE_FIXTURE', { status: 302, headers: { location: next + '?state=PRIVATE_FIXTURE' } });
+    }, true);
+    const ui = await startUiServer(deps, { port: 0 });
+    try {
+      const entry = await fetch(ui.launchUrl, { redirect: 'manual' });
+      const cookie = entry.headers.get('set-cookie')!.split(';')[0]!;
+      const response = await fetch(ui.baseUrl + '/api/eams/sync', {
+        method: 'POST', headers: { cookie, origin: ui.baseUrl, 'x-uestc-ui': '1' },
+      });
+      const body = await response.text();
+      assert.doesNotMatch(body, /PRIVATE_FIXTURE|重新登录|https?:/);
+      const { error } = JSON.parse(body);
+      assert.equal(error.kind, 'unauthenticated');
+      assert.equal(error.authScope, 'webvpn');
+      assert.ok(error.message.includes(stage));
+      assert.match(error.message, /HTTP 302/);
+      assert.equal(requests, count);
+      assert.equal(writes.length, 0);
+    } finally {
+      await ui.close();
+    }
+  }
+});

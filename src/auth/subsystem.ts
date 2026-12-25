@@ -134,16 +134,23 @@ export class SubsystemManager {
       useWebVpn: false,
     });
     assertNotAntiBotChallenge(first, entry.label);
+    // An authenticated campus account may still lack a separate WebVPN session.
+    // Keep the stage, never the SSO location, ticket or response contents.
+    let stage = '统一认证尚未返回 WebVPN 登录结果';
     const loc1 = first.headers.get('location');
     if (first.status >= 300 && first.status < 400 && loc1) {
       const ticketParsed = new URL(loc1, entry.ssoUrl);
-      if (ticketParsed.hostname === 'webvpn.uestc.edu.cn' && ticketParsed.pathname === '/login') {
+      if (ticketParsed.origin === new URL(entry.ssoUrl).origin && isReauthUrl(ticketParsed.pathname)) {
+        stage = '学校要求额外身份验证';
+      } else if (ticketParsed.origin === 'https://webvpn.uestc.edu.cn' && ticketParsed.pathname === '/login' &&
+          !ticketParsed.username && !ticketParsed.password) {
         const second = await this.http.get(ticketParsed.toString(), {
           channel: 'campus',
           followRedirects: false,
           useWebVpn: false,
         });
         assertNotAntiBotChallenge(second, entry.label);
+        stage = 'WebVPN 尚未确认登录';
       }
     }
     const verify = await this.http.get('https://webvpn.uestc.edu.cn/user/portal_groups', {
@@ -155,8 +162,11 @@ export class SubsystemManager {
     if (verify.status < 200 || verify.status >= 300 || looksUnauthenticated(verify)) {
       throw new AppError(
         'unauthenticated',
-        `子系统「${entry.label}」未建立有效认证会话（HTTP ${verify.status}）`,
-        { hint: '请先执行 `uestc auth login` 或 `uestc auth login-wechat` 登录统一身份认证' }
+        `校园 WebVPN 未连接（HTTP ${verify.status}）。${stage}。`,
+        {
+          details: { authScope: 'webvpn', status: verify.status },
+          hint: '请在学校 WebVPN 页面确认访问权限和验证要求。校园账号和 WebVPN 的登录状态可能不同。',
+        }
       );
     }
     // WebVPN 票据刷新后，清理依赖旧 VPN 隧道的 *:webvpn 子系统就绪缓存
@@ -240,8 +250,7 @@ export class SubsystemManager {
     if (!force && this.auth.isSubsystemRecentlyReady(cacheKey)) {
       // 若走 WebVPN 但本地缺少 VPN 票据，不能跳过预热
       const vpnOk =
-        !this.http.useWebVpn ||
-        name === 'webvpn' ||
+        (!this.http.useWebVpn && name !== 'webvpn') ||
         this.auth.cookies.hasCookie('wengine_vpn_ticketwebvpn_uestc_edu_cn', 'webvpn.uestc.edu.cn');
       if (vpnOk) {
         return { url: SUBSYSTEM_REGISTRY[name].ssoUrl, status: 200 };
@@ -278,7 +287,8 @@ export class SubsystemManager {
       await this.ensureReady(subsystem, false);
       return await fn();
     } catch (err) {
-      if (!(err instanceof AppError) || err.kind !== 'unauthenticated') {
+      // Repeating the campus login cannot confirm a separate VPN login.
+      if (!(err instanceof AppError) || err.kind !== 'unauthenticated' || err.details?.authScope === 'webvpn') {
         throw err;
       }
       this.invalidate(subsystem);
