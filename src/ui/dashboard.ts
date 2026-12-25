@@ -514,7 +514,7 @@ ${staticSnapshot ? '' : `<dialog id="loginDialog" aria-labelledby="loginHeading"
   <canvas id="loginQr" hidden aria-label="微信扫码登录二维码"></canvas>
   <p id="loginStatus" role="status"></p><div id="loginChallenge"></div>
   <button id="retryLogin" class="btn btn-primary" hidden>重新获取二维码</button>
-  <p class="meta">登录后自动刷新。切换账号会清除旧账号的教务缓存和电费历史。</p>
+  <p class="meta" id="primaryLoginNote">登录后自动刷新。切换账号会清除旧账号的教务缓存和电费历史。</p>
 </dialog>`}
 ${staticSnapshot ? '' : deskModal}
 <dialog id="noticeDialog" aria-labelledby="noticeTitle">
@@ -648,16 +648,20 @@ ${bootstrapCode}
     toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
   }
 
+  let beginVpn;
   function academicHelp(box, e) {
     if (state.mode || state.isStatic) return;
     if (e.kind === 'unauthenticated' && e.authScope === 'webvpn') {
+      const canVerify = e.requiresMfa === true && !!beginVpn;
       const message = state.health === 'active'
         ? '校园账号已登录。请在学校 WebVPN 页面核实访问权限或完成额外验证。'
         : '请在学校 WebVPN 页面核实访问权限或完成额外验证。';
       box.replaceChildren(el('div', {className:'phone-academic-help webvpn-help'}, [
         el('strong', {text:box.textContent}),
-        el('span', {text:message + '网页和应用的登录状态相互独立。'}),
+        el('span', {text:canVerify ? '请在应用内完成学校的 WebVPN 二次验证。验证通过后将同步课表和考表。'
+          : message + '网页和应用的登录状态相互独立。'}),
         el('div', {className:'desk-flex school-actions'}, [
+          ...(canVerify ? [el('button', {type:'button', className:'btn btn-primary', text:'验证 WebVPN 并同步', onclick:beginVpn})] : []),
           el('a', {className:'btn', href:'https://webvpn.uestc.edu.cn/', text:'打开学校 WebVPN',
             target:'_blank', rel:'noopener noreferrer'}),
           el('button', {type:'button', className:'btn', text:'同步设置', onclick:() => desk.open('settings')})
@@ -741,7 +745,7 @@ ${bootstrapCode}
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
       throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{
-        kind:j.error?.kind, http202:j.error?.http202, authScope:j.error?.authScope
+        kind:j.error?.kind, http202:j.error?.http202, authScope:j.error?.authScope, requiresMfa:j.error?.requiresMfa
       });
     }
     return j.data;
@@ -758,7 +762,7 @@ ${bootstrapCode}
     const j = await resp.json();
     if (!resp.ok || !j.ok) {
       throw Object.assign(new Error((j.error && j.error.message) || ('HTTP ' + resp.status)),{
-        kind:j.error?.kind, http202:j.error?.http202, authScope:j.error?.authScope
+        kind:j.error?.kind, http202:j.error?.http202, authScope:j.error?.authScope, requiresMfa:j.error?.requiresMfa
       });
     }
     return j.data;
@@ -1957,7 +1961,7 @@ ${bootstrapCode}
 
   if (!state.isStatic) {
     const dialog = $('loginDialog'), canvas = $('loginQr'), status = $('loginStatus');
-    let generation = 0, lastCheck = 0;
+    let generation = 0, lastCheck = 0, vpnLogin = false, vpnId = '';
     const check = async () => {
       if (!state.health || busy || dialog.open || document.hidden || Date.now() - lastCheck < 300000) return;
       lastCheck = Date.now();
@@ -1973,10 +1977,24 @@ ${bootstrapCode}
     document.addEventListener('visibilitychange', check);
     const challengeBox = $('loginChallenge');
     let cancelChallenge;
+    function vpnHelp(message) {
+      status.textContent = message + ' 本机课表和考表未变。学校网页与应用独立登录，可在网页内查看，或返回应用手动导入。';
+      clear(challengeBox);
+      challengeBox.append(
+        el('a', {className:'btn', href:'https://webvpn.uestc.edu.cn/', text:'打开学校 WebVPN',
+          target:'_blank', rel:'noopener noreferrer'}),
+        el('button', {type:'button', className:'btn', text:'手动导入', onclick:() => {
+          clearLogin();
+          dialog.close();
+          desk.openAcademicImport('schedule', true);
+        }})
+      );
+    }
     function verifyInWindow(methods,id,run) {
       canvas.hidden = true;
       clear(challengeBox);
       status.textContent = '学校要求二次验证，请选择方式';
+      if (vpnLogin && !methods.length) throw Error('学校未提供应用支持的二次验证方式。');
       if (!methods.length) throw Error('学校未提供扫码或动态码方式，请使用窗口内的统一身份认证页。');
       return new Promise(resolve=>{
         cancelChallenge=()=>resolve(null);
@@ -2044,9 +2062,18 @@ ${bootstrapCode}
       };
       $('phonePassword').onkeydown = e => { if (e.key === 'Enter') $('phoneSubmit').click(); };
     }
-    async function begin(account) {
+    if (phone) beginVpn = () => {
+      if ($('campusDesk').open) $('campusDesk').close();
+      void begin(undefined, true);
+    };
+    const cancelVpn = id => apiPost('/api/login/cancel-vpn', {}, id).catch(() => {});
+    async function begin(account, webvpn = false) {
       if (busy || pendingMessageReads.size) return showToast('请等待当前操作完成');
+      if (webvpn && vpnId) vpnId = ''; // A new service attempt supersedes the previous one.
       clearLogin();
+      vpnLogin = webvpn;
+      $('primaryLoginNote').hidden = webvpn;
+      if (webvpn) $('cancelLogin').setAttribute('aria-label','关闭 WebVPN 验证');
       const run = ++generation;
       closeMenus();
       if (!dialog.open) dialog.showModal();
@@ -2054,17 +2081,22 @@ ${bootstrapCode}
       $('retryLogin').hidden = true;
       if (phone) {
         phone.hidden = true;
-        $('loginHeading').textContent = account ? '校园账号登录' : '微信登录';
-        $('retryLogin').textContent = '返回登录';
+        $('loginHeading').textContent = webvpn ? 'WebVPN 二次验证' : account ? '校园账号登录' : '微信登录';
+        $('retryLogin').textContent = webvpn ? '重新验证' : '返回登录';
       }
-      status.textContent = account ? '正在联系学校认证服务…' : '正在获取学校登录二维码…';
+      status.textContent = account || webvpn ? '正在联系学校认证服务…' : '正在获取学校登录二维码…';
       try {
-        document.dispatchEvent(new Event('selection-reset'));
-        const start = account ? apiPost('/api/login/account', account) : apiPost('/api/login/start');
+        if (!webvpn) document.dispatchEvent(new Event('selection-reset'));
+        const start = webvpn ? apiPost('/api/login/webvpn') :
+          account ? apiPost('/api/login/account', account) : apiPost('/api/login/start');
         if (account) account.password = '';
         let r = await start;
         const id = r.id;
-        if (generation !== run) return;
+        if (generation !== run) {
+          if (webvpn && id) void cancelVpn(id);
+          return;
+        }
+        if (webvpn) vpnId = id;
         function drawQr(modules){
         const size = modules.length, ctx = canvas.getContext('2d');
         canvas.width = canvas.height = (size + 8) * 6;
@@ -2088,6 +2120,13 @@ ${bootstrapCode}
           }
           if (generation !== run) return;
           if (r.status === 'authenticated') {
+            if (webvpn) {
+              vpnId = '';
+              clearLogin();
+              dialog.close();
+              await refresh('sync');
+              return;
+            }
             canvas.hidden = true;
             canvas.width = canvas.height = 0;
             status.textContent = '正在确认本机登录状态…';
@@ -2111,14 +2150,21 @@ ${bootstrapCode}
       } catch (error) {
         if (generation !== run) return;
         canvas.hidden = true;
-        status.textContent = error.message || '登录未完成，请重试';
+        if (webvpn) vpnHelp(error.message || 'WebVPN 验证未完成。');
+        else status.textContent = error.message || '登录未完成，请重试';
         $('retryLogin').hidden = false;
       }
     }
-    for (const id of ['loginButton', 'retryLogin', 'profileLogin']) $(id).onclick = chooseLogin;
+    for (const id of ['loginButton', 'profileLogin']) $(id).onclick = chooseLogin;
+    $('retryLogin').onclick = () => vpnLogin ? beginVpn() : chooseLogin();
     $('cancelLogin').onclick = () => { clearLogin(); dialog.close(); };
     dialog.oncancel = clearLogin;
     function clearLogin() {
+      if (vpnId) void cancelVpn(vpnId);
+      vpnId = '';
+      vpnLogin = false;
+      $('primaryLoginNote').hidden = false;
+      $('cancelLogin').setAttribute('aria-label','关闭登录');
       if (phone) $('phonePassword').value = $('phoneAccount').value = '';
       generation++;
       if(cancelChallenge)cancelChallenge();

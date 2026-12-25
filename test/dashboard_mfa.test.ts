@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { changeReauthType, parseReauthPage, sendReauthDynamicCode, submitReauthVerification } from '../src/auth/reauth.js';
+import { UestcAuth } from '../src/auth/idas.js';
 import { dashboardLogin } from '../src/ui/login.js';
 import type { UiServerDeps } from '../src/ui/server.js';
 import { AppError } from '../src/core/errors.js';
@@ -85,4 +87,109 @@ test('local sign-in limits failed credentials across clients and wipes invalid o
   now += 60_000;
   await fail();
   assert.equal(count,6);
+});
+
+test('WebVPN needs a matching school service and keeps the challenge in memory only', async () => {
+  const target = 'https://webvpn.uestc.edu.cn/login?cas_login=true';
+  const verify = 'https://idas.uestc.edu.cn/authserver/reAuthCheck/reAuthLoginView.do';
+  for (const [location,service,valid] of [
+    [verify,target,true], [verify,encodeURIComponent(target),true],
+    [verify,target.replaceAll('/','\\/').replace('=','\\x3d'),true],
+    [verify,target.replace(':','&#58;'),true], [verify,target+'#other',false],
+    [verify+'?service='+encodeURIComponent(target),'',true], [verify,'',false],
+    [verify+'?service=https://example.invalid',target,false],
+    [verify+'?service='+encodeURIComponent(target),'https://example.invalid',false],
+    [verify,'https://example.invalid',false], ['https://example.invalid/authserver/reAuthCheck',target,false],
+    ['https://idas.uestc.edu.cn/authserver/other',target,false],
+  ] as const) {
+    let reads=0;
+    const writes: unknown[]=[];
+    const auth=new UestcAuth({
+      store: {loadSession:()=>({cookies:[],principal:'private-fixture'}), saveSession:(state:unknown)=>writes.push(state)} as unknown as UestcAuth['store'],
+      httpConfig: {fetchImpl: async url=>{
+        assert.equal(new URL(String(url)).origin,'https://idas.uestc.edu.cn');
+        if (++reads===1) return new Response('',{status:302,headers:{location}});
+        assert.equal(String(url),location);
+        return new Response(`<script>var reAuthParams = {service:'${service}',reAuthType:'4',
+          isMultifactor:true,reAuthUserId:'private-fixture'};</script>
+          <div class="reauth-tab-item" data-type="4" data-name="动态码"></div>`);
+      }},
+    });
+    if (valid) {
+      await auth.beginWebVpnReauth();
+      assert.equal(auth.getPendingReauth().service,target);
+      auth.persist();
+      assert.equal(writes.length,1);
+      assert.doesNotMatch(JSON.stringify(writes),/pendingReauth|reAuthUserId/);
+      auth.endWebVpnReauth();
+    } else {
+      await assert.rejects(auth.beginWebVpnReauth());
+      assert.equal(writes.length,0);
+    }
+    assert.throws(()=>auth.getPendingReauth());
+    assert.equal(auth.getPrincipal(),'private-fixture');
+  }
+});
+
+test('WebVPN verification is bound to the original window, account and route and confirms readiness', async () => {
+  for (const outcome of ['success','cancel','expired','account','route','not-ready']) {
+    let clock=1,ready=false,ended=0,verified=0,principal='fixture',selected='webvpn';
+    const login=dashboardLogin({
+      academicAccess:{info:()=>({selected})},
+      auth:{
+        getPrincipal:()=>principal,
+        beginWebVpnReauth:async()=>{},
+        endWebVpnReauth:()=>ended++,
+        getPendingReauth:()=>({availableMethods:[{kind:'dynamic_code',id:4,name:'动态码',private:'internal'}]}),
+        mfaVerify:async()=>verified++,
+        http:{get:async()=>({status:outcome==='not-ready'?302:200,body:'[]',
+          headers:new Headers(),url:'https://webvpn.uestc.edu.cn/user/portal_groups'})},
+        getState:()=>({}), markSubsystemReady:()=>{ready=true;},persist:()=>{},
+      }
+    } as unknown as UiServerDeps,()=>clock);
+    const result=await login.request(false,undefined,'webvpn',undefined,'app');
+    assert.ok('id' in result && result.id && result.status==='challenge');
+    assert.doesNotMatch(JSON.stringify(result),/internal/);
+    const input=()=>Buffer.from(JSON.stringify({methodId:4,code:'123456'}));
+    const submit=()=>login.request(false,result.id,'verify',input(),'app');
+    await assert.rejects(login.request(false,result.id,'verify',input(),'other'));
+    if (outcome==='cancel') await login.request(false,result.id,'cancel-vpn',undefined,'app');
+    if (outcome==='account') principal='changed';
+    if (outcome==='route') selected='direct';
+    if (outcome==='expired') clock+=300001;
+    if (outcome==='success') assert.equal((await submit()).status,'authenticated');
+    else await assert.rejects(submit());
+    assert.equal(verified,Number(outcome==='success'||outcome==='not-ready'));
+    assert.equal(ready,outcome==='success');
+    assert.equal(ended,1);
+    await assert.rejects(submit());
+  }
+});
+
+test('the service page must explicitly identify the account, active method and MFA requirement', () => {
+  const page=new URL('https://idas.uestc.edu.cn/authserver/reAuthCheck/reAuthLoginView.do?isMultifactor=true');
+  const html=`<script>const reAuthParams = {reAuthUserId:'example'} ;</script>
+    <div class="reauth-tab-item reauth-tab-active" data-type="3" data-name="短信验证码"></div>`;
+  const pending=parseReauthPage(html,undefined,page);
+  assert.equal(pending.reAuthType,'3');
+  assert.equal(pending.isMultifactor,'true');
+  assert.throws(()=>parseReauthPage(html,undefined,new URL(page.origin)),/验证要求/);
+  assert.throws(()=>parseReauthPage(html.replace('reauth-tab-active',''),undefined,page),/验证方式/);
+  assert.throws(()=>parseReauthPage(html.replace('example',''),undefined,page),/验证页|当前账号/);
+  assert.throws(()=>parseReauthPage(html));
+});
+
+test('only explicit WeChat approval is offered without a service code form', async () => {
+  const page = new URL('https://idas.uestc.edu.cn/authserver/reAuthCheck/reAuthLoginView.do');
+  const html = `<script>var reAuthParams = {reAuthUserId:'example',reAuthType:'3',service:'fixture'};</script>
+    <div class="reauth-tab-item" data-type="3" data-name="短信验证码"></div>
+    <div class="reauth-tab-more-item" id="8" data-name="微信扫码"></div>`;
+  const ctx = parseReauthPage(html,undefined,page);
+  assert.deepEqual(ctx.availableMethods.map(m=>m.kind),['wechat']);
+  assert.equal(ctx.isMultifactor,undefined);
+  assert.throws(()=>parseReauthPage(html));
+  const http = {} as UestcAuth['http'];
+  await assert.rejects(changeReauthType(http,ctx,3), /验证表单/);
+  await assert.rejects(sendReauthDynamicCode(http,ctx,3), /验证表单/);
+  await assert.rejects(submitReauthVerification(http,ctx,{methodId:3,trustDevice:false}), /验证表单/);
 });

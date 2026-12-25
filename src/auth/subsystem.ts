@@ -136,11 +136,13 @@ export class SubsystemManager {
     assertNotAntiBotChallenge(first, entry.label);
     // An authenticated campus account may still lack a separate WebVPN session.
     // Keep the stage, never the SSO location, ticket or response contents.
+    let requiresMfa = false;
     let stage = '统一认证尚未返回 WebVPN 登录结果';
     const loc1 = first.headers.get('location');
     if (first.status >= 300 && first.status < 400 && loc1) {
       const ticketParsed = new URL(loc1, entry.ssoUrl);
       if (ticketParsed.origin === new URL(entry.ssoUrl).origin && isReauthUrl(ticketParsed.pathname)) {
+        requiresMfa = true;
         stage = '学校要求额外身份验证';
       } else if (ticketParsed.origin === 'https://webvpn.uestc.edu.cn' && ticketParsed.pathname === '/login' &&
           !ticketParsed.username && !ticketParsed.password) {
@@ -153,6 +155,12 @@ export class SubsystemManager {
         stage = 'WebVPN 尚未确认登录';
       }
     }
+    return this.confirmWebVpn(stage, requiresMfa);
+  }
+
+  // Confirm a completed service challenge without initiating another sign-in.
+  async confirmWebVpn(stage = 'WebVPN 尚未确认登录', requiresMfa = false) {
+    const entry = SUBSYSTEM_REGISTRY.webvpn;
     const verify = await this.http.get('https://webvpn.uestc.edu.cn/user/portal_groups', {
       channel: 'campus',
       followRedirects: false,
@@ -164,7 +172,7 @@ export class SubsystemManager {
         'unauthenticated',
         `校园 WebVPN 未连接（HTTP ${verify.status}）。${stage}。`,
         {
-          details: { authScope: 'webvpn', status: verify.status },
+          details: { authScope: 'webvpn', status: verify.status, requiresMfa },
           hint: '请在学校 WebVPN 页面确认访问权限和验证要求。校园账号和 WebVPN 的登录状态可能不同。',
         }
       );

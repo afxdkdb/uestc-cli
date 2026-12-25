@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SubsystemManager } from '../auth/subsystem.js';
 import { CookieJar } from '../core/cookies.js';
 import { AppError, http202Outcome } from '../core/errors.js';
 import { encodeQrMatrix } from '../core/qr.js';
@@ -43,6 +44,24 @@ export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now)
   let running = false;
   let challenge = false;
   let secondScan = false;
+  let vpnOwner: string | undefined;
+  let vpnExpiry: ReturnType<typeof setTimeout> | undefined;
+
+  function cancelVpn() {
+    if (!vpnOwner) return;
+    clearTimeout(vpnExpiry);
+    auth.endWebVpnReauth();
+    vpnOwner = undefined;
+    attempt = owner = '';
+    challenge = secondScan = false;
+  }
+
+  function checkVpnOwner() {
+    if (vpnOwner !== auth.getPrincipal() || deps.academicAccess?.info().selected !== 'webvpn' || now() >= expires) {
+      cancelVpn();
+      throw new AppError('input', 'WebVPN 验证已失效，请重新发起同步');
+    }
+  }
 
   function requireChallenge() {
     const methods = auth.getPendingReauth().availableMethods
@@ -57,6 +76,26 @@ export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now)
     if (running) throw new AppError('service', '正在核验微信登录，请稍候');
     running = true;
     try {
+      if (action === 'webvpn' && vpnOwner && owner !== client)
+        throw new AppError('input','请在原窗口完成 WebVPN 验证');
+      if (start || action === 'account' || action === 'webvpn') cancelVpn();
+      if (action === 'webvpn') {
+        checkFailures();
+        const principal = auth.getPrincipal();
+        if (!principal || deps.academicAccess?.info().selected !== 'webvpn' || (attempt && now() < expires))
+          throw new AppError('input','请先完成校园账号登录并选择学校 WebVPN');
+        await auth.beginWebVpnReauth();
+        vpnOwner = principal;
+        owner = client;
+        attempt = randomUUID();
+        expires = now() + 5 * 60_000;
+        vpnExpiry = setTimeout(() => { if (!running) cancelVpn(); }, 5 * 60_000);
+        vpnExpiry.unref();
+        try {
+          checkVpnOwner();
+          return { id:attempt, ...requireChallenge() };
+        } catch (err) { cancelVpn(); throw err; }
+      }
       if (action === 'account') {
         checkFailures();
         owner = client;
@@ -96,11 +135,17 @@ export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now)
       if (!attempt || client !== owner || id !== attempt || now() >= expires) {
         throw new AppError('input', '二维码已失效，请重新获取');
       }
+      if (action === 'cancel-vpn') {
+        if (!vpnOwner) throw new AppError('input','当前没有 WebVPN 验证');
+        cancelVpn();
+        return { status:'cancelled' };
+      }
+      if (vpnOwner) checkVpnOwner();
       // The standard WeChat callback clears the previous account. Only restore
       // its local data after the portal has positively identified the same user.
       const previous = auth.getPrincipal();
-      const cache = previous ? auth.store.loadAcademicCache() : undefined;
-      const power = previous ? auth.store.loadPowerHistory() : undefined;
+      const cache = previous && !vpnOwner ? auth.store.loadAcademicCache() : undefined;
+      const power = previous && !vpnOwner ? auth.store.loadPowerHistory() : undefined;
       if (action !== 'poll') {
         if (!challenge || secondScan) throw new AppError('input','验证会话无效，请重新扫码');
         let payload;
@@ -139,6 +184,14 @@ export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now)
           return requireChallenge();
         }
       }
+      if (vpnOwner) {
+        // Service verification keeps the primary login and all account data.
+        try {
+          checkVpnOwner();
+          await new SubsystemManager(auth).confirmWebVpn();
+          return completed();
+        } finally { cancelVpn(); }
+      }
       attempt = '';
       if (challenge) auth.finishDashboardReauth();
       challenge = secondScan = false;
@@ -151,7 +204,8 @@ export function dashboardLogin(deps: UiServerDeps, now: () => number = Date.now)
     } finally {
       body?.fill(0);
       running = false;
+      if (vpnOwner && now() >= expires) cancelVpn();
     }
   }
-  return { request, busy: () => running };
+  return { request, busy: () => running, verifyingVpn: () => !!vpnOwner };
 }

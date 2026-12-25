@@ -294,6 +294,7 @@ it('reports a WebVPN-only redirect without exposing SSO details or retrying acad
       const { error } = JSON.parse(body);
       assert.equal(error.kind, 'unauthenticated');
       assert.equal(error.authScope, 'webvpn');
+      assert.equal(error.requiresMfa, redirect.endsWith('/reAuthCheck'));
       assert.ok(error.message.includes(stage));
       assert.match(error.message, /HTTP 302/);
       assert.equal(requests, count);
