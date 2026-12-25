@@ -249,7 +249,7 @@ export const syncTools = String.raw`
         bar.dataset.module = key;
         bar.textContent = (key === 'schedule' ? '课表' : '考表') + '未更新。' +
           (stamps[key] ? '已保留 ' + fmt(stamps[key]) + ' 的记录。' : '') + e.message;
-        academicHelp(bar, e);
+        academicHelp(bar, {kind:e.kind, message:e.message, http202:e.http202, otherTerm:!!semesterId});
       }
       throw e;
     } finally {
@@ -505,7 +505,7 @@ export const syncTools = String.raw`
     hydrate,
     partial,
     openAcademicImport,
-    dueSchoolSync, syncPhone, phoneConnected, schoolPause,
+    dueSchoolSync, syncPhone, phoneConnected, schoolPause, autoSchoolStatus,
     pendingModules,
     lastSyncTimes: () => ({...stamps}),
     moduleErrors,

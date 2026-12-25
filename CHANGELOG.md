@@ -4,6 +4,11 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-25
+
+- 修复手机端教务直连收到不完整的 HTTP 202 响应后只有报错、无法从首页继续同步的问题。可选择「用教务网页同步」或手动读取，保留部分成功的结果。只有网页同步成功才启用后续自动更新。
+- Android 沿用原签名，构建号升至 20101。iOS 构建号升至 5。本版仅在 GitHub 发布。
+
 ## [2.1.0] - 2026-12-25
 
 - Windows、macOS、Linux、Android 和 iOS 共用新版校园控制台。补齐移动端总览的成电学堂待办，新增内置运行环境的 Linux x64 桌面包。

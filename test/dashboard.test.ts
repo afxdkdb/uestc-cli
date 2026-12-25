@@ -3594,6 +3594,109 @@ it('Android school sync reports its step and stops an in-flight read when cancel
   assert.equal(requests, 1);
 });
 
+it('mobile pending 202 offers opt-in school sync without replay, preserves partial results and resumes both tables', {skip: !browser}, () => {
+  const html = renderDashboardHtml({ nonce, mobile:true, splitAssets:true });
+  const mock = `<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let direct=0, begins=0, saves=0, local=0;
+    const message='「本科教务系统 (EAMS)」直连暂未返回完整数据（HTTP 202），本次请求已停止。';
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      let data;
+      if(path==='/api/dashboard' || path==='/api/campus/local'){
+        if(path==='/api/campus/local') local++;
+        data={brief,health:'active',courses:[],exams:[],academic:{mode:'direct',autoSync:!!saves,schoolWeb:!!saves,completedAt:Date.now()}};
+      }
+      if(path==='/api/eams/sync'){
+        direct++;
+        if(direct===1) return {ok:false,json:async()=>({ok:false,error:{kind:'service',http202:'incomplete',message}})};
+        data={semesterId:'42',coursesSynced:2,examsSynced:0,http202:'incomplete',warnings:['考表同步失败：'+message]};
+      }
+      if(path==='/api/academic/school'){
+        const r=JSON.parse(opts.body);
+        if(!r.owner)throw Error('no owner');
+        if(r.action==='begin') {
+          begins++;
+          if (r.interactive!==(begins<3))throw Error('incorrect mode');
+          data={id:'job',label:'2026-2027-1'};
+        } else if(r.action==='complete' && r.id==='job' && r.result.ok){
+          saves++;
+          data={saved:true,courses:2,exams:1};
+        } else throw Error('unexpected write');
+      }
+      return {ok:true,json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const find=s=>document.querySelector(s), wait=()=>new Promise(done=>setTimeout(done,120));
+      try{
+        const ports=new MessageChannel(),commands=[];
+        ports.port1.onmessage=e=>{
+          commands.push(e.data.split(':')[0]);
+          ports.port1.postMessage(commands.length===2?'{"ok":true}':'cancel');
+        };
+        window.dispatchEvent(new MessageEvent('message',{data:'campus-sync',ports:[ports.port2]}));
+        window.dispatchEvent(new MessageEvent('message',{data:'campus-school',ports:[new MessageChannel().port2]}));
+        await wait();
+        const problem=find('#problem'), sync=find('#btnSync'), report=find('#syncReport');
+        sync.click();await wait();
+        const action=()=>find('#problem .school-actions .btn-primary');
+        if(!action() || problem.hidden || !action().textContent.includes('用教务网页同步') ||
+            !problem.textContent.includes('HTTP 202') || problem.textContent.includes('验证') ||
+            !problem.textContent.includes('每 6 小时') || direct!==1 || begins || saves)throw Error('pending handling');
+        action().click();await wait();
+        if(begins!==1 || saves || problem.hidden || sync.disabled || direct!==1)throw Error('cancel changed state');
+        sync.click();await wait();
+        if(!action() || report.hidden || !report.textContent.includes('已同步 2 条') ||
+            !problem.textContent.includes('考表同步失败') || begins!==1 || saves)throw Error('partial handling');
+        action().click();await wait();
+        if(!problem.hidden || !report.hidden || local!==1 || saves!==1 || direct!==2)throw Error('completion did not refresh');
+        sync.click();await wait();
+        if(direct!==2 || commands.join()!=='verify,verify,auto' || saves!==1)throw Error('wrong follow-up route');
+        document.body.textContent='phone pending recovery passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'phone pending recovery passed',['--virtual-time-budget=4000','--window-size=390,844']);
+});
+
+it('mobile 202 respects WebVPN and offers direct-route recovery when the native port arrives late', {skip: !browser}, () => {
+  const html = renderDashboardHtml({ nonce, mobile:true });
+  const mock = `<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let mode='direct',posts=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      const academic={mode,autoSync:true,http202:'incomplete',message:'未完成（HTTP 202）'};
+      if(opts?.method==='POST') posts++;
+      if(path==='/api/eams/sync') return {ok:false,json:async()=>({ok:false,
+        error:{kind:'service',http202:'incomplete',message:'WebVPN HTTP 202'}})};
+      return {ok:true,json:async()=>({ok:true,data:{brief,health:'active',courses:[],academic}})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const wait=()=>new Promise(done=>setTimeout(done,120));
+      try{
+        await wait();
+        const bar=document.querySelector('#schoolStatus'), action=()=>bar.textContent.includes('用教务网页同步');
+        if(bar.hidden || action())throw Error('premature action');
+        window.dispatchEvent(new MessageEvent('message',{data:'campus-sync',ports:[new MessageChannel().port2]}));
+        if(!action() || posts)throw Error('late port');
+        mode='webvpn';
+        document.querySelector('#btnRefresh').click();await wait();
+        document.querySelector('#btnSync').click();await wait();
+        if(action() || document.querySelector('#problem .school-actions') || posts!==1)throw Error('wrong route');
+        document.body.textContent='mobile 202 route passed';
+      }catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'mobile 202 route passed',['--virtual-time-budget=4000']);
+});
+
 it('Android pauses expired school sessions across foreground events until the user verifies', {skip: !browser}, () => {
   const html = renderDashboardHtml({ nonce, android:true });
   const mock = `<script nonce="${nonce}">

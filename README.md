@@ -12,16 +12,16 @@
 
 ## 各平台版本
 
-[**v2.1.0 正式版**](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 在各平台使用同一版校园控制台，包括分组导航、全局搜索、消息中心、成绩分析、按学期核对选课结果和智能学业规划。此版仅发布到 GitHub。请按设备选择安装包，并用发布页的 `SHA256SUMS.txt` 核对下载文件。
+[**v2.1.1 正式版**](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.1) 在各平台使用同一版校园控制台，包括分组导航、全局搜索、消息中心、成绩分析、按学期核对选课结果和智能学业规划。此版仅发布到 GitHub。请按设备选择安装包，并用发布页的 `SHA256SUMS.txt` 核对下载文件。
 
-| 平台 | v2.1.0 下载 | 使用方式 |
+| 平台 | v2.1.1 下载 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | [安装程序](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-windows-x64-setup.exe) · [内嵌窗口版](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-windows-x64-embedded.zip) | 安装后从桌面打开，或解压后运行 [CampusLauncher](#windows-内嵌窗口) |
-| 华为 HarmonyOS 4.2.0 / Android | [签名 APK](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-android.apk) | 需支持 Android 应用，见[安装与更新](scripts/android/README.md) |
-| Linux x64 | [桌面包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-linux-x64.tar.gz) | 内置 Node.js，用本机浏览器打开，支持添加到应用菜单 |
-| macOS 13+ | [通用 DMG](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-campus-2.1.0-macos-universal.dmg) | 支持 Apple Silicon 和 Intel，未公证 |
-| iOS 17+ | [未签名 IPA](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/Campus-unsigned.ipa) | ARM64 真机，安装前请按 [iOS 说明](scripts/ios/README.md)签名 |
-| 其他支持 Node.js 的电脑 | [命令行包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-cli-2.1.0.tgz) | 见[使用 GitHub 发布包](#使用-github-发布包) |
+| Windows x64 | [安装程序](https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/uestc-campus-2.1.1-windows-x64-setup.exe) · [内嵌窗口版](https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/uestc-campus-2.1.1-windows-x64-embedded.zip) | 安装后从桌面打开，或解压后运行 [CampusLauncher](#windows-内嵌窗口) |
+| 华为 HarmonyOS 4.2.0 / Android | [签名 APK](https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/uestc-campus-android.apk) | 需支持 Android 应用，见[安装与更新](scripts/android/README.md) |
+| Linux x64 | [桌面包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/uestc-campus-2.1.1-linux-x64.tar.gz) | 内置 Node.js，用本机浏览器打开，支持添加到应用菜单 |
+| macOS 13+ | [通用 DMG](https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/uestc-campus-2.1.1-macos-universal.dmg) | 支持 Apple Silicon 和 Intel，未公证 |
+| iOS 17+ | [未签名 IPA](https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/Campus-unsigned.ipa) | ARM64 真机，安装前请按 [iOS 说明](scripts/ios/README.md)签名 |
+| 其他支持 Node.js 的电脑 | [命令行包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/uestc-cli-2.1.1.tgz) | 见[使用 GitHub 发布包](#使用-github-发布包) |
 
 同一份源码在不同设备上共用控制台。宽屏可用侧栏，手机用底部导航。Windows 系统托盘、全局快捷键和桌面课表仅随 Windows 启动器提供。各设备独立保存记录，换机时可用「加密备份与恢复」手动迁移。
 
@@ -55,11 +55,11 @@ node dist/bin/uestc.js ui
 
 - **试用界面**　把最后一行换成 `node dist/bin/uestc.js ui --demo`，无需登录学校账号。
 - **更新源码版**　在原终端按 Ctrl+C 停止服务。进入仓库的 `main` 分支，执行 `git pull --ff-only`，再从 `npm ci` 开始重复上面的步骤。可用 `git rev-parse --short HEAD` 核对源码提交。
-- **全局安装**　如需在任意目录使用 `uestc`，构建后运行 `npm pack`，再用 `npm install -g ./uestc-cli-2.1.0.tgz` 安装。文件名以 `npm pack` 输出为准。已有独立应用仍会运行其内置版本。
+- **全局安装**　如需在任意目录使用 `uestc`，构建后运行 `npm pack`，再用 `npm install -g ./uestc-cli-2.1.1.tgz` 安装。文件名以 `npm pack` 输出为准。已有独立应用仍会运行其内置版本。
 
 ### 手机独立应用
 
-**华为 HarmonyOS 4.2.0 和 Android**　从 [v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 下载 `uestc-campus-android.apk`。最低要求为 Android API 26，设备需支持安装 APK。仅支持原生鸿蒙应用的设备无法使用此包。安装后点击「成电校园」，选择账号登录或微信扫码，无需 Termux 或电脑。
+**华为 HarmonyOS 4.2.0 和 Android**　从 [v2.1.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.1) 下载 `uestc-campus-android.apk`。最低要求为 Android API 26，设备需支持安装 APK。仅支持原生鸿蒙应用的设备无法使用此包。安装后点击「成电校园」，选择账号登录或微信扫码，无需 Termux 或电脑。
 
 APK 内置控制台。更新前请先备份重要记录，核对[安装包和签名](scripts/android/README.md)。自行构建的 APK 若签名不同，无法直接覆盖原应用。教务网页自动同步还需支持独立 WebView（API 28 及以上）。具体机型和系统 WebView 的兼容性以真机测试为准。
 
@@ -67,19 +67,19 @@ APK 内置控制台。更新前请先备份重要记录，核对[安装包和签
 
 ### 电脑独立应用
 
-**Windows x64 独立版**　可从 [v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 下载 `uestc-campus-2.1.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
+**Windows x64 独立版**　可从 [v2.1.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.1) 下载 `uestc-campus-2.1.1-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。卸载前先退出托盘，重新运行安装包，选择「否」并确认卸载。卸载保留校园账号和个人数据。
 
 **Linux x64 桌面版**　适用于能运行官方 Node.js 22 二进制文件的 glibc 系统。下载后在文件所在目录执行以下命令。`install.sh` 只安装到当前用户目录，启动后会用默认浏览器打开控制台。关闭启动终端或按 Ctrl+C 停止服务。
 
 ```bash
-tar -xzf uestc-campus-2.1.0-linux-x64.tar.gz
-cd uestc-campus-2.1.0-linux-x64
+tar -xzf uestc-campus-2.1.1-linux-x64.tar.gz
+cd uestc-campus-2.1.1-linux-x64
 ./install.sh
 ```
 
 也可直接运行 `./campus`，或用 `./campus ui --demo` 试用。更新时先退出旧版，再从新解压目录运行安装脚本。
 
-**macOS 独立版**　支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 下载 `uestc-campus-2.1.0-macos-universal.dmg`，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
+**macOS 独立版**　支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [v2.1.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.1) 下载 `uestc-campus-2.1.1-macos-universal.dmg`，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
 
 Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证。若系统拦截，请先确认文件来源和同名 `.sha256` 校验值，再按 [Apple 的应用打开说明](https://support.apple.com/zh-cn/102445) 操作。
 
@@ -87,10 +87,10 @@ Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证�
 
 ### 使用 GitHub 发布包
 
-Windows、Linux 和 macOS 安装 Node.js 20+ 及 npm 后，可直接安装 [v2.1.0 命令行包](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0)。Linux 用户通过浏览器使用，无需 Windows 启动器。
+Windows、Linux 和 macOS 安装 Node.js 20+ 及 npm 后，可直接安装 [v2.1.1 命令行包](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.1)。Linux 用户通过浏览器使用，无需 Windows 启动器。
 
 ```bash
-npm install -g https://github.com/itknow666/uestc-cli/releases/download/v2.1.0/uestc-cli-2.1.0.tgz
+npm install -g https://github.com/itknow666/uestc-cli/releases/download/v2.1.1/uestc-cli-2.1.1.tgz
 uestc ui
 ```
 
@@ -143,6 +143,8 @@ uestc ui --profile campus2 --port 3722
 ## 校园控制台
 
 移动端保留应用内验证所需的直连优先模式。桌面在线控制台在自动模式下默认先检查学校 WebVPN 的本科教务入口是否可达。检查不携带登录信息，不跟随重定向。遇到连接超时、域名无法解析等网络问题时才改用直连。此自动选线仅影响本科教务，电费、一卡通等服务保留原有连接方式。登录后可在「偏好 → 本科教务连接」中指定校园直连或学校 WebVPN，选择会随当前账号的教务缓存在本机加密保存。启动时明确指定 `--webvpn` 或 `--webvpn=false` 会固定线路。该设置适用于课表、考表、成绩、空教室及托盘的教务查询。
+
+**手机提示「教务同步未完成（HTTP 202）」**　教务直连暂未返回完整数据时，可稍后重试。若首页显示「用教务网页同步」，点击后在应用内的学校网页使用同一学号登录。成功后自动更新本学期课表和考表，应用在前台时每 6 小时检查一次。也可单独手动读取。取消操作不会开启网页同步。
 
 **自动同步课表和考表** 在同一处开启，默认关闭。教学周内，在线控制台或托盘服务空闲时会自动同步本学期课表及全部四类考试，成功后每 6 小时再同步一次。关闭网页但保留托盘运行仍可更新。首页显示上次自动同步时间，偏好中可查看状态。桌面端核对账号和学期后，课表与考表可分别更新。某项为空时保留其历史记录，上一学期的安排不会当成本学期展示。登录状态暂时无法确认或发生网络故障时，自动检查间隔按 2、5、15、30、60 分钟逐步延长。网页收到网络恢复事件后会提前安排一次重试，两次尝试至少间隔 30 秒，服务空闲后按分钟检查。遇到验证、登录过期、HTTP 202 或账号切换时停止本轮，不用短间隔重试。登录过期请先重新登录。清除教务缓存会重置线路和开关。此功能无需开启托盘的成绩与公告检查。
 
@@ -603,14 +605,14 @@ npm ci
 npm run build
 python -m pip install pyinstaller==6.18.0 pywin32==311
 python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../release
-../release/uestc-campus-2.1.0-windows-x64-setup.exe --verify
+../release/uestc-campus-2.1.1-windows-x64-setup.exe --verify
 ```
 
 </details>
 
 ### Windows 内嵌窗口
 
-[v2.1.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.0) 提供 `uestc-campus-2.1.0-windows-x64-embedded.zip`。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
+[v2.1.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.1) 提供 `uestc-campus-2.1.1-windows-x64-embedded.zip`。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
 
 #### 从源码构建
 
@@ -651,7 +653,7 @@ npm run build
 
 `uestc --version` 只显示包版本，无法区分同版本号下的不同提交。先看[各平台版本](#各平台版本)，核对启动的是独立应用、全局安装的 `uestc` 还是仓库里的 `node dist/bin/uestc.js ui`。使用源码版时先关闭旧服务，再从刚构建的目录启动。旧的离线 HTML 需重新导出。
 
-v2.1.0 已包含「成绩 → 学业规划中心 → 智能规划」和新版全局搜索。若仍显示旧布局，请核对正在运行的安装目录，并重启对应设备上的应用。
+v2.1.1 已包含「成绩 → 学业规划中心 → 智能规划」和新版全局搜索。若仍显示旧布局，请核对正在运行的安装目录，并重启对应设备上的应用。
 
 **浏览器提示缺少访问令牌，或返回 401，怎么办？**
 

@@ -655,35 +655,45 @@ ${bootstrapCode}
         if ($('campusDesk').open) $('campusDesk').close();
         $('loginButton').click();
       }}));
-    } else if (e.kind === 'captcha') {
+    } else if (e.kind === 'captcha' || e.http202 === 'incomplete') {
       const vpn = e.message.includes('WebVPN');
-      if (!vpn && schoolPort && box === $('problem') && state.brief?.principal) {
-        const title = el('strong', { text:'教务系统需要验证' });
-        const message = el('span', { text:'学校暂未返回完整安排' + (e.message.includes('HTTP 202') ? '（HTTP 202）' : '') +
-          '。请在应用内完成验证，打开本学期的课表或考表，点右上角读取。' });
-        const course = el('button', { type:'button', className:'btn btn-primary', text:'验证并读取课表',
-          onclick:() => desk.openAcademicImport('schedule', false, true) });
-        const exam = el('button', { type:'button', className:'btn', text:'读取考表',
-          onclick:() => desk.openAcademicImport($('deskExamType').value === 'all' ? '1' : $('deskExamType').value) });
-        const actions = el('div', { className:'desk-flex' }, [course, exam]);
+      const incomplete = e.http202 === 'incomplete';
+      // A pending response is not a request for verification. Never repeat it
+      // or change the connection automatically. The user can opt into the
+      // phone's existing, interactive school flow for the current term.
+      if (!vpn && box === $('problem') && state.brief?.principal && $('phoneLogin') &&
+          !state.academic?.fixed && state.academic?.mode !== 'webvpn' && !e.otherTerm &&
+          (schoolPort || syncPort || incomplete)) {
+        const is202 = incomplete || e.message.includes('HTTP 202');
+        const title = el('strong', { text:(incomplete ? '教务同步未完成' : '教务系统需要验证') +
+          (is202 ? '（HTTP 202）' : '') });
+        const message = el('span', { text:incomplete
+          ? '未更新的安排保留原记录。可稍后重试，也可从学校网页手动导入。'
+          : '请在应用内完成学校验证，打开本学期的课表或考表，点右上角读取。' });
+        const actions = el('div', { className:'desk-flex school-actions' });
         if (syncPort) {
-          message.textContent = '完成一次学校验证后，应用打开时每 6 小时自动更新课表和考表。验证过期时会提醒你。';
-          if (e.message.includes('HTTP 202')) title.textContent += '（HTTP 202）';
-          course.textContent = '手动读取课表';
-          course.className = 'btn';
-          exam.textContent = '手动读取考表';
-          actions.classList.add('school-actions');
-          actions.prepend(el('button', {type:'button', className:'btn btn-primary', text:'验证并开启自动同步',
+          message.textContent = (incomplete ? '学校暂未返回完整数据，未更新的安排保留原记录。' : '') +
+            '用同一学号登录学校网页，成功后将同步本学期课表和考表，并在应用打开时每 6 小时更新。';
+          actions.append(el('button', {type:'button', className:'btn btn-primary',
+            text:incomplete ? '用教务网页同步' : '验证并开启自动同步',
             onclick:() => desk.syncPhone(true)}));
         }
+        actions.append(
+          el('button', { type:'button', className:syncPort ? 'btn' : 'btn btn-primary',
+            text:!schoolPort ? '从教务网页导入' : syncPort || incomplete ? '手动读取课表' : '验证并读取课表',
+            onclick:() => desk.openAcademicImport('schedule', false, !!schoolPort) })
+        );
+        if (schoolPort) actions.append(el('button', { type:'button', className:'btn',
+          text:syncPort || incomplete ? '手动读取考表' : '读取考表',
+          onclick:() => desk.openAcademicImport($('deskExamType').value === 'all' ? '1' : $('deskExamType').value) }));
         const hint = el('div', { className:'phone-academic-help' }, [title, message, actions]);
-        if (box.textContent.startsWith('教务同步未全部完成')) {
-          const detail = el('details', {}, [el('summary',{text:'部分项目未更新，查看详情'}),el('span',{text:box.textContent})]);
-          hint.append(detail);
+        if (box.textContent.startsWith('教务同步未全部完成') || box.dataset.module) {
+          hint.append(el('details', {}, [el('summary',{text:'查看未更新的项目'}),el('span',{text:box.textContent})]));
         }
         box.replaceChildren(hint);
         return;
       }
+      if (incomplete) return;
       box.append(' ', el('a', {
         href: vpn ? 'https://webvpn.uestc.edu.cn/' : 'https://eams.uestc.edu.cn/eams/login.action',
         text: vpn ? '打开学校 WebVPN' : '打开本科教务系统',
@@ -1234,6 +1244,7 @@ ${bootstrapCode}
     if (event.data === 'campus-sync') {
       syncPort?.close();
       syncPort = event.ports[0];
+      if (state.academic?.http202 === 'incomplete') desk?.autoSchoolStatus();
       setTimeout(() => desk?.dueSchoolSync(), 500);
     }
     if (event.data === 'campus-school') {
@@ -1858,7 +1869,9 @@ ${bootstrapCode}
       if (syncResult) desk.syncFeedback(syncResult);
       if (warning) {
         $('problem').textContent = warning;
-        if (syncResult?.http202 === 'verification') academicHelp($('problem'), {kind:'captcha',message:warning});
+        if (syncResult?.http202) academicHelp($('problem'), {
+          kind:syncResult.http202 === 'verification' ? 'captcha' : 'service', http202:syncResult.http202, message:warning
+        });
         $('problem').hidden = false;
       }
       if (type === 'refresh' && !data.local) await desk?.refreshMailbox();

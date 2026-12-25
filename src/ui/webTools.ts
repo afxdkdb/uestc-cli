@@ -101,8 +101,11 @@ export const webTools = String.raw`
     const notice = why ? [owner,info.completedAt,why].join('|') : '';
     if (!why && !info?.running) dismissedSchool = '';
     bar.hidden = !why || notice === dismissedSchool;
-    if (bar.hidden || bar.dataset.notice === notice) return;
-    bar.dataset.notice = notice;
+    const canUseWeb = !!(info?.http202 === 'incomplete' && owner && syncPort && !info.fixed &&
+      (info.selected || info.mode) !== 'webvpn');
+    const display = notice + '|' + canUseWeb;
+    if (bar.hidden || bar.dataset.notice === display) return;
+    bar.dataset.notice = display;
     const needsCheck = info.http202 === 'verification' || (!info.http202 && why.includes('学校要求安全验证'));
     bar.replaceChildren(node('strong', needsCheck ? '教务自动同步需要验证' : '教务自动同步未完成'),
       node('span', why), node('span', '课表 ' + fmt(stamps.schedule) + ' · 考表 ' + fmt(stamps.exams)));
@@ -110,6 +113,8 @@ export const webTools = String.raw`
       const vpn = (info.selected || info.mode) === 'webvpn';
       academicHelp(bar,{kind:'captcha',message:vpn ? 'WebVPN' : '直连'});
       bar.append(btn('从教务网页导入', () => openAcademicImport('schedule',vpn)));
+    } else if (canUseWeb) {
+      bar.append(btn('用教务网页同步', () => syncPhone(true), 'primary'));
     }
     bar.append(btn('同步设置', () => open('settings')), btn('收起', () => {
       dismissedSchool = notice;
