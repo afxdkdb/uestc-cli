@@ -23,6 +23,8 @@
 | iOS 17+ | [未签名 IPA](https://github.com/itknow666/uestc-cli/releases/download/v2.2.1/Campus-unsigned.ipa) | ARM64 真机。请按 [iOS 说明](scripts/ios/README.md)为主应用和小组件签名 |
 | 其他支持 Node.js 的电脑 | [命令行包](https://github.com/itknow666/uestc-cli/releases/download/v2.2.1/uestc-cli-2.2.1.tgz) | 见[使用 GitHub 发布包](#使用-github-发布包) |
 
+**HarmonyOS 7 开发版**　已提供[独立 HAP 工程和真机签名步骤](scripts/harmony/README.md)。共用新版移动界面和偏好设置。此适配位于主分支，未包含在上表 v2.2.1 正式版附件中。
+
 **下载校验**　Android 请使用 [APK 独立校验文件](https://github.com/itknow666/uestc-cli/releases/download/v2.2.1/uestc-campus-android.apk.sha256)，其余下载使用 [SHA256SUMS.txt](https://github.com/itknow666/uestc-cli/releases/download/v2.2.1/SHA256SUMS.txt)。更新前建议在「偏好 → 个人数据中心」备份重要记录。
 
 宽屏可用侧栏，手机用底部导航。各平台的原生提醒和快捷方式见下方说明。各设备默认独立保存记录，可自行开启加密同步或通过「加密备份与恢复」手动迁移。
@@ -151,6 +153,8 @@ node dist/bin/uestc.js ui
 - **全局安装**　如需在任意目录使用 `uestc`，构建后运行 `npm pack`，再用 `npm install -g ./uestc-cli-2.2.1.tgz` 安装。文件名以 `npm pack` 输出为准。已有独立应用仍会运行其内置版本。
 
 ### 手机独立应用
+
+**HarmonyOS 7**　使用 [DevEco Studio 工程](scripts/harmony/README.md)生成并签名安装 ARM64 HAP，安装后点击桌面图标即可独立启动。未签名包不能直接安装到真机。设备实测及鸿蒙专属系统功能的接入范围见工程说明。
 
 **华为 HarmonyOS 4.2.0 和 Android**　从 [v2.2.1 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.1) 下载 `uestc-campus-android.apk`。最低要求为 Android API 26，设备需支持安装 APK。仅支持原生鸿蒙应用的设备无法使用此包。安装后点击「成电校园」，选择账号登录或微信扫码，无需 Termux 或电脑。
 

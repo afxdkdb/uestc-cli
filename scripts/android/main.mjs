@@ -41,7 +41,7 @@ async function start() {
   // Reuse the origin for WebView preferences, never connect to an occupied port.
   const saved = fs.existsSync(portFile) ? Number(fs.readFileSync(portFile, 'utf8')) : 0;
   const port = Number.isInteger(saved) && saved >= 1024 && saved <= 65535 ? saved : 0;
-  const mobile = process.argv[2] ? { ios: true } : { android: true };
+  const mobile = process.argv[3] === 'harmony' ? { harmony: true } : process.argv[2] ? { ios: true } : { android: true };
   const server = await startUiServer(deps, { port, mobileVault, ...mobile }).catch((err) => {
     if (err.code !== 'EADDRINUSE' || !port) throw err;
     return startUiServer(deps, { port: 0, mobileVault, ...mobile });

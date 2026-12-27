@@ -1,0 +1,5 @@
+{
+  "name": "entry",
+  "version": "2.2.1",
+  "dependencies": {"libcampus.so":"file:./src/main/cpp/types/libcampus"}
+}

@@ -27,11 +27,12 @@ test('release bundle starts in each mobile mode without an account or a source t
     }
     const bridge = new Script(fs.readFileSync(path.join(mobile,'Bridge.js'),'utf8'));
     assert.equal(bridge.runInNewContext({ window: { top:null } }),false);
-    for (const target of ['android','ios']) {
-      const home = target === 'android' ? mobile : path.join(dir,'private');
-      if (target === 'ios') fs.mkdirSync(home);
+    for (const target of ['android','ios','harmony']) {
+      const home = target === 'android' ? mobile : path.join(dir,target);
+      if (target !== 'android') fs.mkdirSync(home);
       const ready = path.join(home,'ready');
-      const proc = spawn(process.execPath, [main,...(target === 'ios' ? [home] : [])],
+      const args = target === 'harmony' ? [main,home,'harmony'] : target === 'ios' ? [main,home] : [main];
+      const proc = spawn(process.execPath, args,
         {cwd:dir, windowsHide:true, stdio:'ignore'});
       const closed = once(proc, 'close');
       try {
@@ -45,6 +46,9 @@ test('release bundle starts in each mobile mode without an account or a source t
         assert.equal((await fetch(base)).status,401);
         const page = await (await fetch(base,{headers})).text();
         assert.ok(page.includes('id="phoneLogin"') && !page.includes(headers.cookie));
+        const about = await (await fetch(base + '/api/desktop/about',{headers})).json() as {data:{platform:string;channel:string}};
+        assert.equal(about.data.platform, target);
+        if (target === 'harmony') assert.equal(about.data.channel, 'HarmonyOS 应用');
         const result = await (await fetch(base + '/api/session',{headers})).json() as {data:{health:string}};
         assert.equal(result.data.health,'signed-out');
         const post = base + '/api/login/account';

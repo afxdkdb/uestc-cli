@@ -5,7 +5,7 @@ import { courseLibrary } from './courseLibrary.js';
 import { CLI_VERSION } from '../cli/help.js';
 import type { SavedAssistant } from './assistant.js';
 
-export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' = 'desktop') {
+export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'harmony' | 'web' = 'desktop') {
   const native = platform === 'desktop';
   const purpose = native ? 'vault' : 'workspace';
   let key = '',
@@ -54,7 +54,7 @@ export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' =
           courseLibrary: true,
           ...(trayHost ? { trayHost, trayNotifications: trayHost === 'linux' && process.env.UESTC_CAMPUS_NOTIFY === '1' } : {}),
           channel: trayHost === 'linux' ? 'Linux 桌面版' : trayHost === 'darwin' ? 'macOS 菜单栏版' :
-            { android: 'Android 应用', ios: 'iOS 应用', web: '本机网页版' }[platform],
+            { android: 'Android 应用', ios: 'iOS 应用', harmony: 'HarmonyOS 应用', web: '本机网页版' }[platform],
         };
       const build = process.env.UESTC_DESKTOP_BUILD || '';
       return {
