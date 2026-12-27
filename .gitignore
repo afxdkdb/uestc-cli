@@ -21,3 +21,15 @@ scripts/ios/build/
 *.p12
 *.ipa
 **/xcuserdata/
+
+# DevEco outputs, device-specific signing and local settings
+scripts/harmony/build/
+scripts/harmony/**/.hvigor/
+scripts/harmony/**/.idea/
+scripts/harmony/**/oh_modules/
+scripts/harmony/**/local.properties
+scripts/harmony/**/oh-package-lock.json5
+*.hap
+*.hsp
+*.p7b
+*.csr

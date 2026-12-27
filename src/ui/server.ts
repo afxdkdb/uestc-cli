@@ -340,13 +340,13 @@ export function openUrlInDefaultBrowser(url: string): void {
 
 export async function startUiServer(
   deps: UiServerDeps,
-  options: { port?: number; desktop?: ReturnType<typeof desktopChannel>; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean; mobileVault?: ReturnType<typeof import('./mobileVault.js').createMobileVault> } = {}
+  options: { port?: number; desktop?: ReturnType<typeof desktopChannel>; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean; harmony?: boolean; mobileVault?: ReturnType<typeof import('./mobileVault.js').createMobileVault> } = {}
 ): Promise<StartedUiServer> {
   let syncInFlight = false;
   let backgroundBusy = false;
-  const mobile = options.android || options.ios;
+  const mobile = options.android || options.ios || options.harmony;
   const sessions = localSessions(!!mobile);
-  const device = options.desktop || desktopChannel(options.android ? 'android' : options.ios ? 'ios' : 'web');
+  const device = options.desktop || desktopChannel(options.android ? 'android' : options.ios ? 'ios' : options.harmony ? 'harmony' : 'web');
   // Mobile verification uses the native direct EAMS session.
   const academicAccess = createAcademicAccess(deps, !mobile);
   deps = { ...deps, academicAccess };

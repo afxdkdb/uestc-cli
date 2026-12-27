@@ -309,7 +309,7 @@ it('keeps the latest grade notification scoped to the active account', () => {
 });
 
 it('backs up portable preferences daily, rejects stale writes and deletes only a selected snapshot', () => {
-  for (const platform of ['android', 'ios', 'web'] as const) {
+  for (const platform of ['android', 'ios', 'harmony', 'web'] as const) {
     const base = mkdtempSync(join(tmpdir(), 'campus-portable-'));
     try {
       const store = new ConfigStore(base);
