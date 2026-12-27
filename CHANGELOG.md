@@ -4,6 +4,8 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+## [2.1.4] - 2026-12-27
+
 - WebDAV 可选自动同步、加密记住连接、冲突暂停和手动恢复。
 - iOS 新增 WidgetKit 小、中、大号组件和共享快照隐私控制。
 - 「约自习」支持 WebRTC 实时投票、共享清单、确定时间及添加个人日程。
