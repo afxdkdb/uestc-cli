@@ -48,10 +48,12 @@ export const planner = String.raw`
       }
       active.push(e);
     }
+    if ($('phoneLogin')) scheduleMobileWidgets();
   }
   function remaining(e) {
     if (!e.from || e.done) return '';
     const delta = Math.ceil((when(e.date, e.from) - Date.now()) / 60000);
+    if (delta <= 0 && e.kind === '作业') return '已逾期';
     if (delta <= 0) return e.to && when(e.date, e.to) > Date.now() ? '进行中' : e.id ? '已逾期' : '已结束';
     return delta >= 1440
       ? '还有 ' + Math.floor(delta / 1440) + ' 天 ' + Math.floor((delta % 1440) / 60) + ' 小时'
@@ -81,7 +83,7 @@ export const planner = String.raw`
         'SUMMARY:' + esc(e.name),
         'LOCATION:' + esc(e.place)
       );
-      if (e.from) lines.push('DTSTART:' + stamp(when(e.date, e.from)), 'DTEND:' + stamp(when(e.date, e.to)));
+      if (e.from) lines.push('DTSTART:' + stamp(when(e.date, e.from)), 'DTEND:' + stamp(e.from===e.to ? when(e.date,e.from)+60000 : when(e.date, e.to)));
       else lines.push('DTSTART;VALUE=DATE:' + e.date.replaceAll('-', ''));
       if (e.from && prefs.reminders) {
         const offsets =
@@ -117,6 +119,9 @@ export const planner = String.raw`
     );
     const place = inp('text', e.place || '', { maxlength: 100, placeholder: '选填' });
     const error = node('div', '', 'desk-error');
+    const fixDeadline = () => { if(kind.value==='作业' && from.value >= to.value) to.value=from.value; };
+    from.onchange=kind.onchange=fixDeadline;
+    fixDeadline();
     const submit = btn(
       '保存日程',
       () => {
@@ -126,7 +131,7 @@ export const planner = String.raw`
           !date.validity.valid ||
           !from.value ||
           !to.value ||
-          from.value >= to.value
+          from.value > to.value || (from.value === to.value && kind.value !== '作业')
         ) {
           error.textContent = '请填写名称、日期和时间，结束时间须晚于开始时间。';
           return;
@@ -157,7 +162,7 @@ export const planner = String.raw`
     form.append(
       node('strong', e.id ? '编辑日程' : '添加日程'),
       flex(label('名称', name), label('类型', kind), label('地点', place)),
-      flex(label('日期', date), label('开始 / 截止', from), label('结束', to)),
+      flex(label('日期', date), label('开始（作业为截止时间）', from), label('结束', to)),
       error,
       flex(
         submit,
@@ -444,6 +449,7 @@ export const planner = String.raw`
   }
   function todayStrip() {
     examBanner();
+    renderIntelligence();
     if (calendarView && termToday) renderTermExams();
     const strip = $('nowStrip'),
       t = state.brief.term;

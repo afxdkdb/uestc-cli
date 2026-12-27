@@ -1,5 +1,6 @@
 """Per-user Windows standalone setup. The script/npm launcher never imports this module."""
 import argparse
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,8 @@ KEY = r'Software\UestcCampus'
 DEFAULT = Path(os.environ['LOCALAPPDATA']) / 'Programs' / 'UestcCampus'
 MARKER = 'managed.txt'
 PORTABLE = 'portable-data.txt'
+CUSTOM = 'campus-data-path.txt'
+MIB = 1024 ** 2
 PROGRAM = 'Campus.exe'
 DESKTOP_LINK = '成电校园（独立版）.lnk'
 STARTUP_LINK = 'UESTC Campus Tray.lnk'
@@ -94,12 +97,116 @@ def portable(folder):
     return bool(folder and plain(folder / PORTABLE).is_file())
 
 
+def shared_folder():
+    return Path(os.environ.get('APPDATA') or Path.home() / 'AppData/Roaming') / 'uestc-cli'
+
+
+def data_path(folder, value):
+    path = directory(value) if value else plain(folder / 'data')
+    if path != folder / 'data' and (path == folder or path in folder.parents or folder in path.parents):
+        raise RuntimeError('独立数据目录请与安装目录分开，或使用默认 data 子目录。')
+    shared = shared_folder()
+    if path == shared or shared in path.parents or path in shared.parents:
+        raise RuntimeError('请选择独立文件夹，不要与命令行配置共用目录。')
+    return path
+
+
+def data_location(folder):
+    if not portable(folder):
+        return None
+    marker = plain(folder / CUSTOM)
+    if not marker.exists():
+        return plain(folder / 'data')
+    if not marker.is_file() or marker.stat().st_size > 1024:
+        raise RuntimeError('无法读取独立数据目录。')
+    return data_path(folder, marker.read_text('utf-8'))
+
+
+def data_plan(folder, old, local_data, migrate, custom):
+    retained = not old and marked(folder) and portable(folder)
+    if (portable(old) or (marked(folder) and portable(folder))) and not local_data:
+        raise RuntimeError('升级时请保留独立数据模式。')
+    if not local_data:
+        if custom:
+            raise RuntimeError('自选目录需要启用独立数据模式。')
+        return None, None
+    previous = data_location(old or folder) if old or retained else None
+    if custom is None and previous and previous != (old or folder) / 'data':
+        custom = str(previous)
+    target = data_path(folder, custom)
+    if old and not previous and migrate:
+        # Explicit switch to dedicated storage. Do not copy arbitrary CLI files or a custom CLI directory.
+        shared = shared_folder()
+        if os.environ.get('UESTC_CLI_CONFIG_DIR') and Path(os.environ['UESTC_CLI_CONFIG_DIR']) != shared:
+            raise RuntimeError('已设置外部配置目录，请先备份并恢复默认目录后再迁移。')
+        if shared.is_dir():
+            previous = directory(shared)
+    if previous == target and old != folder and old and not migrate:
+        raise RuntimeError('两个独立安装不能共用独立数据，请启用迁移或选择新的数据目录。')
+    if previous and previous != target:
+        if previous in target.parents or target in previous.parents:
+            raise RuntimeError('两个数据目录不能互相包含。')
+        if old and target != folder / 'data' and (old == target or old in target.parents or target in old.parents):
+            raise RuntimeError('请选择原安装目录以外的数据目录。')
+    if previous and not previous.is_dir() and previous != (old or folder) / 'data':
+        raise RuntimeError('原数据目录不可用，请检查磁盘连接。')
+    if previous and old and folder != old and (previous == folder or previous in folder.parents or folder in previous.parents):
+        raise RuntimeError('新程序目录不能与原数据目录重叠。')
+    if previous != target and target.exists() and any(target.iterdir()):
+        raise RuntimeError('请选择空数据目录，避免覆盖历史记录。')
+    return previous if migrate and previous != target else None, target
+
+
+def tree_size(path):
+    if not plain(path).exists():
+        return 0
+    if path.is_dir():
+        return sum(tree_size(item) for item in path.iterdir())
+    return path.stat().st_size
+
+
+def migration_files(folder, old, migrate):
+    if old and old != folder and migrate:
+        return [plain(item) for item in old.iterdir() if TRAY_FILE.fullmatch(item.name)]
+    return []
+
+
+def check_space(source, folder, files, previous, target):
+    # The old executable is backed up by same-volume rename.
+    program = source.stat().st_size
+    settings = sum(tree_size(file) for file in files)
+    size = (sum(tree_size(f) for f in profile_files(previous)) if previous == shared_folder()
+            else tree_size(previous) if previous else 0)
+    needed = {folder.anchor: program + settings + MIB}
+    if target:
+        needed[target.anchor] = needed.get(target.anchor, 0) + size + MIB
+    details = []
+    for drive, required in needed.items():
+        free = shutil.disk_usage(drive).free
+        if free < required:
+            raise RuntimeError(f'{drive} 空间不足，需 {required/MIB:.1f} MB，可用 {free/MIB:.1f} MB。')
+        details.append(f'{drive[:2]} 需 {required/MIB:.1f} MB，可用 {free/MIB/1024:.1f} GB')
+    return f'程序 {program/MIB:.1f} MB · 迁移 {(settings+size)/MIB:.1f} MB\n' + '   '.join(details)
+
+
+def check_installed(path):
+    try:
+        subprocess.run([str(path), '--health-check'], cwd=path.parent, check=True, timeout=60,
+                       env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1'),
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError('新版本的本机启动检查失败，已取消安装并回退。') from exc
+
+
 def configure_runtime(exe):
     """Bind the tray and its Node children (including logout) to this installation."""
     if exe.name.lower() != PROGRAM.lower() or not managed(directory(exe.parent)):
         raise RuntimeError('请先运行安装程序，再通过桌面快捷方式启动。')
     if portable(exe.parent):
-        os.environ['UESTC_CLI_CONFIG_DIR'] = str(plain(exe.parent / 'data'))
+        data = data_location(exe.parent)
+        if data != exe.parent / 'data' and not data.is_dir():
+            raise RuntimeError('独立数据目录不可用，请检查磁盘连接。')
+        os.environ['UESTC_CLI_CONFIG_DIR'] = str(data)
     return exe.parent
 
 
@@ -205,13 +312,14 @@ class Changes:
                     pass
 
 
-def install(source, value, old, shortcut, local_data, migrate, progress):
+def install(source, value, old, shortcut, local_data, migrate, progress, custom=None, probe=None):
     folder = validate(value, old, source)
     moving = old and old != folder
     if old:
         check_closed(old)
-    if (old and local_data != portable(old)) or (not local_data and marked(folder) and portable(folder)):
-        raise RuntimeError('更新和迁移时请沿用原有数据位置。')
+    previous, data = data_plan(folder, old, local_data, migrate, custom)
+    files = migration_files(folder, old, migrate)
+    check_space(source, folder, files, previous, data)
     shell = Dispatch('WScript.Shell')
     desktop, startup = shortcut_targets(shell)
     owned = owns_link(shell, desktop, old)
@@ -219,26 +327,49 @@ def install(source, value, old, shortcut, local_data, migrate, progress):
         raise RuntimeError('桌面已有其他同名快捷方式，请取消创建或先重命名。')
     autostart = owns_link(shell, startup, old)
     folder.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(folder).free < source.stat().st_size + 1024 * 1024:
-        raise RuntimeError('目标磁盘可用空间不足。')
-    with tempfile.TemporaryDirectory(dir=folder, prefix='.campus-install-') as temp, Changes() as tx:
+    with tempfile.TemporaryDirectory(dir=folder, prefix='.campus-install-') as temp, ExitStack() as stack, Changes() as tx:
         stage = Path(temp)
         progress('正在复制程序…')
         shutil.copyfile(source, stage / PROGRAM)
         (stage / MARKER).write_text('uestc-cli', encoding='ascii')
-        if moving and migrate:
-            progress('正在迁移桌面设置和独立数据…')
-            for entry in old.iterdir():
-                if TRAY_FILE.fullmatch(entry.name) or (local_data and entry.name == 'data'):
-                    dest = plain(folder / entry.name)
-                    if dest.exists():
-                        raise RuntimeError('新目录中已有保留的配置，请选择空文件夹。')
-                    copy_data(entry, stage / entry.name)
-        if local_data:
-            plain(folder / 'data')
+        for entry in files:
+            if plain(folder / entry.name).exists():
+                raise RuntimeError('新目录中已有保留的配置，请选择空文件夹。')
+            copy_data(entry, stage / entry.name)
+        if data:
             (stage / PORTABLE).write_text('1', encoding='ascii')
+            if data != folder / 'data':
+                (stage / CUSTOM).write_text(str(data), encoding='utf-8')
+            elif (folder / CUSTOM).exists():
+                tx.replace(folder / CUSTOM)
+            if previous and previous.is_dir():
+                progress('正在迁移独立数据，原记录会保留…')
+                data.parent.mkdir(parents=True, exist_ok=True)
+                scratch = stack.enter_context(tempfile.TemporaryDirectory(dir=data.parent, prefix='.campus-data-'))
+                staged = Path(scratch) / 'data'
+                if previous == shared_folder():
+                    staged.mkdir()
+                    for entry in profile_files(previous):
+                        destination = staged / entry.relative_to(previous)
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        copy_data(entry, destination)
+                else:
+                    copy_data(previous, staged)
+                if data.exists():
+                    if any(data.iterdir()):
+                        raise RuntimeError('目标数据目录已被占用。')
+                    for item in list(staged.iterdir()):
+                        tx.replace(data / item.name, item)
+                else:
+                    tx.replace(data, staged)
+            elif data != folder / 'data':
+                data.mkdir(parents=True, exist_ok=True)
+        progress('正在备份旧版并替换程序…' if old else '正在写入程序…')
         for item in list(stage.iterdir()):
             tx.replace(folder / item.name, item)
+        if probe:
+            progress('正在启动隔离控制台并检查运行状态…')
+            probe(folder / PROGRAM)
         progress('正在更新快捷方式…')
         if shortcut or owned:
             tx.replace(desktop)
@@ -253,13 +384,37 @@ def install(source, value, old, shortcut, local_data, migrate, progress):
     return folder
 
 
-def uninstall(folder):
+# Purge only known campus files. Never recursively delete a user-selected tree.
+PROFILE_FILE = re.compile(r'(?:local\.key|session\.enc\.json|power_history\.json|academic_cache\.enc\.json|'
+                          r'(?:watch|vault|history|assistant|workspace|selection|local-plan)-[0-9a-f]{64}\.enc\.json)')
+
+
+def profile_files(folder):
+    if folder and plain(folder).is_dir():
+        for item in folder.iterdir():
+            if PROFILE_FILE.fullmatch(item.name) and plain(item).is_file():
+                yield item
+            elif re.fullmatch(r'account-campus\d+', item.name) and plain(item).is_dir():
+                yield from profile_files(item)
+
+
+def uninstall(folder, purge=False):
     if not folder or not managed(directory(folder)):
         raise RuntimeError('未检测到可卸载的独立版。')
     check_closed(folder)
     shell = Dispatch('WScript.Shell')
     with Changes() as tx:
         tx.replace(folder / PROGRAM)
+        if purge:
+            data = data_location(folder)
+            for file in list(profile_files(data)):
+                tx.replace(file)
+            keep_key = (not data or shared_folder().is_dir()) and plain(folder / 'desktop-key.bin').is_file()
+            for entry in list(folder.iterdir()):
+                if keep_key and entry.name in ('desktop-key.bin', MARKER):
+                    continue  # Allow reinstall to recover the device key used by shared encrypted records.
+                if TRAY_FILE.fullmatch(entry.name) or entry.name in (PORTABLE, CUSTOM, MARKER):
+                    tx.replace(entry)
         for link in shortcut_targets(shell):
             if owns_link(shell, link, folder):
                 tx.replace(link)
@@ -276,6 +431,8 @@ def start_program(path, *args):
 def options(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument('--install-dir')
+    parser.add_argument('--data-dir')
+    parser.add_argument('--repair', action='store_true')
     parser.add_argument('--silent', action='store_true')
     parser.add_argument('--uninstall', action='store_true')
     parser.add_argument('--no-shortcut', action='store_true')
@@ -296,6 +453,8 @@ def run_setup(source, version, icon, palette, verify, lookup, argv, crest):
     args = options(argv)
     old = detect()
     folder = directory(args.install_dir) if args.install_dir is not None else old or DEFAULT
+    if args.repair and (not old or folder != old or args.uninstall or args.data_dir):
+        raise RuntimeError('修复安装仅适用于已有安装目录，请勿同时迁移或卸载。')
     if args.uninstall:
         if not args.silent:
             from tkinter import messagebox
@@ -308,21 +467,30 @@ def run_setup(source, version, icon, palette, verify, lookup, argv, crest):
         shell = Dispatch('WScript.Shell')
         shortcut = owns_link(shell, shortcut_targets(shell)[0], old)
     local_data = args.local_data if args.local_data is not None else portable(old or folder)
+    if args.data_dir is not None:
+        if not args.data_dir.strip() or args.local_data is False:
+            raise RuntimeError('请指定有效的独立数据目录。')
+        local_data = True
     if args.silent:
         verify()
-        install(source, args.install_dir or folder, old, shortcut, local_data, not args.no_migrate, lambda _: None)
+        install(source, args.install_dir or folder, old, shortcut, local_data, not args.no_migrate, lambda _: None,
+                args.data_dir, check_installed)
         return
     wizard = Wizard(source, version, icon, palette, verify, lookup, old, args.install_dir or folder,
-                    shortcut, local_data, not args.no_migrate, crest)
+                    shortcut, local_data, not args.no_migrate, crest, check_installed)
+    if args.data_dir:
+        wizard.custom.set(args.data_dir)
     wizard.root.mainloop()
 
 
 class Wizard:
-    def __init__(self, source, version, icon, palette, verify, lookup, old, folder, shortcut, local_data, migrate, crest):
+    def __init__(self, source, version, icon, palette, verify, lookup, old, folder, shortcut, local_data, migrate, crest, probe=None):
         import tkinter as tk
         from tkinter import ttk
         import queue
         self.source, self.old, self.verify, self.lookup = source, old, verify, lookup
+        self.probe = probe
+        self.purge = False
         self.events = queue.Queue()
         self.busy = False
         self.checking = False
@@ -340,6 +508,8 @@ class Wizard:
         self.shortcut = tk.BooleanVar(root, shortcut)
         self.local_data = tk.BooleanVar(root, local_data)
         self.migrate = tk.BooleanVar(root, migrate)
+        saved = data_location(old or Path(folder)) if old or marked(Path(folder)) else None
+        self.custom = tk.StringVar(root, str(saved) if saved and saved != Path(old or folder) / 'data' else '')
         self.controls = []
 
         def label(parent, value, size=10, color='text', bold=False, **kwargs):
@@ -397,7 +567,16 @@ class Wizard:
             self.controls.append(box)
             return box
         option('创建桌面快捷方式', self.shortcut)
-        self.portable_box = option('将独立版账号配置和缓存保存在安装目录的 data 文件夹', self.local_data)
+        self.portable_box = option('独立数据目录（留空使用安装目录下的 data）', self.local_data)
+        field = tk.Frame(body, bg=c['bg'])
+        field.pack(fill='x', pady='3p')
+        self.pick_data = button(field, '选择数据目录', self.browse_data)
+        self.pick_data.pack(side='right', padx=(6, 0))
+        self.data_entry = tk.Entry(field, textvariable=self.custom, relief='flat', bd=0, highlightthickness=1,
+                                   highlightbackground=c['rule'], highlightcolor=c['action'], font=('Segoe UI', 10),
+                                   fg=c['text'], bg=c['soft'], insertbackground=c['text'])
+        self.data_entry.pack(side='left', expand=True, fill='both', ipady='3p')
+        self.controls.append(self.data_entry)
         if old:
             self.move_box = option('换盘时迁移设置和独立数据，移除旧版程序', self.migrate)
         self.detail = label(body, '', 9, 'sub', wraplength='340p')
@@ -414,6 +593,7 @@ class Wizard:
         button(foot, '取消', self.close).pack(side='right', padx='7p')
         self.path.trace_add('write', self.changed)
         self.local_data.trace_add('write', self.changed)
+        self.custom.trace_add('write', self.changed)
         self.migrate.trace_add('write', self.changed)
         self.changed()
         root.update_idletasks()
@@ -445,12 +625,19 @@ class Wizard:
                 pass  # Let changed() display the path error in the window.
             self.path.set(str(folder))
 
+    def browse_data(self):
+        from tkinter import filedialog
+        path = filedialog.askdirectory(parent=self.root, title='选择空数据目录')
+        if path:
+            self.custom.set(path)
+
     def changed(self, *_):
         if self.busy:
             return
         self.status.config(text='', fg=self.colors['sub'])
-        self.portable_box.config(state='disabled' if self.old else 'normal')
-        self.detail.config(text=('升级将沿用数据位置，卸载时保留个人数据。' if self.old else
+        self.portable_box.config(state='disabled' if portable(self.old) else 'normal')
+        self.detail.config(text=('会复制已识别的共享账号及配置，原文件保留。' if self.old and not portable(self.old) and self.local_data.get() else
+                                 '独立数据可迁移到其他空目录，原记录将保留。' if self.old and self.local_data.get() else
                                  '此模式与命令行配置分开。请使用仅自己可访问的文件夹。' if self.local_data.get() else
                                  '默认使用当前 Windows 用户的校园配置，无需管理员权限。'))
         try:
@@ -461,17 +648,18 @@ class Wizard:
                     self.local_data.set(True)
                 self.portable_box.config(state='disabled')
                 self.detail.config(text='检测到此前保留的独立数据，重新安装后会继续使用。')
+            for control in (self.data_entry, self.pick_data):
+                control.config(state='normal' if self.local_data.get() else 'disabled')
             if self.old:
                 self.move_box.config(state='normal' if moving else 'disabled')
+            custom = self.custom.get() if self.local_data.get() else None
+            previous, data = data_plan(folder, self.old, self.local_data.get(), not moving or self.migrate.get(), custom)
+            files = migration_files(folder, self.old, self.migrate.get())
             self.apply.config(state='normal', text='迁移并安装' if moving and self.migrate.get() else
-                              '更新安装' if folder == self.old else '开始安装')
+                              '迁移数据并安装' if previous else '修复 / 更新安装' if folder == self.old else '开始安装')
             hint = '请先退出独立版托盘，原目录的个人数据会保留。' if self.old else '可安装到其他盘，请选择空文件夹。'
             self.hint.config(text=hint, fg=self.colors['sub'])
-            free = shutil.disk_usage(folder.anchor).free
-            size = self.source.stat().st_size
-            self.status.config(text=f'程序大小  {size / 1024**2:.1f} MB     ·     {folder.drive}  可用  {free / 1024**3:.1f} GB')
-            if free < size + 1024**2:
-                raise RuntimeError('目标磁盘可用空间不足。')
+            self.status.config(text=check_space(self.source, folder, files, previous, data))
         except (OSError, RuntimeError) as exc:
             self.apply.config(state='disabled', text='开始安装')
             self.hint.config(text=str(exc) if isinstance(exc, RuntimeError) else '无法访问此路径。',
@@ -491,17 +679,29 @@ class Wizard:
     def submit(self):
         if self.busy or self.apply['state'] == 'disabled':
             return
-        args = (self.source, self.path.get(), self.old, self.shortcut.get(), self.local_data.get(), self.migrate.get())
+        migrate = self.migrate.get() or Path(self.path.get()) == self.old
+        args = (self.source, self.path.get(), self.old, self.shortcut.get(), self.local_data.get(), migrate)
+        custom = self.custom.get() if self.local_data.get() else None
         def work():
             self.verify()
-            return install(*args, lambda text: self.events.put(('status', text)))
+            return install(*args, lambda text: self.events.put(('status', text)), custom, self.probe)
         self.start('正在验证安装包…', work)
 
     def remove(self):
         from tkinter import messagebox
-        if messagebox.askyesno('卸载成电校园', f'卸载 {self.old} 中的独立版？\n账号、缓存和个人设置将保留。',
-                               parent=self.root, default='no'):
-            self.start('正在卸载独立版…', lambda: uninstall(self.old))
+        if self.busy:
+            return
+        keep = messagebox.askyesnocancel('卸载成电校园', f'从 {self.old} 卸载独立版。\n\n是否保留个人数据？\n'
+                                         '选“是”可在重新安装后继续使用。取消将退出卸载。',
+                                         parent=self.root, default='yes')
+        if keep is None:
+            return
+        if not keep and not messagebox.askyesno('确认清理', '清除本机独立版账号、缓存与托盘设置？此操作无法撤销。\n'
+                                                 '不会删除命令行共享目录、浏览器数据、其他文件或旧目录副本。',
+                                                 parent=self.root, default='no'):
+            return
+        self.purge = not keep
+        self.start('正在卸载独立版…', lambda: uninstall(self.old, self.purge))
 
     def start(self, text, work):
         import threading
@@ -552,7 +752,7 @@ class Wizard:
             elif key == 'done':
                 self.progress.stop()
                 if not value:
-                    messagebox.showinfo('卸载完成', '独立版已卸载，个人数据已保留。', parent=self.root)
+                    messagebox.showinfo('卸载完成', '独立版和独立配置已清理。' if self.purge else '独立版已卸载，个人数据已保留。', parent=self.root)
                 elif messagebox.askyesno('安装完成', f'已安装到 {value}\n\n现在打开成电校园？', parent=self.root):
                     try:
                         start_program(value / PROGRAM, '--run')

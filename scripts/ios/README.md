@@ -4,7 +4,7 @@
 
 ## 使用 Windows 和 iPhone 安装
 
-[v2.1.2 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.2) 提供 ARM64 真机包 `Campus-unsigned.ipa` 和 SHA-256 校验文件。**IPA 尚未签名，不能直接在 Safari 点开安装**。要在自己的设备上测试，需用自己的 Apple 账户签名。请勿向项目维护者、聊天窗口或在线代签网站发送密码、验证码或证书。
+[v2.1.3 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.3) 提供 ARM64 真机包 `Campus-unsigned.ipa` 和 SHA-256 校验文件。**IPA 尚未签名，不能直接在 Safari 点开安装**。要在自己的设备上测试，需用自己的 Apple 账户签名。请勿向项目维护者、聊天窗口或在线代签网站发送密码、验证码或证书。
 
 1. 在 Windows 上按 [AltStore Classic 官方 Windows 说明](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) 安装所需的 iTunes 和 AltServer。AltStore Classic 是可选的第三方工具，使用前请自行核实来源并阅读它的账户说明。
 2. 用数据线连接 iPhone，按提示信任电脑。运行 AltServer，在系统托盘点「Install AltStore」并选择自己的 iPhone。按工具提示在本机登录 Apple 账户。在手机上按系统要求信任自己的开发者身份并开启开发者模式。
@@ -19,6 +19,7 @@
 - 直连暂未返回完整数据（HTTP 202）时，可在首页点「用教务网页同步」。学校明确要求验证时，点「偏好 → 验证并开启自动同步」，在应用内完成同一学号的学校验证。验证有效时，前台每 6 小时更新本学期课表和考表，回到前台补同步。失效时需重新验证。可查看同步进度，点「停止同步」取消，在当前学校页面点「重新同步」重试。单步停滞 15 秒或整轮达到 48 秒会停止读取并保留原记录。保留手动读取和文件导入。
 - 导出时选择「文件」中的目标位置，支持 Excel、CSV、ICS、PNG、JSON，单次最多 8 MB。外部 HTTPS 链接交给系统打开。
 - 仅监听手机本机回环地址。Node 在应用进程内运行，数据写入私有的 Application Support 目录并排除系统备份。校方页面按账号使用独立的 WebKit 存储空间，不向网页提供原生消息接口。切到后台时遮挡应用预览。没有系统常驻后台任务。
+- 可在「偏好 → 手机提醒与隐私」开启系统定时提醒并允许通知。按北京时间预约未来 7 天内最早 60 个课程、考试和日程提醒时点，遵循提前量和免打扰设置，通知不含课名和地点。修改安排会更新计划，关闭时取消。建议每天打开应用补充计划。iOS 版暂不提供 Android 桌面小组件。
 
 应用内登录成功后会更换本地会话。发行构建关闭网页检查，使用与 Android 相同的压缩运行文件，不包含源码映射。签名仍需由使用者或发行者单独完成。
 

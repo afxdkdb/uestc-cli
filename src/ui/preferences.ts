@@ -200,6 +200,7 @@ export const preferences = String.raw`
   panels.settings = () => {
     const t = flex();
     for (const [key, name, d] of [...times, ['lowPower', '低电量（度）', 10]]) {
+      if ($('phoneLogin') && ['lowPower','busLead'].includes(key)) continue;
       const v = inp('number', prefs[key] ?? d, { min: 0, max: 10080, step: 1 });
       v.onchange = () => {
         if (v.validity.valid) {
@@ -250,6 +251,7 @@ export const preferences = String.raw`
     );
     main.append(
       flex(
+        field('动效', 'motion', [['normal','标准'],['soft','轻柔'],['off','关闭']], 'normal', layout),
         field('主题色', 'accent', palette, 'purple', layout),
         field('内容密度', 'density', [['regular','舒展'],['compact','紧凑']], 'regular', layout),
         field(
@@ -283,6 +285,9 @@ export const preferences = String.raw`
         })
       ),
       flex(
+        btn(prefs.focusWeekOn ? '退出考试周专注' : '进入考试周专注',()=>{
+          prefs.focusWeekOn=!prefs.focusWeekOn;save();renderIntelligence();modal.close();navigate('today');
+        }),
         field(
           '考试周首页',
           'examMode',
@@ -302,13 +307,14 @@ export const preferences = String.raw`
       deckEditor(),
       btn('研究生教务', () => open('grad')),
       btn('通知收藏与标签', () => open('collections')),
-      ...($('phoneLogin') ? [] : [node('h3', '桌面提醒与免打扰'), settings, trayControls()]),
+      ...($('phoneLogin') ? [mobileReminderControls(t, q)] : [node('h3', '桌面提醒与免打扰'), settings, trayControls()]),
       node('h3', '数据更新'),
       updateList(),
       btn('校园服务诊断', () => open('diagnostics')),
       node('h3','个人数据中心'),
       machineCenter(),
       ...(!state.mode && owner ? [archiveCenter()] : []),
+      ...(!state.mode && owner ? [btn('跨设备同步', () => open('devices'))] : []),
       vaultControls(),
       calendarSettings(),
       dataSettings(),
@@ -317,6 +323,7 @@ export const preferences = String.raw`
         : vault ? '本机偏好使用设备加密，隐私模式不会加密导出的文件。' : '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
       )
     );
+    groupSettings();
   };
   function layoutEditor() {
     const entries = box('');

@@ -1,7 +1,11 @@
+import { learningAdditionsStyle } from './learningAdditionsStyle.js';
 import { searchStyle } from './searchStyle.js';
 import { plannerStyle } from './plannerStyle.js';
 
+import { plusStyle } from './plusStyle.js';
+
 export const deskStyle = String.raw`
+${plusStyle}
 .mail-panel {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1370,5 +1374,6 @@ html.private :is(#wallet, #energyReadout, .desk-sensitive, #kpiStrip .tile:nth-c
   }
 }
 ${plannerStyle}
+${learningAdditionsStyle}
 ${searchStyle}
 `;

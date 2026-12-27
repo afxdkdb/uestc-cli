@@ -16,7 +16,7 @@ export const syncTools = String.raw`
   const updates = $('deskUpdates');
   function showUpdates() {
     autoSchoolStatus();
-    updates.replaceChildren();
+    updates.replaceChildren(help(updatesQuality()));
     for (const [key, title] of [
       ['schedule', '课表'],
       ['exams', '考表'],

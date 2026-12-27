@@ -1,3 +1,5 @@
+import { preferences, maxScenarios, packPlans, publishedTimes, rankPlans, readPlans, type Preference, type Scenario } from '../../modules/semester-plans.js';
+export { otherSections } from '../../modules/semester-plans.js';
 export { localElectionResults } from '../../modules/elect-results.js';
 import { draftProgress, remainingPlan, type PlanCourse } from './degree.js';
 import { parsePlannerSchedule, planCourses, type PlannerInput } from '../../modules/course-planner.js';
@@ -50,7 +52,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
   };
   const save = action('导出方案', () => {
     try {
-      downloadFile(new Blob([JSON.stringify(plan, null, 2)], { type: 'application/json' }), 'plan.json');
+      downloadFile(new Blob([JSON.stringify(serialize(), null, 2)], { type: 'application/json' }), 'plan.json');
     } catch (err) {
       notice.textContent = err instanceof Error ? err.message : '导出失败';
     }
@@ -95,6 +97,110 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     return t;
   }
   type Course = PlannerInput['courses'][number];
+  let activeLabel = '方案 A', activeTerm = '', saved: Scenario[] = [];
+  let preference: Preference = preferences[0];
+  const scenarios = el('section');
+  scenarios.className = 'desk-sensitive selection-scenarios';
+  dialog.insertBefore(scenarios, notice);
+  const current = () => ({ label: activeLabel, term: activeTerm, plan });
+  const serialize = () => packPlans({ active: current(), saved, preference });
+  function uniqueLabel() {
+    return Array.from('ABCDEFGH', c => '方案 ' + c)
+      .find(name => ![current(), ...saved].some(item => item.label === name))!;
+  }
+  function selectScenario(next: Scenario) {
+    if (plan.courses.length) {
+      try { planCourses(plan); }
+      catch { status.textContent = '请先修正当前方案的权重。'; return; }
+    }
+    const position = saved.indexOf(next);
+    if (position >= 0) saved.splice(position, 1);
+    if (plan.courses.length) saved.push(current());
+    activeLabel = next.label;
+    activeTerm = next.term;
+    plan = next.plan;
+    week.replaceChildren();
+    if (activeTerm && activeTerm !== term.value) {
+      term.value = activeTerm;
+      term.dispatchEvent(new Event('change'));
+    }
+    status.textContent = '当前编辑「' + activeLabel + '」，保存时会一并保存所有方案。';
+    render();
+  }
+  function drawScenarios() {
+    scenarios.replaceChildren();
+    scenarios.hidden = !saved.length && !plan.courses.length;
+    if (scenarios.hidden) return;
+    if (!plan.courses.length) {
+      scenarios.append(el('b', '当前方案已空，请添加课程或切换到已保留的方案。'),
+        ...saved.map(item => action('切换到 ' + item.label, () => selectScenario(item))));
+      return;
+    }
+    const name = el('input');
+    name.value = activeLabel;
+    name.maxLength = 24;
+    name.setAttribute('aria-label', '当前方案名称');
+    name.onchange = () => {
+      const label = name.value.trim();
+      if (!label || saved.some(s => s.label === label)) {
+        name.value = activeLabel;
+        status.textContent = '方案名称不能为空或重复。';
+      } else {
+        activeLabel = name.value = label;
+        const first = scenarios.querySelector('tbody td');
+        if (first) first.textContent = label;
+      }
+    };
+    const preferenceField = el('select');
+    preferenceField.setAttribute('aria-label', '方案比较偏好');
+    preferences.forEach(p => preferenceField.add(new Option(p, p)));
+    preferenceField.value = preference;
+    preferenceField.onchange = () => {
+      preference = preferenceField.value as Preference;
+      drawScenarios();
+    };
+    const duplicate = action('复制为新方案', () => {
+      selectScenario({ label: uniqueLabel(), term: activeTerm, plan: structuredClone(plan) });
+    });
+    duplicate.disabled = saved.length + 1 >= maxScenarios;
+    const controls = el('div');
+    controls.className = 'scenario-tools';
+    controls.append(el('b','多方案试排'), name, duplicate, preferenceField);
+    scenarios.append(controls);
+    if (!saved.length) {
+      scenarios.append(el('small','复制当前草稿，调整班次后即可对比。最多保存 8 套方案。'));
+      return;
+    }
+    const active = current();
+    const plans = [active, ...saved];
+    const { rows, leaders, weeks } = rankPlans(plans, preference, degree ?
+      value => draftProgress(degree!.courses, value.courses).credits : undefined);
+    const mixed = new Set(plans.map(s=>s.term)).size > 1;
+    const tip = el('p', mixed ? '各方案学期不一致，暂不推荐。' :
+      preference === '毕业优先' && !degree ? '先查询修读进度，比较预计覆盖的缺口学分。' :
+      leaders.length ? preference + ' · 优先考虑 ' + leaders.map(r=>r.item.label).join('、') :
+      '暂无明显优先方案，请核对冲突、学分和未确认的时段或校区。');
+    tip.setAttribute('role','status');
+    const list = el('div');
+    list.className = 'scenario-scroll';
+    list.append(table(['方案','学期','学分','早八 / 周','空闲日 / 周','跨校区 / 周','冲突','覆盖学分','操作'],
+      rows.map(row => {
+        const item = row.item;
+        const actions = el('div');
+        if (item === active) actions.append(el('b','编辑中'));
+        else actions.append(action('切换', () => selectScenario(item)),
+          action('删除', () => {
+            if (!confirm('移除「' + item.label + '」？保存后生效。')) return;
+            saved = saved.filter(s=>s!==item);
+            drawScenarios();
+          }));
+        const termText = [...term.options].find(o=>item.term && o.value===item.term)?.text;
+        return [item.label, termText || item.term || '未指定', row.credits + (row.overLimit ? ' 超限' : ''),
+          row.early.toFixed(1), row.free.toFixed(1), row.unknownCampus ? '待确认' : row.trips.toFixed(1),
+          String(row.conflicts) + (row.unknown ? ' · 待排 ' + row.unknown : ''), String(row.coverage ?? '—'), actions];
+      })));
+    scenarios.append(tip, list, el('small', '按 ' + weeks + ' 周计算已排课周均值。跨校区只统计同日换校区，未排课不参与统计。选课资格、考试时间请另行核实。'));
+  }
   const refreshActions: (() => void)[] = [];
   const teacherName = (text: string) => text.replace(/\s+简介\s*$/, '');
   function calendar(focus?: Course) {
@@ -151,6 +257,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
   function update(focus?: Course) {
     try {
       const p = planCourses(plan);
+      drawScenarios();
       reflectPlan();
       persist.disabled = save.disabled = false;
       summary.replaceChildren(
@@ -297,6 +404,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
                 pane.hidden = true;
                 save.disabled = persist.disabled = true;
                 reflectPlan();
+                drawScenarios();
                 notice.textContent = '草稿已空。';
               }
             }),
@@ -307,9 +415,17 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     update(focus);
   }
   function load(value: unknown) {
-    planCourses(value);
+    const workspace = readPlans(structuredClone(value));
     original = value;
-    plan = structuredClone(value) as PlannerInput;
+    plan = workspace.active.plan;
+    activeLabel = workspace.active.label;
+    activeTerm = workspace.active.term;
+    saved = workspace.saved;
+    preference = workspace.preference;
+    if (activeTerm && term.options.length && term.value !== activeTerm) {
+      term.value = activeTerm;
+      term.dispatchEvent(new Event('change'));
+    }
     week.replaceChildren();
     render();
   }
@@ -326,8 +442,9 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
   keyword.placeholder = '课程名称';
   const importButton = bar.querySelector('button')!;
   const persist = action('保存到本账号', async () => {
-    const snapshot = structuredClone(plan);
     await run(async () => {
+      const snapshot = serialize();
+      if (new Blob([JSON.stringify(snapshot)]).size > 1048576) throw Error('方案组过大，请删除部分方案后再保存。');
       await request('save', snapshot);
       original = snapshot;
       reset.disabled = false;
@@ -336,7 +453,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
   });
   bar.insertBefore(persist, save);
   const remove = action('删除本账号草稿', async () => {
-    if (!confirm('删除当前账号的本机草稿？不会退选教务系统中的课程。')) return;
+    if (!confirm('删除当前账号的全部选课方案？不会退选教务系统中的课程。')) return;
     await run(async () => {
       await request('save', null);
       await start();
@@ -463,6 +580,11 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     owner = '';
     original = undefined;
     plan = { courses: [] };
+    saved = [];
+    activeLabel = '方案 A';
+    activeTerm = '';
+    preference = preferences[0];
+    drawScenarios();
     for (const node of [term, summary, choices, grid, compare, result, week]) node.replaceChildren();
     input.value = keyword.value = notice.textContent = status.textContent = '';
     pane.hidden =
@@ -528,7 +650,9 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
       const terms = await request('terms');
       term.replaceChildren(...terms.map((t: { id: string; label: string }) => new Option(t.label, t.id)));
       term.prepend(new Option('请选择学期', ''));
-      term.value = '';
+      term.value = activeTerm;
+      if (!term.value) term.value = '';
+      drawScenarios();
     });
   }
   let lookupId = 0;
@@ -573,11 +697,14 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
         if (pending === controller) { pending = undefined; cancel.hidden = true; }
       }
       if (selected !== term.value || lookupTicket !== lookupId) return;
+      if (op !== 'plan' && data.semesterId && String(data.semesterId) !== selected)
+        throw Error('返回学期与所选学期不一致，已停止加载。');
       if (op === 'plan') {
         const s = data.summary;
         const courses: PlanCourse[] = data.courses || [];
         degree = {courses, required:s.requiredCredits, earned:s.earnedCredits};
         reflectPlan();
+        drawScenarios();
         result.replaceChildren(
           el(
             'p',
@@ -644,12 +771,16 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
             platform.setAttribute('aria-label', c.courseNo + ' 选课平台');
             for (const label of ['请选择', 'A', 'B', 'C', 'fixed'])
               platform.add(new Option(label === 'fixed' ? '预排' : label, label));
-            const schedule = parsePlannerSchedule(c.schedule || '', c.room);
+            const schedule = publishedTimes(c);
             const teacher = teacherName(c.teacher || '');
             const find = () => plan.courses.find((x) => x.id === c.courseNo);
             const canFill = (x: Course) => x.name === c.courseName && !x.slots.length && schedule.slots.length > 0;
             const add = action('加入草稿', () => {
               if (!owner) return;
+              if (activeTerm && activeTerm !== selected && plan.courses.length) {
+                status.textContent = '当前方案已有其他学期课程，请切换方案或移除原课程。';
+                return;
+              }
               const existing = find();
               if (existing && !canFill(existing)) {
                 render(existing);
@@ -681,13 +812,39 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
                 status.textContent = err instanceof Error ? err.message : '请检查课序号和学分';
                 return;
               }
+              activeTerm = selected;
               plan = next;
               status.textContent = item.name + (existing ? '已补全时间' : '已加入草稿') +
                 (!item.slots.length ? '，上课时间待核。' : item.partialSchedule ? '，部分时段待核。' : '。');
               render(item);
             });
+            const sameCode = () => plan.courses.filter(x=>x.id.split('.')[0] === c.courseNo?.split('.')[0]);
+            const backup = action('加入备选', () => {
+              if (!owner || selected !== term.value || sameCode().length !== 1 || !c.courseNo) return;
+              if (activeTerm && selected !== activeTerm) {
+                status.textContent = '备选班必须与原方案属于同一学期。';
+                return;
+              }
+              const prior = sameCode()[0]!;
+              if (prior.name !== c.courseName || !c.credits?.trim() || Number(c.credits)!==prior.credits) {
+                status.textContent = '同课号课程的名称或学分不一致，请先核对。';
+                return;
+              }
+              const next = { ...plan, alternatives:[...(plan.alternatives || []),{id:c.courseNo,teacher,...schedule}] };
+              try {
+                planCourses(next);
+                plan = next;
+                activeTerm = selected;
+                render();
+                status.textContent = '已添加备选班，请在下方查看试换结果并核对平台和资格。';
+                compare.scrollIntoView({block:'nearest'});
+              } catch (e) { status.textContent = e instanceof Error ? e.message : '无法添加备选'; }
+            });
             const refresh = () => {
               const existing = find();
+              const group = sameCode();
+              backup.hidden = !!existing || group.length!==1 || group[0]?.platform==='fixed' ||
+                !!plan.alternatives?.some(x=>x.id===c.courseNo);
               platform.disabled = !!existing;
               if (existing) platform.value = existing.platform;
               add.textContent = !existing ? '加入草稿' : canFill(existing) ? '补全时间' :
@@ -696,7 +853,9 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
             };
             refreshActions.push(refresh);
             refresh();
-            return [c.courseName, c.courseNo, teacher, c.schedule || '时间待核', platform, add];
+            const controls = el('div');
+            controls.append(add,backup);
+            return [c.courseName, c.courseNo, teacher, c.schedule || '时间待核', platform, controls];
           }),
         ),
       );
@@ -722,14 +881,20 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
   open.onclick = () => {
     dialog.showModal();
     const intent = open.dataset.course;
+    const requestedTerm = open.dataset.choiceTerm;
     delete open.dataset.course;
+    delete open.dataset.choiceTerm;
     const launch = start();
     const ticket = revision;
     void launch.then(() => {
       if (!intent || offline || !owner || ticket !== revision || !dialog.open) return;
       keyword.value = intent;
       term.focus();
-      lookup('plan');
+      if (requestedTerm) {
+        term.value = requestedTerm;
+        if (!term.value) status.textContent = '未找到对应学期，请先核对后再查开课。';
+        else lookup('courses');
+      } else lookup('plan');
     });
   };
   dialog.onclose = () => {

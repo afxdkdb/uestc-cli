@@ -4163,3 +4163,244 @@ it('mobile WebVPN challenge requires user action and only resumes sync after ver
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
     'mobile vpn challenge passed',['--virtual-time-budget=5000','--window-size=390,844']);
 });
+
+it('switches encrypted plan portfolios and opens the course dossier without merging semesters', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    field('nav-schedule').click();
+    const lesson = q('#ttContainer button.tt-block');
+    expect(lesson,'missing lesson');
+    lesson.click();
+    button('课程档案',field('courseDrawer')).click();
+    const page = q('.dossier-page');
+    expect(page && page.textContent.includes('授课安排'),'missing dossier');
+    button('核对成绩',page).click();
+    await ready(()=>page.textContent.includes('绩点 3.8'),'matching mark');
+    expect(!page.textContent.includes('绩点 2.4'),'mixed terms');
+    button('查询同名课程待办',page).click();
+    await ready(()=>page.textContent.includes('示例报告'),'assignment not linked');
+    q('[aria-label="课程笔记"]',page).value='示例资料';
+    button('保存笔记与资料',page).click();
+    field('deskClose').click();
+    await delay(50);
+    button('课程档案',field('courseDrawer')).click();
+    expect(q('[aria-label="课程笔记"]').value==='示例资料','notes not restored');
+    field('deskClose').click();
+    await delay(50);
+    field('openSelection').click();
+    const picker=field('selectionDialog');
+    await ready(()=>q('.scenario-tools',picker),'planner not ready');
+    button('复制为新方案',picker).click();
+    expect(q('[aria-label="当前方案名称"]',picker).value==='方案 B','copy');
+    const weight=q('input[type=number]',picker);
+    weight.value='23';
+    weight.dispatchEvent(new Event('input'));
+    button('切换',picker).click();
+    expect(q('input[type=number]',picker).value==='11','shared mutation');
+    button('保存到本账号',picker).click();
+    await ready(()=>draft.comparison,'unsaved variants');
+    expect(draft.comparison.saved[0].plan.courses[0].weight===23,'missing edit');
+    picker.close();
+    await delay(30);
+    field('openSelection').click();
+    await ready(()=>q('.scenario-scroll',picker),'portfolio did not reload');
+    expect(q('.scenario-scroll tbody',picker).children.length===2,'variant count');
+  `,1440,`
+    const lesson={courseId:'X.01',courseName:'测试课程',teacher:'甲',room:'清水河',
+      weeks:[8],slots:[{dayOfWeek:3,startSection:1,endSection:2}]};
+    dashboard.courses=[lesson];
+    pages['/api/campus/grades']={items:[
+      {courseName:'测试课程',courseCode:'X',semester:'2026-2027 1',overall:'91',gpa:'3.8'},
+      {courseName:'测试课程',courseCode:'X',semester:'2025-2026 2',overall:'74',gpa:'2.4'}]};
+    pages['/api/campus/mooc-todos']={todos:[{title:'示例报告',courseName:'测试课程'}]};
+    let draft={courses:[{id:'X.01',name:'测试课程',teacher:'甲',platform:'A',weight:11,credits:2,
+      slots:[{day:3,start:1,end:2,weeks:[8]}]}]};
+    const mockFetch=window.fetch;
+    window.fetch=async (path,options)=>{
+      const url=new URL(path,'http://localhost');
+      if(url.pathname!=='/api/selection')return mockFetch(path,options);
+      const op=url.searchParams.get('op');
+      if(op==='save')draft=JSON.parse(options.body);
+      return ok(op==='terms'?pages['/api/campus/terms']:{owner:'demo',draft});
+    };
+  `);
+});
+
+it('summarizes covered campus activity, omits personal details in PNGs and rejects incomplete forecasts', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    const home=field('plusHome'), panel=field('deskContent');
+    button('年度报告',home).click();
+    const range=q('[aria-label="报告范围"]',panel);
+    range.value='calendar';
+    range.dispatchEvent(new Event('change'));
+    button('补充成绩与流水',panel).click();
+    await ready(()=>panel.textContent.includes('查询完成'),'report');
+    expect(panel.textContent.includes('较上一记录学期'),'grade comparison');
+    expect(panel.textContent.includes('模拟食堂') && panel.textContent.includes('¥75.00'),'meals double counted');
+    expect(panel.textContent.includes('27.00 度'),'energy');
+    const copy=CanvasRenderingContext2D.prototype.fillText, labels=[];
+    CanvasRenderingContext2D.prototype.fillText=function(value,...args){
+      if(this.canvas.width===900)labels.push(String(value));
+      return copy.call(this,value,...args);
+    };
+    button('预览脱敏长图',panel).click();
+    expect(labels.length && !/模拟食堂|演示同学|测试课程|绩点|¥|模拟超市|宿舍号/.test(labels.join('')),'redaction');
+    range.value='previous';
+    range.dispatchEvent(new Event('change'));
+    expect(!q('canvas[aria-label="脱敏校园报告预览"]',panel),'stale preview');
+    field('deskClose').click();
+    await delay(50);
+    button('生活预测',home).click();
+    expect(panel.textContent.includes('3.00 度') && panel.textContent.includes('08 时段'),'covered energy and charger');
+    button('读取本月流水',panel).click();
+    await ready(()=>panel.textContent.includes('预计月末余额'),'monthly estimate');
+    pages['/api/campus/bills'].recentOnly=true;
+    button('读取本月流水',panel).click();
+    await ready(()=>panel.textContent.includes('参考度不足'),'partial data');
+    expect(!panel.textContent.includes('预计月末余额'),'stale forecast');
+  `,390,`
+    localStorage.setItem('charger-history-v1-qsh-demo',JSON.stringify(
+      [1,2,3].flatMap(i=>[[Date.now()-i*86400000,7,10],[Date.now()-i*86400000+3600000,2,10]])));
+  `);
+});
+
+it('filters replacement sections by term and code and adds a non-conflicting candidate to a draft', {skip:!browser}, () => {
+  exerciseWorkspace(`
+    field('electResults').click();
+    await ready(()=>q('.election-row'),'missing election row');
+    const row=q('.election-row');
+    row.open=true;
+    button('查看同课号备选班',row).click();
+    const options=q('.election-options',row);
+    await ready(()=>button('进入选课规划试排',row),'options');
+    expect(options.textContent.includes('X.02') && !options.textContent.includes('XA.03'),'cross matching');
+    expect(options.textContent.includes('已知上课时段无冲突'),'week mismatch');
+    button('进入选课规划试排',row).click();
+    const picker=field('selectionDialog');
+    await ready(()=>q('[aria-label="X.02 选课平台"]',picker),'missing public sections');
+    const section=id=>q('[aria-label="'+id+' 选课平台"]',picker).closest('tr');
+    q('select',section('X.01')).value='A';
+    button('加入草稿',section('X.01')).click();
+    const backup=button('加入备选',section('X.02'));
+    expect(!backup.hidden,'no backup action');
+    backup.click();
+    button('试换 X.02',picker).click();
+    expect(q('.selection-week .lesson b',picker).title==='X.02','original retained');
+  `,1440,`
+    pages['/api/campus/elect-results']={semesterId:'1',logsComplete:true,logsRead:true,scheduleRead:true,
+      items:[{courseNo:'X.01',courseName:'示例课',teachers:[],rooms:[],history:[],status:'dropped',reason:'示例'}]};
+    pages['/api/campus/week']={semesterId:'1',courses:[{courseName:'另一门课',courseId:'Y.01',weeks:[1,3],
+      slots:[{dayOfWeek:1,startSection:1,endSection:2}]}]};
+    pages['/api/campus/courses']={semesterId:'1',items:['X.01','X.02','XA.03'].map((courseNo,i)=>({
+      courseNo,courseName:'示例课',teacher:'甲',credits:'2',schedule:'周一 1-2 ['+(i===1?'2,4':'1,3')+']'}))};
+  `);
+});
+
+
+it('shows privacy-aware planning controls and intersects only shared slots', {skip:!browser}, () => {
+  for (const width of [390,1024]) exerciseWorkspace(`
+    const desk=field('deskContent');
+    const home=field('plusHome');
+    expect(!home.hidden && home.clientWidth<=innerWidth,'home layout');
+    button('约自习',home).click();
+    const day=q('input[type=date]',desk);
+    day.value=day.min;
+    const pick=()=>{
+      const fields=desk.querySelectorAll('input[type=checkbox]');
+      if(!fields.length)return false;
+      fields[0].click();
+      return true;
+    };
+    if(!pick()){
+      day.stepUp();
+      day.dispatchEvent(new Event('change'));
+      expect(pick(),'missing free time');
+    }
+    button('生成我的空档码',desk).click();
+    const [mine,other]=desk.querySelectorAll('textarea');
+    expect(/^CD1:[0-9:-]+$/.test(mine.value),'unexpected identifiers in shared slots');
+    other.value=mine.value;
+    button('寻找共同空档',desk).click();
+    expect(desk.textContent.includes('2 人 · 1 个可选时段'),'slot match');
+    button('查询空教室',desk).click();
+    expect(desk.textContent.includes('自习室查询'),'room handoff');
+    field('deskClose').click();
+    q('[data-desk=settings]').click();
+    const filter=q('.plus-menu input',desk);
+    filter.value='主题色';filter.dispatchEvent(new Event('input'));
+    expect([...desk.querySelectorAll('.plus-group')].some(s=>s.hidden),'settings filter inactive');
+    expect(!desk.querySelector('.plus-group').hidden,'settings match lost');
+    expect(desk.scrollWidth<=desk.clientWidth+2,'settings overflow');
+  `,width);
+});
+it('previews a week of assistant tasks before saving and undoing the exact batch',{skip:!browser},()=>{
+  exerciseWorkspace(askCampus+`
+    const plan=await ask('帮我安排未来七天的期末复习');
+    expect(plan.includes('本机预览'),'no preview '+plan);
+    const card=q('.helper-answer:last-child .plus-answer',panel);
+    const approve=q('button.primary',card);
+    expect(approve && !approve.disabled,'no confirm');
+    approve.click();
+    expect(card.textContent.includes('已加入日程'),'did not commit tasks');
+    button('撤销本次添加',card).click();
+    expect(card.textContent.includes('已撤销'),'batch undo');
+    expect(!requests.includes('/api/assistant'),'local scheduling used cloud');
+  `,1024);
+});
+
+
+it('previews same-account encrypted device backups and disables blind overwrites', {skip:!browser},()=>{
+  exerciseWorkspace(`
+    const main=field('deskContent');
+    q('[data-desk=settings]').click();
+    button('跨设备同步',main).click();
+    const set=(label,value)=>{
+      const i=q('input[aria-label="'+label+'"]',main);
+      i.value=value;i.dispatchEvent(new Event('input'));
+    };
+    // Chromium's virtual clock advances while WebCrypto and IndexedDB use real time.
+    // Let the event loop deliver their callbacks without advancing the emulated timers.
+    const settled=async (check,label)=>{
+      const until=RealClock.now()+10000;
+      const channel=new MessageChannel();
+      try {
+        while(!check()){
+          if(RealClock.now()>until) throw Error(label+' timed out');
+          await new Promise(res=>{channel.port1.onmessage=res;channel.port2.postMessage(1);});
+        }
+      } finally {channel.port1.close();channel.port2.close();}
+    };
+    const unlock=()=>{
+      set('WebDAV 应用密码','local-fixture-pass');
+      set('备份加密口令','fixture-encryption-phrase');
+    };
+    set('专用文件夹','https://dav.example.org/campus/');
+    set('WebDAV 用户名','sample-user');
+    unlock();
+    const read=()=>button('读取云端并对比',main).click();
+    read();
+    await settled(()=>main.textContent.includes('上传本机加密版本'),'new remote');
+    button('上传本机加密版本',main).click();
+    await settled(()=>main.textContent.includes('已上传加密版本'),'upload failed '+main.textContent);
+    expect(window.sentOnce && !JSON.stringify(window.remote).includes('fixture-encryption-phrase'),'encryption');
+    unlock();read();
+    await settled(()=>main.textContent.includes('确认恢复'),'decrypt');
+    expect(main.textContent.includes('已关闭上传') && !main.textContent.includes('覆盖云端'),'etag guard');
+    button('确认恢复',main).click();
+    await settled(()=>main.textContent.includes('已恢复到本机'),'restore');
+    await settled(()=>main.textContent.includes('对比并恢复'),'history');
+  `,1024,`
+    delete dashboard.mode;
+    const base=window.fetch;
+    window.fetch=async(url,opts)=>{
+      if(url!=='/api/devices')return base(url,opts);
+      const body=JSON.parse(opts.body);
+      if(JSON.stringify(body).includes('fixture-encryption-phrase'))throw Error('sync leaked encryption phrase');
+      if(body.action==='upload'){
+        if(body.etag!==null || window.sentOnce)throw Error('blind write');
+        window.remote=body.archive;window.sentOnce=true;
+        return ok({});
+      }
+      return ok(window.remote?{archive:window.remote}:{missing:true,etag:null});
+    };
+  `);
+});

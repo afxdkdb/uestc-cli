@@ -2,6 +2,7 @@ export const trayBridge = String.raw`
   let trayTimer,
     trayOnline = false;
   function scheduleTray() {
+    if ($('phoneLogin')) scheduleMobileWidgets();
     if (!state.hasTray) return;
     clearTimeout(trayTimer);
     trayTimer = setTimeout(syncTray, 300);

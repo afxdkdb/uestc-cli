@@ -20,8 +20,8 @@ SYSTEM = {"win32": "windows", "linux": "linux", "darwin": "darwin"}[sys.platform
 EXE = ".exe" if SYSTEM == "windows" else ""
 
 
-def run(*args):
-    subprocess.run([str(arg) for arg in args], check=True)
+def run(*args, cwd=None):
+    subprocess.run([str(arg) for arg in args], check=True, cwd=cwd)
 
 
 def checked(file, url, digest):
@@ -57,11 +57,13 @@ def build(work, out, abis):
     res = work / "res"
     shutil.copytree(HERE / "res", res)
     shutil.copyfile(ROOT / "assets/uestc-light.png", res / "drawable/crest.png")
-    aapt = tools / ("aapt2" + EXE)
+    # Windows SDK tools can misread non-ASCII project paths. Pass local resource names.
+    shutil.copyfile(HERE / "AndroidManifest.xml", work / "AndroidManifest.xml")
+    aapt = tools.resolve() / ("aapt2" + EXE)
     unsigned = work / "base.apk"
-    run(aapt, "compile", "--dir", res, "-o", work / "res.zip")
-    run(aapt, "link", "-I", android, "--manifest", HERE / "AndroidManifest.xml",
-        "--java", work / "generated", "-o", unsigned, work / "res.zip")
+    run(aapt, "compile", "--dir", "res", "-o", "res.zip", cwd=work)
+    run(aapt, "link", "-I", android.resolve(), "--manifest", "AndroidManifest.xml",
+        "--java", "generated", "-o", unsigned.name, "res.zip", cwd=work)
     classes = work / "classes"
     classes.mkdir()
     run(jdk / ("javac" + EXE), "--release", "11", "-g:none", "-encoding", "UTF-8",
@@ -95,7 +97,7 @@ def build(work, out, abis):
             for file in (libnode, libcpp, lib):
                 apk.write(file, "lib/" + abi + "/" + file.name)
     aligned = work / "aligned.apk"
-    run(tools / ("zipalign" + EXE), "4", unsigned, aligned)
+    run(tools.resolve() / ("zipalign" + EXE), "4", unsigned.name, aligned.name, cwd=work)
     apk = out / "uestc-campus-android.apk"
     signer = [java, "-jar", tools / "lib/apksigner.jar"]
     run(*signer, "sign", "--ks", keys, "--ks-key-alias", "campus",

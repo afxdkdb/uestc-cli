@@ -486,7 +486,7 @@ export const study = String.raw`
       invalidate();
     };
     main.append(
-      flex(duration, recommend),
+      flex(duration, recommend,btn('约同学自习',()=>open('availability'))),
       hints,
       help('选择空档后查询覆盖该时段的教学节次，优先显示下一节课附近的教室。午休和课间开放情况需现场核实。')
     );

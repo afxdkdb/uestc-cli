@@ -1,4 +1,5 @@
-import { planCourses } from '../modules/course-planner.js';
+import { syncDav, davLimit } from './webdav.js';
+import { readPlans } from '../modules/semester-plans.js';
 import { createSchoolSync } from './schoolSync.js';
 import { createAcademicSync } from './academicSync.js';
 import { desktopChannel } from './desktopService.js';
@@ -451,7 +452,7 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, url.pathname === '/api/desktop/vault' || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, url.pathname === '/api/devices' ? davLimit : url.pathname === '/api/desktop/vault' || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     try {
@@ -480,7 +481,7 @@ export async function startUiServer(
       catch { throw new AppError('input', '无法读取本地方案'); }
       if (!value || !['create','open','save'].includes(value.action))
         throw new AppError('input', '无效的本地操作');
-      if (value.action === 'save' && value.draft !== null) planCourses(value.draft);
+      if (value.action === 'save' && value.draft !== null) readPlans(value.draft);
       const draft = deps.auth.store.localPlanner(value.action, value.name, value.passphrase, value.draft);
       sendJson(res, 200, { ok: true, data: { draft } }, extraSecrets());
       return;
@@ -597,7 +598,7 @@ export async function startUiServer(
             let draft;
             try { draft = JSON.parse(postBody.toString()); }
             catch { throw new AppError('input', '无法解析方案'); }
-            if (draft !== null) planCourses(draft);
+            if (draft !== null) readPlans(draft);
             deps.auth.store.writeSelection(principal, draft);
             data = { owner };
           } else if (req.method === 'GET' && ['terms','plan','compare','courses'].includes(op ?? '')) {
@@ -620,11 +621,35 @@ export async function startUiServer(
       }
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/devices' && postBody) {
+      const principal = deps.auth.getPrincipal();
+      if (!principal) throw new AppError('unauthenticated','请先登录校园账号');
+      const owner = 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64');
+      const data = await syncDav(postBody, owner);
+      if (principal !== deps.auth.getPrincipal()) throw new AppError('security','账号已切换');
+      sendJson(res,200,{ok:true,data},extraSecrets());
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/assistant' && postBody) {
       const principal = deps.auth.getPrincipal();
       const owner = principal ? 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64') : '';
       const storage = options.desktop?.assistantStorage(deps.auth.store, principal || '');
-      const data = await assistant.request(client, owner, postBody, storage);
+      const streamed = req.headers['x-campus-stream']==='1';
+      const sendFrame=(frame:unknown)=>{
+        if (res.destroyed || principal!==deps.auth.getPrincipal() || sessions.authenticate(readSessionToken(req.headers.cookie),false)!==client)
+          throw new AppError('security','会话已变化');
+        if (!res.headersSent) {
+          applySecurityHeaders(res);
+          res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
+        }
+        res.write(JSON.stringify(sanitizeJsonValue(frame,extraSecrets()))+'\n');
+      };
+      const data = await assistant.request(client, owner, postBody, storage,
+        streamed ? preview=>sendFrame({preview}) : undefined);
+      if (streamed && res.headersSent) {
+        try {sendFrame({data});} finally {res.end();}
+        return;
+      }
       if (principal !== deps.auth.getPrincipal()) throw new AppError('security','账号已切换');
       sendJson(res,200,{ok:true,data},extraSecrets());
       return;

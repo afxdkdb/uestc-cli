@@ -1,0 +1,198 @@
+export const campusPlus = String.raw`
+  function groupSettings() {
+    const groups = [];
+    const nav = box('plus-menu'), sections = box('plus-sections');
+    const search = inp('search','', {placeholder:'搜索设置', 'aria-label':'搜索偏好设置'});
+    const none = help('没有匹配设置，请换个关键词。');
+    const heading = main.querySelector('h2');
+    for (const child of [...main.children]) {
+      if (child === heading) continue;
+      if (!groups.length || child.tagName === 'H3') {
+        const title = child.tagName === 'H3' ? child.textContent : '外观与习惯';
+        const section = el('section', {className:'plus-group'});
+        const item = btn(title, () => {
+          section.scrollIntoView({block:'start', behavior: reducedMotion() ? 'instant' : 'smooth'});
+          section.querySelector('h3').focus({preventScroll:true});
+        });
+        nav.append(item);
+        sections.append(section);
+        if (child.tagName !== 'H3') section.append(node('h3',title));
+        groups.push({section,item});
+      }
+      groups.at(-1).section.append(child);
+    }
+    for (const {section} of groups) section.querySelector('h3').tabIndex = -1;
+    search.oninput = () => {
+      const q = search.value.trim().toLowerCase();
+      let matches = 0;
+      for (const {section,item} of groups) {
+        const match = section.textContent.toLowerCase().includes(q);
+        section.hidden = item.hidden = !match;
+        if (match) matches++;
+      }
+      none.hidden = matches > 0;
+    };
+    none.hidden = true;
+    nav.prepend(search);
+    sections.append(none);
+    main.append(box('plus-settings',nav,sections));
+  }
+
+  function updatesQuality() {
+    const items = [['schedule','课表'],['exams','考表'],['card','校园卡'],['power','电量'],['inbox','消息'],['news','公告']];
+    const missing = [], stale = [], failed = [], loading = [];
+    for (const [key,title] of items) {
+      if (pendingModules.has(key)) loading.push(title);
+      else if (moduleErrors.has(key)) failed.push(title);
+      else if (!stamps[key]) missing.push(title);
+      else if (Date.now() - stamps[key] > 86400000) stale.push(title);
+    }
+    return [[failed,'更新失败'],[loading,'加载中'],[stale,'超过一天'],[missing,'未记录更新时间']]
+      .filter(([v])=>v.length).map(([v,t])=>v.join('、')+' '+t).join(' · ') || '六项数据均在 24 小时内更新';
+  }
+  function nextTravel(row) {
+    const campus = place => /清水河/.test(place) ? 'sh-qsh' : /沙河/.test(place) ? 'qsh-sh' : prefs.destinations?.['r:'+place];
+    const before = index.filter(t => t !== row && !t.done && t.date === row.date && t.to && t.from &&
+      t.from < row.from && ['课程','考试'].includes(t.kind)).at(-1);
+    const origin = before ? campus(before.place) : prefs.fromCampus;
+    const dest = campus(row.place);
+    if (!origin || !dest) return '请确认出发地和上课校区';
+    if (origin !== dest) return '同校区，无需换乘';
+    const earliest = Math.max(row.date === nowDay ? minute(nowTime)+1 : 0, before ? minute(before.to) : 0);
+    const type = row.date === prefs.holiday ? 'weekend' : busDayType(new Date(row.date+'T00:00Z').getUTCDay());
+    const {best,backup} = tripAdvice(origin,row.date,earliest,minute(row.from),Number(prefs.transit || 60),type);
+    return (origin === 'qsh-sh' ? '清水河 → 沙河' : '沙河 → 清水河') +
+      (best ? ' · 建议 ' + best + ' 出发' : ' · 预计没有能按时到达的班次' + (backup ? '，下一班 '+backup : ''));
+  }
+  function impacts() {
+    const changes = (prefs.activity || []).filter(i=>['课表','考表'].includes(i.kind) &&
+      i.at > Math.max(prefs.impactSeen || 0,Date.now()-14*86400000) && (!i.term || i.term === currentTerm()));
+    return changes;
+  }
+  panels.impact = () => {
+    const changes = impacts();
+    const panel = box('desk-sensitive plus-results');
+    main.append(panel);
+    panel.append(help('对照最近两周的变化和当前课表，班车按内置时刻估算。'+updatesQuality()));
+    if (!changes.length) panel.append(help('暂无未读的课表或考表变化。'));
+    for (const change of changes) {
+      const row = index.find(r => r.name === change.title && r.kind === (change.kind === '考表' ? '考试':'课程') &&
+        r.date+(r.from || '23:59') >= nowDay+nowTime);
+      const block = box('plus-group',node('strong',change.title),help(fmt(change.at)+' · '+change.note));
+      if (!row?.from || !row.to || /未列出|已移除/.test(change.note)) {
+        block.append(help('请核对原安排及相关提醒。'),btn('查看日程',()=>open('plan')));
+      } else {
+        const clash = index.filter(t=>t!==row && t.date===row.date && !t.done && t.from && t.from<row.to && t.to>row.from);
+        const late = row.examId ? index.filter(t=>t.exam===row.examId && !t.done && t.date+t.to>row.date+row.from) : [];
+        block.append(line(row.date+' '+row.from+'–'+row.to+' · '+(row.place || '地点待定'), nextTravel(row)));
+        for (const t of new Set([...clash,...late])) block.append(line(t.name, late.includes(t)?'复习晚于考试时间':'时间冲突 · '+t.from+'–'+t.to,
+          t.id ? btn('编辑安排',()=>open('reviewTask',t)) : btn('查看日程',()=>open('plan'))));
+        block.append(flex(btn('查看班车',()=>{modal.close();navigate('bus');}),
+          btn('调整复习',()=>open(row.examId?'studyPlan':'revision',row.examId)),
+          btn('更新提醒',()=>{scheduleTray();open('settings');})));
+      }
+      panel.append(block);
+    }
+    panel.append(flex(btn('完整时间线',()=>open('timeline')),btn('标为已阅',()=>{
+      prefs.impactSeen = Math.max(prefs.impactSeen || 0, ...changes.map(c=>c.at));
+      save();renderIntelligence();open('impact');
+    })));
+  };
+  function renderIntelligence() {
+    const home = $('view-today'), mount = $('plusHome');
+    if (!mount) return;
+    const focus = !!prefs.focusWeekOn && !layout.private;
+    home.classList.toggle('plus-exam',focus);
+    const near = index.find(t=>t.kind==='考试' && t.date+(t.to || '23:59')>=nowDay+nowTime && t.date<=dayShift(nowDay,14));
+    const changed = impacts().length;
+    const hour = +nowTime.slice(0,2);
+    const next = index.find(t=>!t.done && t.date===nowDay && t.from>nowTime && ['课程','考试'].includes(t.kind));
+    const title = focus ? '考试周专注' : near && prefs.examMode!=='off' ? '考试临近' : hour<12 ? '今天的安排' : hour<18 ? '接下来的安排' : '今晚与明天';
+    const actions = flex();
+    if (changed) actions.append(btn('查看 '+changed+' 项变化',()=>open('impact'),'primary'));
+    if (near && prefs.examMode!=='off' || focus) actions.append(btn(focus?'退出专注':'进入考试周',()=>{
+      prefs.focusWeekOn = !focus;save();renderIntelligence();
+    },'primary'));
+    const tabs = [['availability','约自习'],['watch','生活预测'],['recap','年度报告']];
+    for (const [k,v] of tabs) if (!focus || k==='availability') actions.append(btn(v,()=>open(k)));
+    const note = focus ? (near ? near.name + ' · ' + near.date + ' ' + (near.from||'时间待定') : '请核对考表')
+      : hour >=18 ? '明天有 '+index.filter(t=>t.date===dayShift(nowDay,1) && t.kind==='课程').length+' 节已知课程'
+      : next ? next.from+' · '+next.name : todoSummary();
+    mount.replaceChildren(box('plus-top',box('',node('strong',title),node('small',note)),actions));
+    if (focus) {
+      const tasks = index.filter(t=>t.kind==='复习' && t.date===nowDay);
+      const done = tasks.filter(t=>t.done).length;
+      const tick = btn('',()=>{open('revision');});
+      function paintTimer() {
+        const sec = Math.max(0,Math.ceil(((prefs.focus?.end||0)-Date.now())/1000));
+        tick.textContent = sec ? '番茄钟 '+two(Math.floor(sec/60))+':'+two(sec%60) : '番茄钟 · 复习计划';
+      }
+      paintTimer();
+      tick.id='plusClock';
+      mount.append(line('今日复习 '+done+'/'+tasks.length,tasks.filter(t=>!t.done).map(t=>t.name).join(' · ') || '暂无未完成的复习任务',tick,btn('查自习室',()=>open('room'))));
+      if (tasks.length) mount.append(el('progress',{max:tasks.length,value:done,'aria-label':'今日复习进度'}));
+    }
+    mount.hidden = !!layout.private;
+  }
+
+  // Only dates and explicitly selected intervals leave the current device.
+  function sharedSlots(own, codes) {
+    const matches = [...own];
+    for (const code of codes) {
+      if (!/^CD1:\d{4}-\d\d-\d\d:(?:[0-2]\d[0-5]\d-[0-2]\d[0-5]\d,?){1,32}$/.test(code)) throw Error('请每行粘贴一份完整的空档码');
+      const [,date,text] = code.split(':');
+      const ranges = text.split(',').map(v=>v.split('-'));
+      if (!examDate(date)||ranges.some(([a,b])=>!b||a>=b||b>'2359')) throw Error('空档码中的时间无效');
+      for (let i=matches.length-1;i>=0;i--) {
+        const slot = matches[i];
+        if (slot.date!==date || !ranges.some(([a,b])=>a<=slot.from.replace(':','') && b>=slot.to.replace(':',''))) matches.splice(i,1);
+      }
+    }
+    return matches;
+  }
+  panels.availability = () => {
+    const date = inp('date',nowDay,{min:nowDay,max:dayShift(nowDay,90)});
+    const duration = select([['60','1 小时'],['90','90 分钟'],['120','2 小时'],['180','3 小时']],'90','连续时长');
+    const slots = flex(), results = box('plus-results'), code = el('textarea',{readOnly:true,rows:2,'aria-label':'我的空档码'});
+    const others = el('textarea',{rows:3,maxlength:8000,placeholder:'每位同学一行空档码','aria-label':'同学的空档码'});
+    let candidates = [];
+    const selected = () => candidates.filter((s,i)=>slots.querySelectorAll('input')[i]?.checked);
+    const reset = () => {code.value='';results.replaceChildren();};
+    function draw() {
+      reset();slots.replaceChildren();
+      if (!date.value || !date.validity.valid) return;
+      candidates = freeSessions(date.value,+duration.value/60);
+      for (const s of candidates) slots.append(label(s.from+'–'+s.to,inp('checkbox','1')));
+      if (!candidates.length) slots.append(help('当天没有已知的连续空档，试试其他日期。'));
+    }
+    function valid() {
+      const check = freeSessions(date.value,+duration.value/60);
+      const mine = selected();
+      if (!mine.length || mine.some(s=>!check.some(c=>c.date===s.date && c.from===s.from && c.to===s.to))) {
+        reset();notifyUI('请选择仍然空闲的时段。课表变化后请重新选择。');return [];
+      }
+      return mine;
+    }
+    date.onchange=duration.onchange=draw;
+    slots.onchange=reset;
+    others.oninput=()=>results.replaceChildren();
+    draw();
+    main.append(box('desk-sensitive plus-results',
+      help('按教学节次推荐，勾选愿意分享的时段。空档码仅包含日期和时间，不含姓名、账号或课表。'),
+      help(updatesQuality()),flex(label('自习日期',date),label('连续时长',duration)),slots,
+      btn('生成我的空档码',()=>{
+        const mine = valid();
+        if (mine.length) {code.value='CD1:'+date.value+':'+mine.map(t=>(t.from+'-'+t.to).replaceAll(':','')).join(',');code.select();}
+      }),code,others,btn('寻找共同空档',()=>{
+        results.replaceChildren();
+        const mine=valid();
+        if (!mine.length) return;
+        try {
+          const codes=others.value.trim().split(/\s+/).filter(Boolean);
+          const shared = sharedSlots(mine,codes);
+          results.append(help((codes.length+1)+' 人 · '+shared.length+' 个可选时段'));
+          for (const s of shared) results.append(line(s.date,s.from+'–'+s.to,btn('查询空教室',()=>open('room',s))));
+        } catch(e){notifyUI(e.message);}
+      },'primary'),results));
+  };
+`;

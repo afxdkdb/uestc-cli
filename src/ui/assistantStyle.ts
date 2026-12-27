@@ -54,6 +54,10 @@ const assistantSky = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg"
  <circle cx="119" cy="92" r="4" fill="#bcb5fc"/>
 </svg>`);
 
+const thinkingArt = assistantBot
+  .replace('M51%2061V71M87%2061V71','M46%2067h10M82%2067h10')
+  .replace('M51%2060V63M87%2060V63','M46%2066h8M82%2066h8')
+  .replace('M63%2073Q69%2080%2075%2073','M65%2076H73');
 export const assistantStyle = String.raw`
 /* The launcher, conversation and settings share a single movable frame. */
 .campus-helper {
@@ -180,6 +184,10 @@ export const assistantStyle = String.raw`
 .helper-attribution {gap:7px;color:var(--muted);margin-bottom:6px}
 .helper-attribution small {font-size:12px;font-weight:600}
 .helper-attribution .helper-bot {width:27px;height:27px}
+.helper-pending .helper-bot {background-image:url("data:image/svg+xml,${thinkingArt}")}
+.helper-answer .plus-answer {grid-column:1/-1;white-space:normal}
+.helper-answer .plus-answer .desk-btn {margin:3px 3px 3px 0;white-space:normal}
+.helper-answer .plus-answer .plus-results {gap:6px}
 .helper-answer>.helper-copy {
   background:var(--surface-alt);color:var(--text);border-radius:4px 17px 17px;
   padding:11px 14px;width:fit-content;max-width:100%;font-variant-numeric:tabular-nums;

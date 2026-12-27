@@ -126,7 +126,7 @@ export const finance = String.raw`
       base.length >= 3 &&
       rates.at(-1) !== null &&
       rates.at(-1) > Math.max(1, (2 * base.reduce((a, v) => a + v, 0)) / base.length);
-    return { latest, topups, bars, daily, avg, spike, price: avg ? (cost * 24) / hours : 0 };
+    return { latest, topups, bars, daily, coverage, hours, avg, spike, price: avg ? (cost * 24) / hours : 0 };
   }
   function energyDetails(samples) {
     const { latest, topups, daily, avg, spike, price } = energyUsage(samples);

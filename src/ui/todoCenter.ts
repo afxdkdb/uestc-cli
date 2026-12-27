@@ -1,7 +1,8 @@
 export const todoCenter = String.raw`
   function dueGroup(t) {
     if (t.done) return '已完成';
-    if (t.date < nowDay || (t.date === nowDay && t.to && t.to <= nowTime)) return '已逾期';
+    const due = t.kind === '作业' ? t.from : t.to;
+    if (t.date < nowDay || (t.date === nowDay && due && due <= nowTime)) return '已逾期';
     if (t.date === nowDay) return '今天';
     if (t.date === dayShift(nowDay, 1)) return '明天';
     return '以后';

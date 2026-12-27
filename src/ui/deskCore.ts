@@ -127,6 +127,7 @@ const desk = (() => {
     if (layout.private) helper.reset();
     automaticTheme();
     const html = document.documentElement;
+    html.dataset.motion = layout.motion || 'normal';
     html.dataset.accent = layout.accent || 'purple';
     html.dataset.paper = layout.paper || 'default';
     html.dataset.font = layout.font || 'normal';
@@ -201,6 +202,12 @@ const desk = (() => {
     panels[key](query);
   }
   const titles = {
+    dossier: '课程档案',
+    availability: '共同空闲时间',
+    recap: '校园年度报告',
+    watch: '生活预测',
+    impact: '变更影响分析',
+    devices: '跨设备同步',
     timeline: '变更时间线',
     todos: '待办中心',
     diagnostics: '校园服务诊断',

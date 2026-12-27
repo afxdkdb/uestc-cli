@@ -359,6 +359,7 @@ export const coursePlan = String.raw`
     renderTimetable();
   };
   function adjustButton(drawer, c, day, startSection, endSection) {
+    drawer.append(btn('课程档案', () => open('dossier', c)));
     if (!archive && currentTerm() && !String(c.courseId).startsWith('local-'))
       drawer.append(
         btn('调课或停课', () =>

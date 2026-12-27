@@ -9,7 +9,7 @@ export const journal = String.raw`
       const note = [context, field, detail].filter(Boolean).join(' · ').slice(0,360);
       const last = [...added, ...items].find(x => x.kind === kind && x.title === title && x.field === field);
       if (last?.note === note && last.changeId === changeId) continue;
-      added.push({ kind, title, note, field, changeId, at: Date.now(), id: crypto.randomUUID() });
+      added.push({ term:currentTerm(), kind, title, note, field, changeId, at: Date.now(), id: crypto.randomUUID() });
     }
     if (!added.length) return;
     prefs.activity = [...added, ...items].slice(0,120);
@@ -64,7 +64,7 @@ export const journal = String.raw`
       paintFeed();
     });
     main.append(help('仅记录本机检测到的变化和手动调整，按账号保留最近 120 条。时间是发现时间，成绩不保存分数。'),
-      flex(filter, toggle, clearLog, btn('管理课表', () => open('lessons'))), out);
+      flex(filter, toggle, clearLog, btn('分析影响',()=>open('impact')), btn('管理课表', () => open('lessons'))), out);
     render();
   };
 `;

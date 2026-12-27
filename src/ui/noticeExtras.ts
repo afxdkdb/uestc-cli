@@ -96,9 +96,9 @@ export const noticeExtras = String.raw`
       name: (t.type + ' · ' + n.title).slice(0, 90),
       notice: n.key,
       date: t.date,
-      from: clock(Math.min(1438, start)),
-      to: clock(Math.min(1439, start + 60)),
-      kind: '其他',
+      from: t.type === '截止' ? t.from : clock(Math.min(1438, start)),
+      to: t.type === '截止' ? t.from : clock(Math.min(1439, start + 60)),
+      kind: t.type === '截止' ? '作业' : '其他',
     });
     notifyUI('请核对原文的年份与时间后保存。缺失时间按默认值填入。');
   }

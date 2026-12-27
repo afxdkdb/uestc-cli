@@ -1,6 +1,44 @@
 import { generateKeyPair, privateDecrypt, randomUUID, type KeyObject } from 'node:crypto';
 import { AppError } from '../core/errors.js';
 
+// SSE records may span chunks or UTF-8 boundaries. Never expose a partial secret.
+export async function readAssistantEvents(response: Response, credential: string, send: (text:string)=>void) {
+  if(!response.body)throw Error('missing answer');
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let buffer='', answer='', count=0, ended=false, sent=0;
+  try {
+    while(!ended) {
+      const next=await reader.read();
+      if(next.done)break;
+      count+=next.value.byteLength;
+      if(count>1024*1024)throw Error('limit');
+      buffer+=decoder.decode(next.value,{stream:true});
+      const lines=buffer.split(/\r?\n/);
+      buffer=lines.pop() || '';
+      for(const line of lines) {
+        if(!line.startsWith('data:'))continue;
+        const payload=line.slice(5).trim();
+        if(payload==='[DONE]'){ended=true;break;}
+        if(!payload)continue;
+        const chunk=JSON.parse(payload);
+        if(chunk.error)throw Error('incomplete');
+        const text=chunk.choices?.[0]?.delta?.content;
+        if(typeof text!=='string')continue;
+        answer+=text;
+        if(answer.length>12000)throw Error('limit');
+        const redacted=answer.replaceAll(credential,'[已隐藏]');
+        // Hold any trailing prefix of the secret across frame boundaries.
+        let hold=Math.min(credential.length-1,redacted.length);
+        while(hold>0 && !redacted.endsWith(credential.slice(0,hold)))hold--;
+        const safe=redacted.slice(0,Math.min(6000,redacted.length-hold));
+        if(safe.length>=sent+8 || !sent && safe.length) {send(safe);sent=safe.length;}
+      }
+    }
+    if(!ended)throw Error('incomplete');
+    return answer.replaceAll(credential,'[已隐藏]').slice(0,6000);
+  } finally {await reader.cancel().catch(()=>{});}
+}
+
 // Keep the provider's decimal strings exact. Never pass through arbitrary response fields.
 function parseBalance(data: unknown) {
   const { is_available, balance_infos } = (data ?? {}) as Record<string, unknown>;
@@ -137,7 +175,7 @@ export function createAssistant(call: typeof fetch = fetch) {
       exchange.clear();
       for (const id of configs.keys()) drop(id);
     },
-    async request(client: string, owner: string, body: Buffer, storage?: Storage) {
+    async request(client: string, owner: string, body: Buffer, storage?: Storage, preview?: (text:string)=>void) {
       const state = (c?: Config) => ({
         configured: !!c,
         encrypted: !!storage,
@@ -260,7 +298,7 @@ export function createAssistant(call: typeof fetch = fetch) {
               headers: { 'Content-Type': 'application/json', Authorization: authorization },
               body: JSON.stringify({
                 model: old.model,
-                stream: false,
+                stream: !!preview,
                 max_tokens: 750,
                 thinking: { type: 'disabled' },
                 messages: [
@@ -299,6 +337,14 @@ export function createAssistant(call: typeof fetch = fetch) {
           if (!result) return fallback('未收到有效的余额数据，请稍后重试');
           if (!result.available) pause();
           return { ...state(old), balances: result.balances, insufficientBalance: !result.available };
+        }
+        if (preview && res.headers?.get?.('content-type')?.includes('text/event-stream')) {
+          const answer=await readAssistantEvents(res,credential,text=>{
+            if (configs.get(client)!==old || ctrl.signal.aborted) throw Error('stale');
+            preview(text);
+          });
+          if (configs.get(client)!==old || !answer.trim()) return fallback('未收到有效回答');
+          return { ...state(old), answer:answer.trim() };
         }
         const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
         const text = data?.choices?.[0]?.message?.content;

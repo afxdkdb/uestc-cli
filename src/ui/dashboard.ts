@@ -21,6 +21,7 @@ import { noticeExtras } from './noticeExtras.js';
 import { finance } from './finance.js';
 import { personalize } from './personalize.js';
 import { assistantCampus } from './assistantCampus.js';
+import { assistantActions } from './assistantActions.js';
 import { assistantView } from './assistantView.js';
 import { desktopView } from './desktopView.js';
 import { trayBridge } from './trayBridge.js';
@@ -42,6 +43,11 @@ import { workbench } from './workbench.js';
 import { lifeInsights } from './lifeInsights.js';
 import { dataTools } from './dataTools.js';
 import { datePicker } from './datePicker.js';
+import { mobileWidgets } from './mobileWidgets.js';
+import { courseDossier } from './courseDossier.js';
+import { deviceSync } from './deviceSync.js';
+import { campusRecap } from './campusRecap.js';
+import { campusPlus } from './campusPlus.js';
 import { deskCore } from './deskCore.js';
 import { planner } from './planner.js';
 import { study } from './study.js';
@@ -297,7 +303,7 @@ ${navigation.directory}
     <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   </div>
   <section class="view active" id="view-today">
-    ${staticSnapshot ? '' : '<div id="examUpdate" hidden></div>'}
+    ${staticSnapshot ? '' : '<div id="examUpdate" hidden></div><section id="plusHome" class="desk-sensitive" hidden></section>'}
     <div class="kpis" id="kpiStrip"></div>
     ${staticSnapshot ? '' : `<div class="day-board">
       <section class="card week-overview">
@@ -2197,7 +2203,7 @@ ${bootstrapCode}
     empty($('teacherResults'), 'cap', '离线快照无法检索', '', 'green');
   }
   ${motionRuntime}
-  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, datePicker, planner, gradeLayout, study, billCharts, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, importPanel, phoneSync, assistantCampus, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
+  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, datePicker, planner, gradeLayout, study, billCharts, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, courseDossier, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, campusPlus, campusRecap, deviceSync, mobileWidgets, importPanel, phoneSync, assistantCampus, assistantActions, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;
