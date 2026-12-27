@@ -16,7 +16,7 @@ for arch in arm64 x64; do
         cpu=x86_64
         sum=c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741
     fi
-    xcrun swiftc -swift-version 5 -target "$cpu-apple-macosx13.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" -O scripts/macos/main.swift -o "$work/Campus-$arch"
+    xcrun swiftc -swift-version 5 -target "$cpu-apple-macosx13.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" -O scripts/macos/main.swift scripts/macos/Desktop.swift -o "$work/Campus-$arch"
     name=node-v22.24.0-darwin-$arch
     curl -fsSL --retry 3 "https://nodejs.org/dist/v22.24.0/$name.tar.gz" -o "$work/$arch.tgz"
     echo "$sum  $work/$arch.tgz" | shasum -a 256 -c -

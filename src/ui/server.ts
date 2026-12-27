@@ -3,7 +3,7 @@ import { readPlans } from '../modules/semester-plans.js';
 import { createSchoolSync } from './schoolSync.js';
 import { createAcademicSync } from './academicSync.js';
 import { desktopChannel } from './desktopService.js';
-import { createAssistant } from './assistant.js';
+import { askLocalModel, createAssistant } from './assistant.js';
 import { beginDesktopChecks } from './desktopSync.js';
 import { demoQuery } from './demo.js';
 import { academicQueue, profileFingerprint, trayPayload, type TraySink } from './tray.js';
@@ -14,6 +14,7 @@ import { importAcademic, IMPORT_LIMIT } from './academicImport.js';
 import { campusQuery } from './queries.js';
 import { studentNotice } from '../modules/news.js';
 import { localSessions, readSessionToken } from './localSessions.js';
+import { publicWeather, appAsset } from './appShell.js';
 import { dashboardLogin, sessionHealth } from './login.js';
 import { renderCalendarCsv } from '../core/calendar-table.js';
 import { renderCalendarXlsx } from '../core/calendar-xlsx.js';
@@ -102,7 +103,7 @@ function applySecurityHeaders(res: http.ServerResponse, nonce?: string): void {
   if (nonce) {
     res.setHeader(
       'Content-Security-Policy',
-      `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+      `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
     );
   }
 }
@@ -339,7 +340,7 @@ export function openUrlInDefaultBrowser(url: string): void {
 
 export async function startUiServer(
   deps: UiServerDeps,
-  options: { port?: number; desktop?: ReturnType<typeof desktopChannel>; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean } = {}
+  options: { port?: number; desktop?: ReturnType<typeof desktopChannel>; tray?: TraySink; mode?: 'demo' | 'offline'; android?: boolean; ios?: boolean; mobileVault?: ReturnType<typeof import('./mobileVault.js').createMobileVault> } = {}
 ): Promise<StartedUiServer> {
   let syncInFlight = false;
   let backgroundBusy = false;
@@ -402,6 +403,16 @@ export async function startUiServer(
       return;
     }
 
+    if (!mobile && req.method === 'GET' && !url.search && url.pathname.startsWith('/campus-')) {
+      const file = appAsset(url.pathname);
+      if (file) {
+        applySecurityHeaders(res);
+        res.setHeader('Content-Type', file.type);
+        if (url.pathname === '/campus-worker.js') res.setHeader('Content-Security-Policy', "default-src 'none'; connect-src 'self'");
+        res.end(file.data);
+        return;
+      }
+    }
     const token = readSessionToken(req.headers.cookie);
     const client = sessions.authenticate(token, url.pathname !== '/api/desktop/poll');
     if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('token')) {
@@ -636,10 +647,35 @@ export async function startUiServer(
       sendJson(res,200,{ok:true,data},extraSecrets());
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/weather' && !options.mode) {
+      const data = await publicWeather(url.searchParams.get('campus') === 'sh' ? 'sh' : 'qsh');
+      sendJson(res,200,{ok:true,data},extraSecrets());
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/mobile-vault' && postBody && mobile && !options.mode) {
+      const principal = deps.auth.getPrincipal();
+      if (!principal) throw new AppError('security','请先登录');
+      const owner = 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64');
+      const data = await options.mobileVault?.preference(owner, postBody) ?? {available:false, enabled:false};
+      if (principal !== deps.auth.getPrincipal()) throw new AppError('security','账号已切换');
+      if (JSON.parse(postBody.toString('utf8')).op==='disable') assistant.clear();
+      sendJson(res,200,{ok:true,data},extraSecrets());
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/ollama' && postBody && !options.mode && !mobile) {
+      const principal=deps.auth.getPrincipal();
+      if(!principal)throw new AppError('security','请先登录');
+      const owner='uestc-campus-v1-'+crypto.createHash('sha256').update(principal).digest('base64');
+      const data=await askLocalModel(postBody,owner);
+      if(principal!==deps.auth.getPrincipal() || sessions.authenticate(readSessionToken(req.headers.cookie),false)!==client)
+        throw new AppError('security','会话已变化');
+      sendJson(res,200,{ok:true,data},extraSecrets());
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/assistant' && postBody) {
       const principal = deps.auth.getPrincipal();
       const owner = principal ? 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64') : '';
-      const storage = options.desktop?.assistantStorage(deps.auth.store, principal || '');
+      const storage = options.desktop?.assistantStorage(deps.auth.store, principal || '') ?? (mobile && owner && !options.mode ? options.mobileVault?.storage(owner) : undefined);
       const streamed = req.headers['x-campus-stream']==='1';
       const sendFrame=(frame:unknown)=>{
         if (res.destroyed || principal!==deps.auth.getPrincipal() || sessions.authenticate(readSessionToken(req.headers.cookie),false)!==client)
@@ -999,16 +1035,26 @@ export async function startUiServer(
   server.headersTimeout = 10_000;
   server.requestTimeout = 60_000;
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(boundPort, '127.0.0.1', () => {
-      server.off('error', reject);
-      resolve();
+  // A system-assigned port can fall in the Fetch bad-port list on Windows.
+  // Retry only automatic assignments, before issuing a link or starting sync.
+  const blocked = new Set([1719,1720,1723,2049,3659,4045,4190,5060,5061,6000,6566,6665,6666,6667,6668,6669,6679,6697,10080]);
+  for (let attempt = 0; ; attempt++) {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      const onListening = () => {
+        server.off('error', reject);
+        resolve();
+      };
+      server.listen(boundPort, '127.0.0.1', onListening);
     });
-  });
-
-  const addr = server.address() as AddressInfo;
-  boundPort = addr.port;
+    const { port } = server.address() as AddressInfo;
+    if (boundPort !== 0 || (port >= 1024 && !blocked.has(port))) {
+      boundPort = port;
+      break;
+    }
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    if (attempt >= 15) throw new Error('无法分配浏览器可用的本机端口，请指定端口后重试');
+  }
   const baseUrl = `http://127.0.0.1:${boundPort}`;
   // Only the local owner can renew a link. No HTTP route issues tokens.
   const renewLaunchUrl = () => `${baseUrl}/?token=${sessions.issueLink()}`;
@@ -1057,7 +1103,7 @@ export async function runUiCommand(
         }
         process.stderr.write('[campus-tray]' + JSON.stringify(payload) + '\n');
       } : undefined;
-  const desktop = tray ? desktopChannel() : undefined;
+  const desktop = tray && process.platform === 'win32' ? desktopChannel() : undefined;
   const started = await startUiServer(deps, {
     ...(desktop ? {desktop} : {}),
     ...(tray?{tray}:{}),

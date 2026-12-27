@@ -1,11 +1,15 @@
+import { mobileControls } from './mobileControls.js';
+
 // Runs in the local dashboard only. Native reminders never contain a student's
 // name, account, course title, classroom, balance, or notification contents.
 export const mobileWidgets = String.raw`
   let mobilePort, mobilePermission, mobileLast = '', mobileTimer, mobileGeneration = 0;
   const mobileIos = () => window.webkit?.messageHandlers?.campus;
+  ${mobileControls}
   let mobileWidgetLast = '';
   function sendIphoneWidget(data) {
-    const {alarms, ...snapshot} = data;
+    const {alarms, reserve, ...snapshot} = data;
+    if (snapshot.widget) snapshot.live = mobileOptions().live === true;
     const payload = snapshot.widget ? JSON.stringify(snapshot) : 'clear';
     if (payload === mobileWidgetLast) return;
     mobileWidgetLast = payload;
@@ -28,6 +32,7 @@ export const mobileWidgets = String.raw`
     const show = options.widget === true && !layout.private;
     const quietFrom = prefs.quietStart || '22:30', quietTo = prefs.quietEnd || '07:30';
     const week = now + 7 * 86400000;
+    const horizon = options.extend === true ? now + 30 * 86400000 : week;
     const midnight = now - (now + 28800000) % 86400000;
     const brief = state.brief || {};
     const value = (n, places) => Number.isFinite(n) ? n.toFixed(places) : '';
@@ -37,7 +42,7 @@ export const mobileWidgets = String.raw`
       const start = when(e.date, e.from);
       if (!Number.isFinite(start) || start > now + 90 * 86400000) continue;
       if (start < midnight) continue;
-      const kind = e.kind === '课程' ? 'class' : e.kind === '考试' ? 'exam' : 'task';
+      const kind = e.id ? 'task' : e.kind === '课程' ? 'class' : e.kind === '考试' ? 'exam' : 'task';
       if (show && ((start <= week && events.length < 100) ||
           (kind === 'class' && !hasClass) || (kind === 'exam' && !hasExam))) {
         // The desktop only needs today's task count, never task names or notes.
@@ -53,7 +58,7 @@ export const mobileWidgets = String.raw`
       for (const minutes of new Set(leads)) {
         if (!(minutes > 0 && minutes <= 10080)) continue;
         const at = start - minutes * 60000;
-        if (at <= now || at > week) continue;
+        if (at <= now || at > horizon) continue;
         const t = new Date(at + 28800000).toISOString().slice(11, 16);
         if (quietFrom < quietTo ? t >= quietFrom && t < quietTo :
             quietFrom !== quietTo && (t >= quietFrom || t < quietTo)) continue;
@@ -61,8 +66,11 @@ export const mobileWidgets = String.raw`
       }
     }
     alarms.sort((a,b) => a.at - b.at);
+    const plan = alarms.filter((a,i) => !i || alarms[i-1].at !== a.at).slice(0,360);
+    const active = plan.filter(alarm => alarm.at <= week).slice(0,60);
     return {
-      alarms: alarms.filter((a,i) => !i || alarms[i-1].at !== a.at).slice(0,60),
+      alarms: active,
+      reserve: options.extend === true ? plan.slice(active.length) : undefined,
       events, widget: show,
       scheduleAt: show ? stamps.schedule || 0 : 0,
       examsAt: show ? stamps.exams || 0 : 0,
@@ -75,7 +83,7 @@ export const mobileWidgets = String.raw`
     const options = clear ? {} : mobileOptions();
     const data = phoneSnapshot(options.notify || options.widget ? index : [], options, Date.now());
     if (!mobilePort) sendIphoneWidget(data);
-    const payload = JSON.stringify(mobilePort ? data : {alarms:data.alarms});
+    const payload = JSON.stringify(mobilePort ? data : {alarms:data.alarms,reserve:data.reserve});
     if (payload === mobileLast) return;
     mobileLast = payload;
     const failure = () => {
@@ -90,17 +98,20 @@ export const mobileWidgets = String.raw`
   }
   function scheduleMobileWidgets() {
     if (!state.brief || !$('phoneLogin')) return;
+    if (mobileShortcut) phoneLaunch(mobileShortcut);
     clearTimeout(mobileTimer);
     if (layout.private || !owner || state.health === 'signed-out') sendPhoneSnapshot(false);
     else mobileTimer = setTimeout(() => sendPhoneSnapshot(false), 0);
   }
   if ($('phoneLogin')) {
+    document.addEventListener('campus-launch', e => phoneLaunch(e.detail));
     window.addEventListener('message', e => {
       if (e.data !== 'campus-reminders' || !e.ports?.[0] || e.source ||
           (e.origin && e.origin !== 'null' && e.origin !== location.origin)) return;
       mobilePort?.close();
       mobilePort = e.ports[0];
       mobilePort.onmessage = msg => {
+        mobileReply(msg.data);
         if (msg.data === 'failed') {
           mobileLast = '';
           notifyUI('手机桌面或提醒更新失败，请稍后重试');
@@ -112,13 +123,18 @@ export const mobileWidgets = String.raw`
     const clearPhoneData = () => {
       clearTimeout(mobileTimer);
       mobileGeneration++;
+      mobileShortcut = undefined;
+      for (const finish of mobileCalls.values()) finish('false');
       mobilePermission?.(false);
       sendPhoneSnapshot(true);
     };
     document.addEventListener('selection-reset', clearPhoneData);
     document.addEventListener('mobile-account-cleared', clearPhoneData);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) scheduleMobileWidgets();
+      if (!document.hidden) {
+        if (mobileIos() && mobileOptions().live) mobileWidgetLast = '';
+        scheduleMobileWidgets();
+      }
     });
   }
   function mobileReminderControls(timesBox, quietBox) {
@@ -162,16 +178,24 @@ export const mobileWidgets = String.raw`
         options[key] = toggle.checked;
         if (!store(owner + '-phone-v1', options)) { toggle.checked = !toggle.checked; return; }
         sendPhoneSnapshot(false);
+        if (key === 'notify' || key === 'extend') setTimeout(() => {
+          if (group.isConnected && owner === account && generation === mobileGeneration) checkDevice();
+        }, 500);
       };
       return label(title,toggle);
     };
     if (!available) group.append(help('请先登录校园账号。'));
     group.append(option('允许桌面小组件显示详情','widget'),
       help('在桌面添加成电校园小组件，可显示课表、考试、待办、电量和余额。开启隐私模式会清除组件详情。'));
-    if (mobileIos()) group.append(help('iPhone 需要保留小组件扩展并配置共享权限。系统可能延迟刷新。'));
+    if (mobileIos()) group.append(help('iPhone 需要保留小组件扩展并配置共享权限。锁屏小组件显示时间，系统可能延迟刷新。'),
+      option('允许课程和考试实时活动','live'),
+      help('需先启用桌面小组件。在应用中更新时，为未来 2 小时内最近的课程或考试开启倒计时。'));
     group.append(option('系统定时提醒','notify'),
       help('按北京时间安排未来 7 天内最早 60 条上课、考试和日程提醒，通知不显示个人详情。打开应用补充新安排，省电模式可能延迟通知。'),
+      option('后台补充本地提醒','extend'),
+      help('需开启系统定时提醒。最多准备未来 30 天的 360 条提醒，仅保留时间和类型。系统允许时自动补充未来 7 天的提醒，不会后台登录学校。'),
       timesBox, quietBox, help('提前量以分钟计，填 0 停用。休息时段内不推送。'));
+    const checkDevice = phoneDeviceControls(group, account, generation, available);
     return group;
   }
 `;

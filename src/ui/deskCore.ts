@@ -132,6 +132,8 @@ const desk = (() => {
     const html = document.documentElement;
     html.dataset.motion = layout.motion || 'normal';
     html.dataset.accent = layout.accent || 'purple';
+    html.dataset.scene = layout.scene || 'season';
+    if (typeof applyScene==='function') applyScene();
     html.dataset.paper = layout.paper || 'default';
     html.dataset.font = layout.font || 'normal';
     const privacyChanged = html.classList.contains('private') !== !!layout.private;
@@ -206,6 +208,10 @@ const desk = (() => {
     panels[key](query);
   }
   const titles = {
+    pathway: '毕业路径推演',
+    knowledge: '课程知识库',
+    services: '校园生活服务',
+    atlas: '校园地图与通勤',
     dossier: '课程档案',
     availability: '共同空闲时间',
     recap: '校园年度报告',

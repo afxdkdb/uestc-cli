@@ -13,6 +13,27 @@ import java.io.ByteArrayInputStream;
 public final class MainActivity extends Activity {
     private final Documents docs = new Documents(this);
     private WebView browser;
+    private DeviceControls controls;
+    private String route;
+
+    private void shortcut(Intent intent) {
+        String action = intent == null ? null : intent.getAction();
+        if (action == null || !action.matches("io[.]github[.]uestccli[.]campus[.](plan|revision|room)")) return;
+        route = action.substring(action.lastIndexOf('.') + 1);
+        deliverShortcut();
+    }
+
+    private void deliverShortcut() {
+        if (route == null || reminders == null) return;
+        reminders.postMessage(new WebMessage("route:" + route));
+        route = null;
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        shortcut(intent);
+    }
+
     private WebMessagePort reminders;
     private static final int NOTIFICATIONS = 14;
     private WebMessagePort school, pendingSchool;
@@ -27,6 +48,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        controls = new DeviceControls(this);
+        if (saved == null) shortcut(getIntent());
         getWindow().setStatusBarColor(0xfff6f7fc);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         root = new FrameLayout(this);
@@ -111,6 +134,7 @@ public final class MainActivity extends Activity {
         });
         browser.setVisibility(View.INVISIBLE);
         root.addView(browser);
+        if (privacyCover != null) privacyCover.bringToFront();
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptThirdPartyCookies(browser, false);
         String initial = engine.takeInitialCookie();
@@ -140,6 +164,7 @@ public final class MainActivity extends Activity {
                 pendingSchool = sender;
                 try {
                     startActivityForResult(new Intent(MainActivity.this, SchoolActivity.class)
+                            .putExtra("protect", controls.protectedScreen())
                             .putExtra("kind", fields[0]).putExtra("account", fields[1]), SCHOOL);
                 } catch (RuntimeException e) {
                     pendingSchool = null;
@@ -157,7 +182,9 @@ public final class MainActivity extends Activity {
         reminders.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
             @Override public void onMessage(WebMessagePort sender, WebMessage message) {
                 if (sender != reminders || isDestroyed()) return;
-                if ("permission".equals(message.getData())) {
+                if (message.getData() != null && message.getData().startsWith("device:")) {
+                    controls.handle(sender, message.getData().substring(7));
+                } else if ("permission".equals(message.getData())) {
                     if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                             != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                         requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
@@ -168,6 +195,7 @@ public final class MainActivity extends Activity {
             }
         });
         view.postWebMessage(new WebMessage("campus-reminders", new WebMessagePort[]{pair[1]}), Uri.parse(origin));
+        deliverShortcut();
     }
 
     private void replyPermission() {
@@ -176,6 +204,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(requestCode, permissions, grants);
+        if (requestCode == DeviceControls.CALENDAR) controls.calendarResult();
         if (requestCode == NOTIFICATIONS) replyPermission();
     }
 
@@ -198,6 +227,7 @@ public final class MainActivity extends Activity {
                 try {
                     boolean interactive = fields[0].equals("verify");
                     Intent request = new Intent(MainActivity.this, interactive ? SchoolActivity.class : SchoolService.class)
+                            .putExtra("protect", controls.protectedScreen())
                             .putExtra("account", fields[1]).putExtra("term", fields[2]).putExtra("kind", "sync");
                     if (interactive) startActivityForResult(request, SYNC);
                     else runSync(request, id);
@@ -238,7 +268,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == SYNC) {
+        if (request == DeviceControls.AUTH) {
+            controls.result(result == RESULT_OK);
+        } else if (request == SYNC) {
             finishSync(syncId, result == RESULT_OK && data != null ? data.getStringExtra("table") : "cancel");
         } else if (request == SCHOOL) {
             String table = result == RESULT_OK && data != null ? data.getStringExtra("table") : null;
@@ -275,13 +307,20 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        controls.resume();
         if (privacyCover != null) {
             root.removeView(privacyCover);
             privacyCover = null;
         }
     }
 
+    @Override protected void onStop() {
+        controls.pause();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
+        controls.destroy();
         docs.close();
         if (reminders != null) reminders.close();
         reminders = null;

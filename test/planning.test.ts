@@ -49,6 +49,15 @@ it('recognizes explicit and implied next year deadlines, preserving explicit yea
   assert.equal(detect('截止日期 今年1月5日', nowDay)[0].date, '2026-01-05');
   assert.equal(detect('截止日期 2月30日', nowDay).length, 0);
 });
+it('replaces explicitly superseded notice deadlines without folding unrelated dates',()=>{
+  const detect=evaluate('detectDates');
+  const changed=detect('原截止日期为2026年12月20日17:00，现延期至2026年12月26日18:00',nowDay);
+  assert.equal(changed.length,1);
+  assert.equal(changed[0].type,'截止');
+  assert.equal(changed[0].date,'2026-12-26');
+  assert.equal(changed[0].from,'18:00');
+  assert.equal(detect('报名截止12月20日。材料提交截止12月26日',nowDay).length,2);
+});
 it('apportions irregular power samples across midnight without classifying steady usage as a spike', () => {
   const energy = evaluate('energyUsage');
   const samples = [0, 6, 30, 54, 78, 101].map((h) => ({

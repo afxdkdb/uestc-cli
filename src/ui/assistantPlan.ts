@@ -214,6 +214,8 @@ export const assistantPlan = String.raw`
     // Commit or undo a whole batch in a single owner-scoped storage write.
     async function commit(rows,onSaved){
       if(!valid() || busy)return;
+      const issue=taskGraphError(rows);
+      if(issue){card.replaceChildren(help(issue));return;}
       if(!vault && stored!==taskStamp(read(owner,{}).tasks))return stale();
       busy=true;
       const target=prefs,previous=target.tasks,locked=vault;

@@ -6,6 +6,7 @@ export const noticeExtras = String.raw`
       year = Number((reference || nowDay).slice(0, 4)) || Number(nowDay.slice(0, 4));
     const pattern =
       /(?:(20\d\d)\s*[-.年/]\s*)?(\d{1,2})\s*[-.月/]\s*(\d{1,2})(?:日|号)?(?:\s*(?:\([^)]+\)|（[^）]+）)?\s*(上午|下午|晚上)?\s*(\d{1,2})(?:[：:时点](\d{1,2})?))?/g;
+    let previous;
     for (const m of text.matchAll(pattern)) {
       const ctx =
         text
@@ -14,7 +15,10 @@ export const noticeExtras = String.raw`
           .pop() +
         ' ' +
         text.slice(m.index + m[0].length, m.index + m[0].length + 12).split(/[\n。；]/)[0];
-      const type = /截止|截至|之前|前报|最晚/.test(ctx)
+      const prefixText=text.slice(Math.max(0,m.index-20),m.index);
+      const shifted=previous?.type==='截止' && /^(?:[,，、]\s*)?(?:现|现已|现将|已)?(?:延期|延长|顺延|推迟|调整|更改|变更|提前)(?:至|到|为)\s*$/
+        .test(text.slice(previous.end,m.index).trim());
+      const type = shifted || /截止|截至|之前|前报|最晚/.test(ctx) || /(?:延期|延长|顺延)(?:至|到)\s*$/.test(prefixText)
         ? '截止'
         : /报名|活动|时间|讲座|会议|培训|举办|举行/.test(ctx)
           ? '活动'
@@ -40,6 +44,11 @@ export const noticeExtras = String.raw`
       const min = m[6] ? +m[6] : m[5] || type !== '截止' ? 0 : 59;
       if (h > 23 || min > 59) continue;
       const from = clock(h * 60 + min);
+      if(shifted){
+        const prior=found.findIndex(t=>t.date===previous.date && t.from===previous.from);
+        if(prior>=0)found.splice(prior,1);
+      }
+      previous={type,date,from,end:m.index+m[0].length};
       if (!found.some((f) => f.date === date && f.from === from))
         found.push({ date, from, type, guess: !m[1] || !m[5] });
       if (found.length === 6) break;
@@ -92,20 +101,36 @@ export const noticeExtras = String.raw`
   }
   function addNoticeTask(n, t) {
     const start = minute(t.from);
+    const dates=indexed.get(n.key)?.dates || detectDates(n.title,n.publishTime);
+    const existing=noticeTaskMatch(prefs.tasks||[],n,t,dates.filter(r=>r.type===t.type).length===1);
+    const sourceWhen=t.date+' '+t.from;
+    if(existing && !existing.change){
+      open('reviewTask',existing.task);
+      notifyUI('该通知已关联此日程，可在这里编辑。');
+      return;
+    }
+    const previous=existing?.task;
+    if(previous && !confirm('这个通知的截止时间可能调整。将原安排 '+previous.date+' '+previous.from+
+        ' 改为 '+sourceWhen+'？请先核对原文，保存后生效。'))return;
     open('reviewTask', {
       name: (t.type + ' · ' + n.title).slice(0, 90),
+      ...previous,
+      kind: t.type === '截止' ? '作业' : '其他',
       notice: n.key,
+      sourceTitle:n.title.slice(0,180),sourceWhen,sourceType:t.type,
+      ...(previous?{sourcePrevious:previous.sourceWhen||previous.date+' '+previous.from}:{}),
       date: t.date,
       from: t.type === '截止' ? t.from : clock(Math.min(1438, start)),
       to: t.type === '截止' ? t.from : clock(Math.min(1439, start + 60)),
-      kind: t.type === '截止' ? '作业' : '其他',
     });
     notifyUI('请核对原文的年份与时间后保存。缺失时间按默认值填入。');
   }
   function eventsFor(n, bar) {
-    for (const t of indexed.get(n.key)?.dates || detectDates(n.title, n.publishTime)) {
+    const all=indexed.get(n.key)?.dates || detectDates(n.title,n.publishTime);
+    for (const t of all) {
       const note = t.type + ' ' + t.date + ' ' + t.from;
-      const action = btn(note + (t.guess ? ' · 请核对' : '') + ' 加入日程', () => {
+      const linked=noticeTaskMatch(prefs.tasks||[],n,t,all.filter(r=>r.type===t.type).length===1);
+      const action = btn(note + (t.guess ? ' · 请核对' : '') + (linked ? linked.change?' 更新日程':' 查看日程':' 加入日程'), () => {
         closeNotice();
         addNoticeTask(n, t);
       });

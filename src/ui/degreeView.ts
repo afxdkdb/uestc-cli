@@ -1,9 +1,11 @@
+import { degreeRoute } from './degreeRoute.js';
 import { degreeAdvisor } from './degreeAdvisor.js';
 import { degreeCoursesView } from './degreeCoursesView.js';
 
 export const degreeView = String.raw`
   ${degreeCoursesView}
   ${degreeAdvisor}
+  ${degreeRoute}
 
   const creditDiff = (need, have) => need == null || have == null ? null :
     Math.max(0, Number((need - have).toFixed(5)));
@@ -236,6 +238,7 @@ export const degreeView = String.raw`
       const breakdown = degreeBreakdown(module,groups,courses);
       const section = box('degree-info desk-sensitive',
         degreeOverview(earned,required,gap),
+        flex(btn('毕业路径推演',()=>open('pathway',data),'primary'),btn('课程知识库',()=>open('knowledge'))),
         goal.element,
         degreeAdvisor(module,courses,groups,earned,required,goal,breakdown),
         breakdown);

@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-if [ "$#" -eq 0 ]; then set -- ui --port 0; fi
+if [ "$#" -eq 1 ] && [ "$1" = --check-update ]; then exec python3 -I ./desktop.py --check-update; fi
+if [ "$#" -eq 0 ]; then
+    if command -v python3 >/dev/null 2>&1; then exec python3 -I ./desktop.py; fi
+    set -- ui --port 0
+fi
 exec ./node dist/bin/uestc.js "$@"

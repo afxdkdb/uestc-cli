@@ -1,7 +1,10 @@
-import { capacity, editBoard, joinBoard, startBoard, validBoard, type Edit, type StudyBoard, type StudySlot } from '../../modules/studyRoom.js';
+import { dormTotals, removeAttendee, startDorm, type TaskKind, capacity, editBoard, joinBoard, startBoard, validBoard, type Edit, type StudyBoard, type StudySlot } from '../../modules/studyRoom.js';
 
 interface RoomOptions {
   slots?: StudySlot[];
+  dorm?: boolean;
+  resume?: {board:StudyBoard; id:number};
+  save?(board:StudyBoard,id:number):boolean;
   active(): boolean;
   leave(): void;
   free(s: StudySlot): boolean;
@@ -66,11 +69,14 @@ export function createStudyRoom(options:RoomOptions) {
   const root=element('section','','desk-sensitive plus-results study-room');
   const status=note('');
   status.setAttribute('role','status');
-  const host=!!options.slots;
+  const restored=options.resume;
+  if(restored && (!validBoard(restored.board) || !restored.board.members.some(m=>m.id===restored.id)))throw Error();
+  const host=restored?restored.id===0:!!options.slots || !!options.dorm;
+  const title=element('h3',host?'我的自习室':'加入协作');
   const members=element('div','','room-members');
   const heading=element('div','','plus-top');
   const end=button(host?'结束协作':'离开房间',options.leave);
-  heading.append(element('h3',host?'我的自习室':'加入自习室'),end);
+  heading.append(title,end);
   const pairing=element('div','','plus-group');
   const controls=element('div','','room-choices');
   const list=element('div','','room-tasks');
@@ -81,11 +87,18 @@ export function createStudyRoom(options:RoomOptions) {
   const add=element('button','添加到清单','desk-btn');
   form.append(task,add);
   const checklist=element('div','','plus-group');
-  checklist.append(element('h3','共享清单'),form,list);
+  checklist.append(element('h3','共享清单'),note('添加后可在「分配任务」中指定值日、采购、负责人和截止日期。'),form,list);
   const boardView=element('div','','plus-results');
-  boardView.append(controls,checklist);
+  const dorm=element('section','','plus-group');
+  const profile=element('input');
+  profile.maxLength=20;profile.placeholder='我的昵称（选填）';profile.setAttribute('aria-label','我的昵称');
+  const rename=button('更改昵称',()=>edit({op:'rename',name:profile.value.trim()}));
+  const content=element('fieldset','','room-content');
+  content.append(row(profile,rename),controls,checklist,dorm);
+  boardView.append(content);
   boardView.hidden=!host;
-  root.append(heading,members,note('仅共享投票和清单。每人用一组配对码，内含临时连接和网络信息，请私下交换。发起人离开后房间关闭。'),pairing,status,boardView);
+  const historyStatus=note('');
+  root.append(heading,members,note('仅房间成员共享此处内容。最近 8 个房间保存在本机。配对码含临时网络信息，请私下交换。请勿填写真实账号、密码或支付信息。'),pairing,status,historyStatus,boardView);
   const invite=field('粘贴发起人的邀请');
   const response=field('粘贴同学的回执');
   const out=field(host?'本次邀请':'我的回执');
@@ -100,8 +113,11 @@ export function createStudyRoom(options:RoomOptions) {
     try { await navigator.clipboard.writeText(out.value); status.textContent='已复制，请私下发给对方。'; }
     catch { out.select();status.textContent='已选中，请手动复制。'; }
   });
-  let board=host?startBoard(options.slots!):undefined;
-  let mine=host?0:-1, next=1, closed=false, pending:Link|undefined;
+  let board=restored?structuredClone(restored.board):options.dorm?startDorm():host?startBoard(options.slots!):undefined;
+  if(host && board && !board.roomId)board.roomId=crypto.randomUUID();
+  let mine=restored?.id??(host?0:-1), next=1+Math.max(0,...(board?.members.map(m=>m.id)??[])), closed=false, pending:Link|undefined;
+  let lastBoard='',lastMembers='';
+  if(restored)status.textContent=host?'房间已恢复，请重新邀请原成员。':'本机历史只读，请向发起人索取新的邀请。';
   const peers=new Map<number,Link>();
   const live=()=>!closed && options.active();
   const tracked=(l:Link)=>live() && (pending===l || peers.get(l.id)===l);
@@ -120,13 +136,12 @@ export function createStudyRoom(options:RoomOptions) {
     if (!tracked(link)) return;
     drop(link);
     if (host && board) {
-      board.members=board.members.filter(m=>m.id!==link.id);
-      status.textContent='连接结束或超时，可重新邀请。';
+      status.textContent='已断开，保留原成员的进度。可重新邀请同一位同学。';
       broadcast();
     } else {
-      board=undefined; mine=-1;
-      status.textContent='房间已关闭或连接失败，请索取新的邀请。';
-      task.value='';boardView.hidden=true;members.replaceChildren();controls.replaceChildren();list.replaceChildren();
+      status.textContent='连接已断开，保留最后一次同步结果。请索取新邀请。';
+      task.value='';
+      paint();
     }
     pairingUI();
   }
@@ -135,7 +150,7 @@ export function createStudyRoom(options:RoomOptions) {
     try {l.channel.send(JSON.stringify(data));} catch {lost(l);}
   }
   function broadcast() {
-    for (const l of peers.values()) send(l,{id:l.id,board});
+    for (const l of peers.values())if(l.pc.connectionState!=='disconnected')send(l,{id:l.id,board});
     paint();
   }
   function edit(action:Edit) {
@@ -146,7 +161,7 @@ export function createStudyRoom(options:RoomOptions) {
       else status.textContent='未能更新，请核对当前投票和清单。';
     } else {
       const l=peers.get(0);
-      if (l) send(l,action);
+      if (l && l.pc.connectionState!=='disconnected') send(l,action);else paint();
     }
   }
   function bind(link:Link,channel:RTCDataChannel) {
@@ -154,19 +169,19 @@ export function createStudyRoom(options:RoomOptions) {
     link.channel=channel;
     channel.onopen=()=>{
       if(!tracked(link)) return;
-      if(host && (!board || !joinBoard(board,link.id))) {lost(link);return;}
+      if(host && (!board || peers.has(link.id) || (!board.members.some(m=>m.id===link.id) && !joinBoard(board,link.id)))) {lost(link);return;}
       clearTimeout(link.timer);
       pending=undefined;peers.set(link.id,link);
       status.textContent=host?role(link.id)+' 已加入':'已连接，等待发起人同步…';
       pairingUI();
-      if(host) broadcast();
+      if(host) broadcast();else {board=undefined;boardView.hidden=true;members.replaceChildren();}
     };
     channel.onclose=channel.onerror=()=>lost(link);
     let since=Date.now(), count=0;
     channel.onmessage=event=>{
-      if(!tracked(link))return;
+      if(!tracked(link) || peers.get(link.id)!==link)return;
       if(Date.now()-since>1000){since=Date.now(); count=0;}
-      if(++count>(host?30:300) || typeof event.data!=='string' || event.data.length>(host?1024:16000))return lost(link);
+      if(++count>(host?30:300) || typeof event.data!=='string' || event.data.length>(host?1024:32000))return lost(link);
       try {
         const msg=JSON.parse(event.data);
         if(host && board) {
@@ -174,7 +189,7 @@ export function createStudyRoom(options:RoomOptions) {
           else send(link,{id:link.id,board,rejected:true});
         } else {
           if(!validBoard(msg?.board) || !msg.id || !msg.board.members.some((m:{id:number})=>m.id===msg.id) ||
-             (board && (mine!==msg.id || JSON.stringify(board.slots)!==JSON.stringify(msg.board.slots)))) return lost(link);
+             (board && (mine!==msg.id || board.roomId!==msg.board.roomId || JSON.stringify(board.slots)!==JSON.stringify(msg.board.slots)))) return lost(link);
           if (!board) status.textContent='已加入。勾选你愿意参加的时间。';
           if (msg.rejected) status.textContent='本次修改未生效，请检查是否已定下时间或清单已满。';
           board=msg.board;mine=msg.id;paint();
@@ -182,10 +197,12 @@ export function createStudyRoom(options:RoomOptions) {
       } catch { lost(link); }
     };
   }
-  async function connect() {
+  async function connect(resumeId?:number) {
     if(!live() || pending || (!host && peers.size))return;
+    if(typeof RTCPeerConnection!=='function'){status.textContent='此环境不支持实时连接。';return;}
     let link:Link|undefined;
     try {
+      if(host && resumeId!==undefined && (!board?.members.some(m=>m.id===resumeId) || peers.has(resumeId)))return;
       const offer=host?null:decode(invite.value,'offer');
       const servers:RTCIceServer[]=[];
       if (uri.value.trim()) {
@@ -195,14 +212,21 @@ export function createStudyRoom(options:RoomOptions) {
         servers.push({urls:uri.value.trim()+'?transport=tcp',username:user.value,credential:pass.value});
       }
       const pc=new RTCPeerConnection({iceServers:servers});
-      const l:Link={pc,id:host?next++:0,code:offer?.id??crypto.randomUUID(),timer:0};
+      const l:Link={pc,id:host?(resumeId??next++):0,code:offer?.id??crypto.randomUUID(),timer:0};
       pending=link=l;
       l.timer=window.setTimeout(()=>lost(l),180000);
       pc.onconnectionstatechange=()=>{
         if(pc.connectionState==='failed'||pc.connectionState==='closed')lost(l);
-        else if(pc.connectionState==='disconnected')window.setTimeout(()=>{
-          if(pc.connectionState==='disconnected')lost(l);
-        },8000);
+        else if(pc.connectionState==='disconnected' && peers.get(l.id)===l){
+          status.textContent='网络中断，正在等待重新连接…';
+          clearTimeout(l.timer);
+          l.timer=window.setTimeout(()=>{if(pc.connectionState!=='connected')lost(l);},25000);
+          paint();
+        }else if(pc.connectionState==='connected' && peers.get(l.id)===l){
+          clearTimeout(l.timer);
+          status.textContent='连接已恢复，已重新核对房间进度。';
+          if(host)broadcast();else paint();
+        }
       };
       status.textContent='正在准备配对码…';
       pairing.replaceChildren(button('取消配对',()=>lost(l)));
@@ -238,10 +262,42 @@ export function createStudyRoom(options:RoomOptions) {
   }
   function pairingUI() {
     out.value=invite.value=response.value='';
-    pairing.hidden=(!host && !!peers.size) || !!(host && board && (board.members.length>=capacity || board.fixed!==null));
+    pairing.hidden=!host && !!peers.size;
     if (pairing.hidden) {pairing.replaceChildren();return;}
     pairing.replaceChildren(ice);
-    if(host)pairing.append(button('邀请一位同学',connect,true));
+    if(host && board){
+      const choices=row();
+      if(board.dorm && board.members.length<capacity){
+        const nickname=element('input');
+        nickname.placeholder='室友昵称';nickname.maxLength=20;
+        nickname.setAttribute('aria-label','室友昵称');
+        choices.append(nickname,button('添加室友',()=>{
+          if(!board?.dorm || pending || !live())return;
+          const name=nickname.value.trim(), id=next;
+          if(!name || !joinBoard(board,id)){status.textContent='请输入室友昵称，最多 8 位成员。';return;}
+          if(!editBoard(board,id,{op:'rename',name})){
+            removeAttendee(board,id);
+            status.textContent='昵称重复或无效，请换一个。';return;
+          }
+          next++;
+          status.textContent='已添加离线成员，可直接分摊或点重连邀请本人。';
+          pairingUI();broadcast();
+        }));
+      }
+      if(board.members.length<capacity && board.fixed===null)choices.append(button('邀请一位同学',()=>connect(),true));
+      for(const m of board.members){
+        if(!m.id || peers.has(m.id))continue;
+        const name=m.name||role(m.id);
+        choices.append(button('重连 '+name,()=>{
+          if(confirm('此邀请将恢复 '+name+' 的身份和权限。仅可交给原成员，请先核对身份。'))void connect(m.id);
+        }),button('移除 '+name,()=>{
+          if(!board || peers.has(m.id) || !confirm('移除离线成员 '+name+'？'))return;
+          if(!removeAttendee(board,m.id)){status.textContent='已有任务或账本记录引用该成员，不能移除。';return;}
+          pairingUI();broadcast();
+        }));
+      }
+      pairing.append(choices);
+    }
     else pairing.append(invite,button('生成回执',connect,true));
   }
   form.onsubmit=e=>{
@@ -255,8 +311,23 @@ export function createStudyRoom(options:RoomOptions) {
     const me=b.members.find(m=>m.id===mine);
     if(!me)return;
     boardView.hidden=false;
-    const person=(id:number)=>role(id)+(id===mine?'（我）':'');
-    members.replaceChildren(element('strong',b.members.length+' 人在线'),...b.members.map(m=>element('span',person(m.id))));
+    const person=(id:number)=>{
+      const name=b.members.find(m=>m.id===id)?.name;
+      return (name?name+' · ':'')+role(id)+(id===mine?'（我）':'');
+    };
+    const online=(id:number)=>host?id===0 || peers.get(id)?.pc.connectionState==='connected':peers.get(0)?.pc.connectionState==='connected';
+    content.disabled=!online(mine);
+    const signature=JSON.stringify(b);
+    if(signature!==lastBoard && options.save){
+      if(options.save(b,mine)){lastBoard=signature;historyStatus.textContent='';}
+      else historyStatus.textContent='本机历史未保存，请检查存储。';
+    }
+    title.textContent=b.dorm?'共享宿舍':'约自习';
+    members.replaceChildren(element('strong',b.members.length+' 位成员'),...b.members.map(m=>element('span',
+      person(m.id)+(host && !online(m.id)?' · 离线':''))));
+    controls.hidden=!!b.dorm;
+    dorm.hidden=!b.dorm;
+    if(b.dorm)paintDorm(b,person);
     const fixed=b.fixed;
     const prev=document.activeElement instanceof HTMLElement ? document.activeElement.dataset.roomKey : '';
     controls.replaceChildren(element('h3',fixed===null?'投票选时间':'已确定时间'));
@@ -286,24 +357,118 @@ export function createStudyRoom(options:RoomOptions) {
       }
       controls.append(slot);
     });
+    const expanded=Array.from(list.querySelectorAll<HTMLDetailsElement>('details[open]')).map(el=>el.dataset.task);
     list.replaceChildren();
     if(!b.tasks.length)list.append(note('添加一项准备工作，所有成员都能标记完成。'));
     for(const t of b.tasks){
       const check=element('input');
       check.type='checkbox';check.checked=t.done;
+      check.disabled=t.assignee!==undefined && !host && mine!==t.assignee && mine!==t.by;
       check.dataset.roomKey='task'+t.id;
       check.onchange=()=>edit({op:'mark',id:t.id,done:check.checked});
       const label=element('label');
       label.append(check,element(t.done?'s':'span',t.text));
-      const item=row(label,element('small',person(t.by)));
+      const kinds={task:'任务',duty:'值日',purchase:'采购'};
+      const item=row(label,element('small',[kinds[t.kind||'task'],t.due,t.assignee===undefined?'创建 · '+person(t.by):'负责 · '+person(t.assignee)].filter(Boolean).join(' · ')));
+      if(host || mine===t.by){
+        const assign=element('details');
+        assign.dataset.task=String(t.id);
+        assign.open=expanded.includes(assign.dataset.task);
+        const who=element('select'), type=element('select'), due=element('input');
+        who.setAttribute('aria-label','负责人');type.setAttribute('aria-label','任务类型');due.setAttribute('aria-label','截止日期');
+        who.add(new Option('未指派',''));
+        for(const m of b.members)who.add(new Option(person(m.id),String(m.id)));
+        who.value=String(t.assignee??'');
+        for(const [key,name] of Object.entries(kinds))type.add(new Option(name,key));
+        type.value=t.kind||'task';due.type='date';due.value=t.due||'';
+        assign.append(element('summary','分配任务'),row(who,type,due,button('保存分配',()=>edit({op:'assign',id:t.id,kind:type.value as TaskKind,
+          assignee:who.value===''?null:+who.value,due:due.value}))));
+        item.append(assign);
+      }
       if(host || mine===t.by)item.append(button('移除',()=>edit({op:'remove',id:t.id})));
       list.append(item);
     }
     if(prev)Array.from(root.querySelectorAll<HTMLInputElement>('[data-room-key]')).find(n=>n.dataset.roomKey===prev)?.focus({preventScroll:true});
   }
+  const dormStats=element('div','','plus-results');
+  const ledger=element('div','','room-ledger');
+  const entry=element('form','','plus-results');
+  const kind=element('select'), amount=element('input'), detail=element('input'), date=element('input');
+  kind.setAttribute('aria-label','记录类型');
+  kind.add(new Option('缴费分摊','pay'));
+  kind.add(new Option('登记还款','settle'));
+  kind.add(new Option('记录用电','power'));
+  date.type='date';date.required=true;date.value=new Date(Date.now()+28800000).toISOString().slice(0,10);
+  date.setAttribute('aria-label','记录日期');
+  detail.placeholder='用途或备注';detail.maxLength=80;detail.required=true;detail.setAttribute('aria-label','备注');
+  amount.type='number';amount.required=true;amount.max='1000000';
+  const recipient=element('select'), split=row(), include=new Map<number,HTMLInputElement>();
+  recipient.setAttribute('aria-label','收款成员');
+  const info=note('');
+  const submit=element('button','登记记录','desk-btn primary');
+  function updateEntry(){
+    recipient.hidden=kind.value!=='settle';
+    split.hidden=kind.value!=='pay';
+    amount.min=kind.value==='power'?'0':'0.01';amount.step='0.01';
+    amount.placeholder=kind.value==='power'?'用电量（度）':'金额（元）';
+    amount.setAttribute('aria-label',amount.placeholder);
+    info.textContent=kind.value==='power'?'手动登记实际用量，不自动读取个人数据。':kind.value==='pay'?
+      '我已垫付，勾选参与分摊的成员。余下的分按成员编号依次分配。':'我已还款，待收款成员确认后计入结算。此处只记账，不会转账。';
+  }
+  kind.onchange=updateEntry;
+  updateEntry();
+  entry.append(row(kind,date,detail,amount),info,split,row(recipient,submit));
+  entry.onsubmit=e=>{
+    e.preventDefault();
+    const cents=Math.round(amount.valueAsNumber*100);
+    const selected=Array.from(include).filter(([,n])=>n.checked).map(([id])=>id);
+    if(!detail.value.trim() || kind.value==='pay' && !selected.length || kind.value==='settle' && !recipient.value){
+      status.textContent='请填写用途并选择参与成员。';return;
+    }
+    edit({op:'record',date:date.value,text:detail.value.trim(),
+      bill:kind.value==='pay'?{kind:'pay',cents,split:selected}:kind.value==='settle'?
+        {kind:'settle',cents,recipient:+recipient.value,accepted:false}:{kind:'power',units:amount.valueAsNumber}});
+    detail.value=amount.value='';
+  };
+  dorm.append(element('h3','宿舍账本'),dormStats,entry,ledger);
+  function paintDorm(b:StudyBoard,person:(id:number)=>string){
+    const people=JSON.stringify([mine,b.members]);
+    if(people!==lastMembers){
+      lastMembers=people;
+      const old=new Map(Array.from(include,([id,n])=>[id,n.checked]));
+      const last=recipient.value;
+      recipient.replaceChildren(new Option('选择收款成员',''));
+      include.clear();split.replaceChildren();
+      for(const m of b.members){
+        if(m.id!==mine)recipient.add(new Option(person(m.id),String(m.id)));
+        const check=element('input');check.type='checkbox';check.checked=old.get(m.id)??true;
+        include.set(m.id,check);
+        const label=element('label',person(m.id));label.prepend(check);split.append(label);
+      }
+      if(b.members.some(m=>String(m.id)===last))recipient.value=last;
+    }
+    const total=dormTotals(b);
+    const money=(n:number)=>'¥'+(n/100).toFixed(2);
+    dormStats.replaceChildren(element('strong','已垫付 '+money(total.paid)+' · 已记录用电 '+total.power.toFixed(2)+' 度'));
+    for(const [id,value] of total.net)dormStats.append(row(element('span',person(id)),element('strong',value===0?'已结清':(value>0?'应收 ':'应付 ')+money(Math.abs(value)))));
+    ledger.replaceChildren(element('strong','最近登记 · '+(b.dorm?.length||0)+' / 100'));
+    for(const r of [...(b.dorm||[])].reverse()){
+      const summary=r.kind==='power'?'用电 '+r.units+' 度':r.kind==='pay'?
+        '垫付 '+money(r.cents)+' · 分摊给 '+r.split.map(person).join('、'):
+        '偿还 '+person(r.recipient)+' '+money(r.cents)+(r.accepted?' · 已确认':' · 待收款方确认');
+      const line=row(element('strong',r.text),element('span',r.date+' · '+person(r.by)),element('small',summary));
+      if(r.kind==='settle' && !r.accepted && r.recipient===mine)line.append(button('确认收到',()=>{
+        if(confirm('确认确已收到 '+money(r.cents)+'？确认后不能撤销。'))edit({op:'accept',id:r.id});
+      }));
+      if(r.by===mine && !(r.kind==='settle' && r.accepted))line.append(button('撤销',()=>{
+        if(confirm('撤销这条记录？'))edit({op:'cancel',id:r.id});
+      }));
+      ledger.append(line);
+    }
+  }
   pairingUI();paint();
   return {root,close(){
-    closed=true;
+    closed=true;profile.value='';
     if (pending)drop(pending);
     for(const l of peers.values())drop(l);
     invite.value=response.value=task.value=uri.value=user.value=pass.value=out.value='';

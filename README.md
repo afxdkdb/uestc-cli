@@ -12,22 +12,40 @@
 
 ## 各平台版本
 
-[**v2.1.4 正式版**](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.4) 新增[自动跨设备同步](#自动跨设备同步)、[实时约自习](#实时约自习)、[校园问答批量操作](#校园问答批量操作)和 [iPhone 桌面小组件](#iphone-桌面小组件)。本版仅在 GitHub 发布，未更新 npm。
+[**v2.2.0 正式版**](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.0) 带来[毕业路径推演与课程知识库](docs/learning-2.2.md)、[同步与协作升级](docs/coordination-2.2.md)、[手机隐私和提醒](docs/mobile-2.2.md)以及[个性化首页与校园助手](docs/campus-2.2.md)。本版仅在 GitHub 发布，未更新 npm。
 
-| 平台 | v2.1.4 下载 | 使用方式 |
+| 平台 | v2.2.0 下载 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | [安装程序](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-campus-2.1.4-windows-x64-setup.exe) · [内嵌窗口版](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-campus-2.1.4-windows-x64-embedded.zip) | 安装程序未签名。可安装后从桌面打开，或解压内嵌版后运行 [CampusLauncher](#windows-内嵌窗口) |
-| 华为 HarmonyOS 4.2.0 / Android | [签名 APK](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-campus-android.apk) | 需支持 Android 应用，见[安装与更新](scripts/android/README.md) |
-| Linux x64 | [桌面包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-campus-2.1.4-linux-x64.tar.gz) | 内置 Node.js，用本机浏览器打开，支持添加到应用菜单 |
-| macOS 13+ | [通用 DMG](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-campus-2.1.4-macos-universal.dmg) | 支持 Apple Silicon 和 Intel，未公证 |
-| iOS 17+ | [未签名 IPA](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/Campus-unsigned.ipa) | ARM64 真机。请按 [iOS 说明](scripts/ios/README.md)为主应用和小组件签名 |
-| 其他支持 Node.js 的电脑 | [命令行包](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-cli-2.1.4.tgz) | 见[使用 GitHub 发布包](#使用-github-发布包) |
+| Windows x64 | [安装程序](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-campus-2.2.0-windows-x64-setup.exe) · [内嵌窗口版](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-campus-2.2.0-windows-x64-embedded.zip) | 安装程序未签名。可安装后从桌面打开，或解压内嵌版后运行 [CampusLauncher](#windows-内嵌窗口) |
+| 华为 HarmonyOS 4.2.0 / Android | [签名 APK](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-campus-android.apk) | 需支持 Android 应用，见[安装与更新](scripts/android/README.md) |
+| Linux x64 | [桌面包](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-campus-2.2.0-linux-x64.tar.gz) · [AppImage](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-campus-2.2.0-linux-x64.AppImage) | 内置 Node.js，用本机浏览器打开，支持添加到应用菜单 |
+| macOS 13+ | [通用 DMG](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-campus-2.2.0-macos-universal.dmg) | 支持 Apple Silicon 和 Intel，未公证 |
+| iOS 17+ | [未签名 IPA](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/Campus-unsigned.ipa) | ARM64 真机。请按 [iOS 说明](scripts/ios/README.md)为主应用和小组件签名 |
+| 其他支持 Node.js 的电脑 | [命令行包](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-cli-2.2.0.tgz) | 见[使用 GitHub 发布包](#使用-github-发布包) |
 
-**下载校验**　Android 请使用 [APK 独立校验文件](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-campus-android.apk.sha256)，其余下载使用 [SHA256SUMS.txt](https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/SHA256SUMS.txt)。更新前建议在「偏好 → 个人数据中心」备份重要记录。
+**下载校验**　Android 请使用 [APK 独立校验文件](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-campus-android.apk.sha256)，其余下载使用 [SHA256SUMS.txt](https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/SHA256SUMS.txt)。更新前建议在「偏好 → 个人数据中心」备份重要记录。
 
-宽屏可用侧栏，手机用底部导航。Windows 系统托盘、全局快捷键和桌面课表仅随 Windows 启动器提供。各设备默认独立保存记录，可自行开启加密同步或通过「加密备份与恢复」手动迁移。
+宽屏可用侧栏，手机用底部导航。各平台的原生提醒和快捷方式见下方说明。各设备默认独立保存记录，可自行开启加密同步或通过「加密备份与恢复」手动迁移。
 
-## v2.1.4 新功能
+## v2.2.0 新功能
+
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 看上课倒计时、午间自习、考试周或假期提醒 | 首页会按北京时间切换。到「偏好」选择场景、返校日期、八款主题、手机底栏和校区天气 |
+| 推演毕业计划，比较重修、退课与选课方案 | 「全部服务 → 毕业路径推演」，再到「选课规划」试排班次。[学业与学习工具](docs/learning-2.2.md) |
+| 把课程资料变成练习 | 「全部服务 → 课程知识库」导入带文字的 PDF、PPTX、DOCX、TXT 或 Markdown，按原文练习、模拟考试和复习错题 |
+| 处理两台设备各自修改的日程 | 「全部服务 → 同步中心」，核对记录差异、保留三个加密快照、按需恢复。[同步与协作](docs/coordination-2.2.md) |
+| 拆分任务、组织自习和宿舍分工 | 「待办中心」管理依赖、重复和四象限。「自习与宿舍」安排轮值、采购、分摊和共享清单 |
+| 查路线、记取件、跟踪比赛和借阅 | 「全部服务 → 校园地图与通勤 / 校园生活服务」。自备离线校区图，按来源和有效期查看已导入的服务快照。[使用说明](docs/campus-2.2.md) |
+| 关注充电空位 | 在充电站点卡片点「关注」。本页自动刷新时提示空位，按校区查看已采样时段的空闲率 |
+| 调整校园问答 | 「问答设置」可选停靠布局、加密历史和本机 Ollama，可查调用记录。只在主动开启后保存历史 |
+| 设置系统提醒、设备锁、手机密钥或日历 | 「偏好 → 手机提醒与隐私」。Android 增加快捷磁贴，iPhone 增加锁屏组件、实时活动和快捷指令。[手机说明](docs/mobile-2.2.md) |
+| 快速打开应用或近期安排 | Windows 托盘增加搜索与三档课表，macOS 增加菜单栏和悬浮日程，Linux 增加 AppImage 和可选 GTK 托盘 |
+
+**使用范围**　学校未开放或未接入的洗衣、食堂、场馆和快递数据需要服务方提供快照或本人登记。不会自动提交选课、预约、缴费或申请。后台提醒使用已同步的本机安排，不能替代学校要求的本人验证。网页版可安装到桌面，启动时仍需电脑本机服务。离线可用已导出的课表快照。
+
+## 同步、协作与问答
+
 
 ### 自动跨设备同步
 
@@ -110,11 +128,11 @@ node dist/bin/uestc.js ui
 
 - **试用界面**　把最后一行换成 `node dist/bin/uestc.js ui --demo`，无需登录学校账号。
 - **更新源码版**　在原终端按 Ctrl+C 停止服务。进入仓库的 `main` 分支，执行 `git pull --ff-only`，再从 `npm ci` 开始重复上面的步骤。可用 `git rev-parse --short HEAD` 核对源码提交。
-- **全局安装**　如需在任意目录使用 `uestc`，构建后运行 `npm pack`，再用 `npm install -g ./uestc-cli-2.1.4.tgz` 安装。文件名以 `npm pack` 输出为准。已有独立应用仍会运行其内置版本。
+- **全局安装**　如需在任意目录使用 `uestc`，构建后运行 `npm pack`，再用 `npm install -g ./uestc-cli-2.2.0.tgz` 安装。文件名以 `npm pack` 输出为准。已有独立应用仍会运行其内置版本。
 
 ### 手机独立应用
 
-**华为 HarmonyOS 4.2.0 和 Android**　从 [v2.1.4 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.4) 下载 `uestc-campus-android.apk`。最低要求为 Android API 26，设备需支持安装 APK。仅支持原生鸿蒙应用的设备无法使用此包。安装后点击「成电校园」，选择账号登录或微信扫码，无需 Termux 或电脑。
+**华为 HarmonyOS 4.2.0 和 Android**　从 [v2.2.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.0) 下载 `uestc-campus-android.apk`。最低要求为 Android API 26，设备需支持安装 APK。仅支持原生鸿蒙应用的设备无法使用此包。安装后点击「成电校园」，选择账号登录或微信扫码，无需 Termux 或电脑。
 
 APK 内置控制台。更新前请先备份重要记录，核对[安装包和签名](scripts/android/README.md)。自行构建的 APK 若签名不同，无法直接覆盖原应用。教务网页自动同步还需支持独立 WebView（API 28 及以上）。具体机型和系统 WebView 的兼容性以真机测试为准。
 
@@ -122,19 +140,21 @@ APK 内置控制台。更新前请先备份重要记录，核对[安装包和签
 
 ### 电脑独立应用
 
-**Windows x64 独立版**　可从 [v2.1.4 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.4) 下载 `uestc-campus-2.1.4-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。安装时可单独选择程序与数据目录。更新前请先退出托盘。换盘、修复、保留数据卸载与更新通道请看 [Windows 安装与更新说明](docs/windows-setup.md)。
+**Windows x64 独立版**　可从 [v2.2.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.0) 下载 `uestc-campus-2.2.0-windows-x64-setup.exe`，内含 Node.js 和托盘运行环境，无需管理员权限。该程序未签名，请核对发布来源和 SHA-256。安装后双击「成电校园（独立版）」。安装时可单独选择程序与数据目录。更新前请先退出托盘。换盘、修复、保留数据卸载与更新通道请看 [Windows 安装与更新说明](docs/windows-setup.md)。
+
+**Linux 单文件版**　下载 AppImage 并赋予执行权限后打开。缺少 FUSE 时，可运行 `APPIMAGE_EXTRACT_AND_RUN=1 ./uestc-campus-2.2.0-linux-x64.AppImage`。
 
 **Linux x64 桌面版**　适用于能运行官方 Node.js 22 二进制文件的 glibc 系统。下载后在文件所在目录执行以下命令。`install.sh` 只安装到当前用户目录，启动后会用默认浏览器打开控制台。关闭启动终端或按 Ctrl+C 停止服务。
 
 ```bash
-tar -xzf uestc-campus-2.1.4-linux-x64.tar.gz
-cd uestc-campus-2.1.4-linux-x64
+tar -xzf uestc-campus-2.2.0-linux-x64.tar.gz
+cd uestc-campus-2.2.0-linux-x64
 ./install.sh
 ```
 
 也可直接运行 `./campus`，或用 `./campus ui --demo` 试用。更新时先退出旧版，再从新解压目录运行安装脚本。
 
-**macOS 独立版**　支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [v2.1.4 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.4) 下载 `uestc-campus-2.1.4-macos-universal.dmg`，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
+**macOS 独立版**　支持 macOS 13 及以上系统，Apple Silicon 和 Intel 共用一个安装包。在 [v2.2.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.0) 下载 `uestc-campus-2.2.0-macos-universal.dmg`，打开后把「成电校园」拖到「应用程序」。应用已内置 Node.js 和校徽，可在同一窗口打开控制台、统一身份认证、本科教务及 WebVPN。控制台使用微信登录，校方网页另有独立会话。关闭主窗口时本地服务随之退出。
 
 Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证。若系统拦截，请先确认文件来源和同名 `.sha256` 校验值，再按 [Apple 的应用打开说明](https://support.apple.com/zh-cn/102445) 操作。
 
@@ -142,16 +162,16 @@ Mac 版使用本地临时签名，未进行 Apple Developer ID 签名和公证�
 
 ### 使用 GitHub 发布包
 
-Windows、Linux 和 macOS 安装 Node.js 20+ 及 npm 后，可直接安装 [v2.1.4 命令行包](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.4)。Linux 用户通过浏览器使用，无需 Windows 启动器。
+Windows、Linux 和 macOS 安装 Node.js 20+ 及 npm 后，可直接安装 [v2.2.0 命令行包](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.0)。Linux 用户通过浏览器使用，无需 Windows 启动器。
 
 ```bash
-npm install -g https://github.com/itknow666/uestc-cli/releases/download/v2.1.4/uestc-cli-2.1.4.tgz
+npm install -g https://github.com/itknow666/uestc-cli/releases/download/v2.2.0/uestc-cli-2.2.0.tgz
 uestc ui
 ```
 
 ### 通过 npm 安装已上架的版本
 
-按包名安装会取得 npm 已上架的版本。需要 v2.1.4 时请使用上方的 [GitHub 发布包](#使用-github-发布包)。Windows、macOS 和 Linux 均可使用。请先安装 Node.js 20 或更高版本及 npm。安装脚本默认向用户目录写入 Agent 技能，如需跳过，请在安装前设置环境变量 `UESTC_CLI_NO_SKILL=1`。详见 [AI 助手接入](#ai-助手接入)。
+按包名安装会取得 npm 已上架的版本。需要 v2.2.0 时请使用上方的 [GitHub 发布包](#使用-github-发布包)。Windows、macOS 和 Linux 均可使用。请先安装 Node.js 20 或更高版本及 npm。安装脚本默认向用户目录写入 Agent 技能，如需跳过，请在安装前设置环境变量 `UESTC_CLI_NO_SKILL=1`。详见 [AI 助手接入](#ai-助手接入)。
 
 ```bash
 npm install -g uestc-campus-cli --registry=https://registry.npmjs.org/
@@ -240,6 +260,7 @@ uestc ui --profile campus2 --port 3722
 - 如需云端分析，在已登录的在线控制台点「设置」，填写自己的 [DeepSeek API 密钥](https://platform.deepseek.com/api_keys)，选择模型，勾选「启用 DeepSeek」后保存。只填密钥不会启用。保留「向 DeepSeek 发送与问题相关的校园摘要」勾选后，输入问题并发送即可自动分析，无需逐条确认。点「查看本机依据」核对原记录。摘要有长度限制，可能只包含部分记录。
 - 云端提问可能产生费用。相关摘要可能包含成绩、上课时间和地点、待办或消息标题等个人信息。取消勾选发送摘要并保存后，校园数据查询留在本机，通用问题仍可交给 DeepSeek。历史对话不会自动附带，请勿在问题中输入敏感信息。
 - 保存密钥后，点「查询余额」可按币种查看可用余额、充值余额和赠金。查询使用 [DeepSeek 官方余额接口](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/)，无需启用云端问答。余额不足时，可在弹窗中点「前往充值」打开 [DeepSeek 官方充值页](https://platform.deepseek.com/top_up)，请核对登录的账号与密钥所属账号一致。也可点「打开设置」更换密钥，或「继续本地问答」查看本地回答。
+- 手机上可先启用「在手机加密保存 DeepSeek 设置」。未开启时，密钥只在当前会话使用。[手机密钥与屏幕保护说明](docs/mobile-2.2.md)。
 - 从 Windows 桌面快捷方式打开时，点「保存设置」会将密钥、模型、DeepSeek 启用状态和发送校园摘要的选择一起加密保存在本机。同一设备、Windows 用户和校园账号配置下，重启或升级后会恢复这些选择。旧版加密记录没有两个开关的状态，升级后请确认开关并保存一次，已配置的密钥留空即可。仅在内存中保存过的密钥需要重新填写。
 - 问答范围按账号记住，清空对话会恢复自动匹配。关闭 DeepSeek 保留密钥，「清除密钥」会删除当前账号的本机密钥和云端设置。余额不足或鉴权失败导致的暂停也会在重启后保留。
 - 无设备加密支持的普通网页和移动端仍只在当前会话内存保留密钥，最多两小时。余额不足或鉴权失败后暂停云端问答，处理后需手动重新启用。超时、限流或连接中断时，本次使用本地规则。离线、演示不调用云端。答案仅供参考。
@@ -661,14 +682,14 @@ npm run build
 python -m pip install pyinstaller==6.18.0 pywin32==311
 python test/desktop.py
 python scripts/build-windows.py --node-zip node-v22.24.0-win-x64.zip --out ../release
-../release/uestc-campus-2.1.4-windows-x64-setup.exe --verify
+../release/uestc-campus-2.2.0-windows-x64-setup.exe --verify
 ```
 
 </details>
 
 ### Windows 内嵌窗口
 
-[v2.1.4 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.4) 提供 `uestc-campus-2.1.4-windows-x64-embedded.zip`。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
+[v2.2.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.0) 提供 `uestc-campus-2.2.0-windows-x64-embedded.zip`。完整解压到可写目录，进入 `scripts/windows` 双击 `CampusLauncher.exe`。需安装 Edge WebView2 Runtime。传统安装版继续使用原有启动器。
 
 #### 从源码构建
 
@@ -709,7 +730,7 @@ npm run build
 
 `uestc --version` 只显示包版本，无法区分同版本号下的不同提交。先看[各平台版本](#各平台版本)，核对启动的是独立应用、全局安装的 `uestc` 还是仓库里的 `node dist/bin/uestc.js ui`。使用源码版时先关闭旧服务，再从刚构建的目录启动。旧的离线 HTML 需重新导出。
 
-v2.1.4 已包含「成绩 → 学业规划中心 → 智能规划」和新版全局搜索。若仍显示旧布局，请核对正在运行的安装目录，并重启对应设备上的应用。
+v2.2.0 已包含「成绩 → 学业规划中心 → 智能规划」和新版全局搜索。若仍显示旧布局，请核对正在运行的安装目录，并重启对应设备上的应用。
 
 **浏览器提示缺少访问令牌，或返回 401，怎么办？**
 

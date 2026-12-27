@@ -92,6 +92,11 @@ export const preferences = String.raw`
     const s = select(options, target[key] || def, title);
     s.onchange = () => {
       target[key] = s.value;
+      if(key==='accent'){
+        const t=['navy','oled'].includes(s.value)?'dark':'light';
+        layout.mode='manual';setTheme(t);
+        try{localStorage.setItem('uestc-ui-theme',t);}catch{}
+      }
       target === layout ? saveAppearance() : save();
     };
     return label(title, s);
@@ -121,10 +126,8 @@ export const preferences = String.raw`
     return label(title, input);
   }
   const palette = [
-    ['purple', '浅紫'],
-    ['blue', '浅蓝'],
-    ['green', '浅绿'],
-    ['gold', '暖黄'],
+    ['purple', '成电紫'], ['blue', '清水河蓝'], ['green', '沙河绿'], ['gold', '银杏金'],
+    ['pink','樱花粉'], ['minimal','极简白'], ['navy','深夜蓝'], ['oled','OLED 黑'],
   ];
   function academicConnection() {
     const options = [['auto', '自动选择'], ['direct', '校园直连'], ['webvpn', '学校 WebVPN']];
@@ -299,6 +302,7 @@ export const preferences = String.raw`
         )
       ),
       ...(!state.mode ? [academicConnection()] : []),
+      studioOptions(),
       uiOptions(),
       templateControls(),
       node('h3', '首页摘要卡片'),

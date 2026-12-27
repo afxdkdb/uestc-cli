@@ -9,6 +9,13 @@ def verify(read):
     extension = 'PlugIns/CampusWidget.appex/'
     app = loads(read('Info.plist'))
     widget = loads(read(extension + 'Info.plist'))
+    if app.get('NSSupportsLiveActivities') is not True:
+        raise ValueError('Missing ActivityKit support')
+    if not all(app.get(key) for key in ('NSFaceIDUsageDescription', 'NSCalendarsFullAccessUsageDescription')):
+        raise ValueError('Missing native permission descriptions')
+    if ('fetch' not in app.get('UIBackgroundModes', []) or
+            app['CFBundleIdentifier'] + '.agenda' not in app.get('BGTaskSchedulerPermittedIdentifiers', [])):
+        raise ValueError('Missing local agenda background scheduler')
     if widget.get('NSExtension', {}).get('NSExtensionPointIdentifier') != 'com.apple.widgetkit-extension':
         raise ValueError('No WidgetKit extension')
     if widget['CFBundleIdentifier'] != app['CFBundleIdentifier'] + '.widget':

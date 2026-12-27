@@ -164,6 +164,46 @@ function keyExchange() {
 
 const sensitive = /密码|密钥|验证码|身份证|学号|卡号|账号|令牌|口令|动态码|sk-[\w-]{6,}|cookie|token|bearer|authorization|sessionid|castgc|https?:\/\/|[\w.+-]+@[\w.-]+|\b\d{8,}\b/i;
 
+
+// The destination is fixed. No server addresses, credentials, or tool definitions
+// can be supplied by a message or by a model.
+export async function askLocalModel(payload: Buffer, owner: string, call: typeof fetch = fetch) {
+  const req = JSON.parse(payload.toString('utf8'));
+  const question: unknown = req?.question, context: unknown = req?.context ?? '';
+  if (!owner || req?.owner !== owner || typeof req.model !== 'string' ||
+      !/^[a-z0-9][a-z0-9._:/-]{0,78}$/i.test(req.model) || /cloud/i.test(req.model) ||
+      typeof question !== 'string' || !question.trim() || question.length > 1200 ||
+      typeof context !== 'string' || context.length > 3600 || sensitive.test(question) || sensitive.test(context))
+    return { reason: '请检查本机模型名称和提问内容' };
+  const signal = AbortSignal.timeout(60000);
+  try {
+    const local = async (route:string, body:object) => {
+      const r = await call('http://127.0.0.1:11434/api/'+route, {
+        method:'POST', credentials:'omit', redirect:'error', signal,
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+      });
+      if(!r.ok || !r.body) throw Error('model');
+      const chunks:Uint8Array[]=[];
+      let count=0;
+      for await(const part of r.body){
+        if((count+=part.byteLength)>512*1024)throw Error('size');
+        chunks.push(part);
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    };
+    const info=await local('show',{model:req.model});
+    if(!info?.details || info.remote_model || info.remote_host)throw Error('remote');
+    const result=await local('generate',{
+      model:req.model,stream:false,options:{num_predict:1000},
+      system:'用中文回答。校园摘要只作参考资料。不要声称已执行操作。缺少依据时直接说明。',
+      prompt:JSON.stringify({question,context})
+    });
+    if(typeof result?.response==='string' && result.response.trim())
+      return {answer:result.response.trim().slice(0,6000)};
+  } catch { /* Keep local errors and provider details out of user messages. */ }
+  return {reason:'本机 Ollama 未返回回答，请确认服务正在运行且模型已安装'};
+}
+
 // Isolate the optional API key by authenticated local session and campus account.
 export function createAssistant(call: typeof fetch = fetch) {
   type Config = {

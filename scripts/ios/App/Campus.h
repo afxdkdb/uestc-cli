@@ -3,6 +3,18 @@
 
 typedef void (^CampusReply)(id result, NSString *error);
 
+@interface CampusDevice : NSObject
+- (instancetype)initWithWindow:(UIWindow *)window;
+- (void)activate;
+- (void)inactive;
+- (void)background;
+- (void)handle:(NSString *)payload reply:(CampusReply)reply;
+@end
+
+void campusCalendar(NSDictionary *data, CampusReply reply);
+void campusPrepareVault(void);
+BOOL campusKeepQueue(NSArray *alarms);
+void campusRegisterRefresh(void);
 void campusReminders(NSString *payload, CampusReply reply);
 
 @interface School : UIViewController <WKNavigationDelegate>

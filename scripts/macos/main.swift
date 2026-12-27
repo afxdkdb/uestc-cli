@@ -9,6 +9,7 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
                  "https://eams.uestc.edu.cn/eams/login.action", "https://webvpn.uestc.edu.cn/"]
     var views: [WKWebView] = []
     var window: NSWindow!
+    var desktop: DesktopMenu?
     var port: Int?
     var stopping = false
     let smoke = CommandLine.arguments.contains("--smoke")
@@ -66,6 +67,7 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
             for (title,action,key) in items { sub.addItem(withTitle:title,action:NSSelectorFromString(action),keyEquivalent:key) }
         }
         NSApp.mainMenu = menu
+        desktop = DesktopMenu(self)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
         launch()
@@ -81,6 +83,10 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         server.executableURL = base.deletingLastPathComponent().appendingPathComponent("MacOS/node-" + arch)
         server.currentDirectoryURL = base
         server.arguments = ["dist/bin/uestc.js","ui","--no-open","--port","0","--reopen-on-stdin"]
+        var environment = ProcessInfo.processInfo.environment
+        environment["UESTC_CAMPUS_TRAY"] = "1"
+        environment["UESTC_CAMPUS_TRAY_VERSION"] = "2"
+        server.environment = environment
         server.standardInput = input
         server.standardOutput = FileHandle.nullDevice
         server.standardError = errors
@@ -95,6 +101,11 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
                 while let end = data.firstIndex(of:10) {
                     let line = String(decoding:data[..<end],as:UTF8.self)
                     data.removeSubrange(...end)
+                    if line.hasPrefix("[campus-tray]") {
+                        let payload = String(line.dropFirst("[campus-tray]".count))
+                        DispatchQueue.main.async { self.desktop?.receive(payload) }
+                        continue
+                    }
                     if let range = line.range(of:"http://127[.]0[.]0[.]1:[0-9]+/[?]token=[a-f0-9]{48}$",options:.regularExpression),
                        let url = URL(string:String(line[range])) {
                         DispatchQueue.main.async {
@@ -114,11 +125,14 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
     func fail(_ message:String) {
         if stopping { return }
         if smoke { stop(); exit(1) }
+        desktop?.clear()
         status.stringValue = message
     }
     func stop() {
         guard !stopping else { return }
         stopping = true
+        desktop?.stop()
+        desktop = nil
         input.fileHandleForWriting.closeFile()
         guard server.isRunning else { return }
         // Allow the CLI to drain requests, then reap only our own child.
@@ -137,7 +151,11 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         }
     }
     func applicationWillTerminate(_ notification:Notification) { stop() }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { smoke }
+    func applicationShouldHandleReopen(_ sender:NSApplication, hasVisibleWindows flag:Bool) -> Bool {
+        desktop?.openWindow()
+        return true
+    }
     var active: WKWebView { tabs.selectedTabViewItem!.view as! WKWebView }
     func label() {
         status.stringValue = active === views[0] ? "校园控制台" : (active.url?.host ?? "正在连接…")

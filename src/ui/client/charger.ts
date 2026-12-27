@@ -74,7 +74,7 @@ interface TrackedOutlet {
 
 type ViewMode = 'map' | 'list';
 type StationFilter = 'all' | 'free' | 'full';
-type StationSort = 'free' | 'distance' | 'name';
+type StationSort = 'free' | 'distance' | 'name' | 'watch' | 'smart';
 type OutletSort = 'serial' | 'power' | 'fee' | 'duration';
 
 interface StationGroup {
@@ -305,7 +305,67 @@ export function initCharger(): void {
       p.every(Number.isSafeInteger) && p[0] > now-30*86400000 && p[0] < bucket) : [];
     points.push([bucket,free,total]);
     remember(key, JSON.stringify(points.slice(-2880)));
+    updateForecast();
   }
+
+
+  // Independent, device-local preferences for public stations in each campus.
+  function readWatched(){
+    try {
+      const values:unknown=JSON.parse(readSetting(campusKey+'-watch-'+campus)||'[]');
+      return new Set<number>(Array.isArray(values)?values.filter(Number.isSafeInteger):[]);
+    }catch{return new Set<number>();}
+  }
+  let watching=readWatched();
+  const forecast=el('div','chg-forecast');
+  const watchAlert=el('div','chg-watch-alert');
+  watchAlert.setAttribute('role','status');
+  watchAlert.hidden=true;
+  function updateWatch(incoming:ChargerStationItem[]){
+    if(document.documentElement.classList.contains('private')||!visible()) {watchAlert.hidden=true;return;}
+    const free=incoming.filter(s=>watching.has(s.stationId)&&s.freeNum>0);
+    const opened=free.filter(s=>stations.some(old=>old.stationId===s.stationId&&old.freeNum===0));
+    if(!opened.length){
+      if(!free.some(s=>s.stationId===Number(watchAlert.dataset.id)))watchAlert.hidden=true;
+      return;
+    }
+    const first=opened[0]!;
+    const link=el('button','chg-mini-btn','查看');
+    link.type='button';link.onclick=()=>void openStationDetail(first);
+    const close=el('button','chg-mini-btn','收起');
+    close.type='button';close.onclick=()=>{watchAlert.hidden=true;};
+    watchAlert.replaceChildren(first.stationName+(opened.length>1?' 等 '+opened.length+' 站':'')+' 有插座空出',link,close);
+    watchAlert.dataset.id=String(first.stationId);
+    watchAlert.hidden=false;
+  }
+  function updateForecast(){
+    const key='charger-history-v1-'+campus+(demo?'-demo':'');
+    const samples=new Map<number,number[]>();
+    try{
+      const rows:unknown=JSON.parse(readSetting(key)||'[]');
+      if(Array.isArray(rows))for(const row of rows){
+        if(!Array.isArray(row)||!row.every(Number.isSafeInteger)||row.length!==3||row[2]<=0||row[1]<0||row[1]>row[2]||
+            row[0]<Date.now()-30*86400000||row[0]>Date.now())continue;
+        const h=new Date(row[0]+28800000).getUTCHours();
+        const v=samples.get(h)||[];
+        v.push(row[1]/row[2]);
+        samples.set(h,v);
+      }
+    }catch{/* No usable samples yet. */}
+    const points=[...samples].filter(([,v])=>v.length>=3).map(([h,v])=>
+      ({h,n:v.length,p:v.reduce((x,y)=>x+y,0)/v.length})).sort((a,b)=>b.p-a.p);
+    const hint=(r:typeof points[number])=>r.h+' 时约 '+Math.round(r.p*100)+'%（'+r.n+' 次）';
+    forecast.textContent=(points.length>=2?'近 30 天已采样时段空闲率 · 较高 '+hint(points[0]!)+' · 较低 '+hint(points[points.length-1]!)+'，仅供错峰参考。':
+      '每 15 分钟在本机取样，至少两个时段各有 3 次记录后可比较空闲率。')+' 关注后，本站从满位变为空闲时将在此页提醒。';
+  }
+  let failures=0;
+  let batteryLow=false;
+  const network=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
+  type PowerState=EventTarget & {level:number;charging:boolean};
+  void (navigator as Navigator & {getBattery?:()=>Promise<PowerState>}).getBattery?.().then(b=>{
+    const refresh=()=>{batteryLow=!b.charging&&b.level<.2;syncPolling();};
+    b.addEventListener('levelchange',refresh);b.addEventListener('chargingchange',refresh);refresh();
+  }).catch(()=>{});
 
   let campusVersion = 0;
   const campusName = () => CAMPUS_LABELS[campus];
@@ -399,7 +459,8 @@ export function initCharger(): void {
   const trackerBox = el('div');
   const contentBox = el('div');
 
-  shell.append(topBar, errorBox, statsBar, trackerBox, contentBox);
+  shell.append(topBar, errorBox, statsBar, forecast, watchAlert, trackerBox, contentBox);
+  updateForecast();
 
   function showError(msg: string | null): void {
     if (!msg) {
@@ -426,7 +487,12 @@ export function initCharger(): void {
       return true;
     });
     list.sort((a, b) => {
-      if (stationSort === 'free') {
+      if (stationSort === 'smart') {
+        const score=(s:ChargerStationItem)=>s.freeNum>0?s.freeNum/(1+(s.distance??3000)/500):-1;
+        return score(b)-score(a)||b.freeNum-a.freeNum;
+      }
+      if(stationSort==='watch'&&watching.has(a.stationId)!==watching.has(b.stationId))return watching.has(a.stationId)?-1:1;
+      if (stationSort === 'free'||stationSort==='watch') {
         if (b.freeNum !== a.freeNum) return b.freeNum - a.freeNum;
         return (a.distance ?? 99999) - (b.distance ?? 99999);
       }
@@ -587,6 +653,8 @@ export function initCharger(): void {
     sortSel.setAttribute('aria-label', '站点排序方式');
     const opts: Array<[StationSort, string]> = [
       ['free', '空闲优先'],
+      ['watch','关注优先'],
+      ['smart','空闲与距离'],
       ['distance', '距离优先'],
       ['name', '名称排序'],
     ];
@@ -845,7 +913,22 @@ export function initCharger(): void {
       void openStationDetail(s);
       contentBox.querySelector<HTMLButtonElement>('.chg-back')?.focus();
     });
-    foot.append(view);
+    const watch=el('button','chg-mini-btn');
+    const paint=()=>{
+      const yes=watching.has(s.stationId);
+      watch.type='button';
+      watch.setAttribute('aria-pressed',String(yes));
+      watch.textContent=yes?'已关注':'关注';
+      watch.setAttribute('aria-label',watch.textContent+' · '+s.stationName);
+    };
+    watch.onclick=()=>{
+      if(watching.has(s.stationId))watching.delete(s.stationId);else watching.add(s.stationId);
+      remember(campusKey+'-watch-'+campus,JSON.stringify([...watching]));
+      paint();
+      if(!watching.has(Number(watchAlert.dataset.id)))watchAlert.hidden=true;
+      if(stationSort==='watch')updateResults();
+    };
+    paint();foot.append(watch,view);
     card.append(foot);
     return card;
   }
@@ -1354,6 +1437,7 @@ export function initCharger(): void {
     tracked = paused.get(next) ?? null;
     paused.delete(next);
     campus = next;
+    watching=readWatched();watchAlert.hidden=true;failures=0;updateForecast();syncPolling();
     campusVersion++;
     remember(campusKey, campus);
     for (const button of campusSeg.querySelectorAll('button')) {
@@ -1389,6 +1473,7 @@ export function initCharger(): void {
       if (version !== campusVersion) return;
       if (data.campus !== campus) throw new Error('返回的站点校区不匹配，请刷新页面');
       recordAvailability(data);
+      if(failures){failures=0;syncPolling();}
       if (!hasAutoFitted) {
         mapCenter = { lat: data.center.latitude, lng: data.center.longitude };
         mapZoom = campus === 'sh' ? 16 : 15;
@@ -1396,7 +1481,7 @@ export function initCharger(): void {
       // Do not replace identical map markers, focused controls or list rows every second.
       const incoming = data.stations ?? [];
       const unchanged = polling && loadedOnce && JSON.stringify(stations) === JSON.stringify(incoming);
-      if (!unchanged) stations = incoming;
+      if (!unchanged){updateWatch(incoming);stations = incoming;}
       if (!selectedStation) showError(null);
       updatedAt = data.updatedAt ?? new Date().toISOString();
       statusDot.className = 'chg-dot ok';
@@ -1439,6 +1524,7 @@ export function initCharger(): void {
     } catch (err) {
       if (version !== campusVersion) return;
       markStale();
+      failures=Math.min(6,failures+1);syncPolling();
       statusDot.className = 'chg-dot err';
       if (!loadedOnce) subEl.textContent = `${source} · ${campusName()} · 查询失败`;
       showError(`充电桩数据获取失败：${err instanceof Error ? err.message : String(err)}`);
@@ -1481,10 +1567,13 @@ export function initCharger(): void {
       window.clearInterval(autoTimer);
       autoTimer = null;
     }
+    const delay=Math.min(60000,Math.max(network?.saveData||batteryLow?15000:0,REFRESH_INTERVAL_MS*2**failures));
+    const info='仅在此页可见时每 '+(delay/1000)+' 秒刷新'+(failures?'，失败后逐步放慢':delay>1000?'，节省流量或电量':'');
+    btnAuto.title=info;btnAuto.setAttribute('aria-label','自动刷新，'+info);
     if (autoRefresh && visible()) {
       autoTimer = window.setInterval(() => {
         if (visible() && !loadingOutlet) void loadStations(true);
-      }, REFRESH_INTERVAL_MS);
+      }, delay);
     }
   }
 

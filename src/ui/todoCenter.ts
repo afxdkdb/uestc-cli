@@ -21,13 +21,12 @@ export const todoCenter = String.raw`
     const out = [];
     for (const n of news.values()) {
       const dates = indexed.get(n.key)?.dates || detectDates(n.title, n.publishTime);
-      for (const t of dates)
-        if (
-          t.type === '截止' &&
-          t.date + t.from >= nowDay + nowTime &&
-          !(prefs.tasks || []).some((task) => task.notice === n.key && task.date === t.date)
-        )
-          out.push({ ...t, n });
+      const deadlines=dates.filter(t=>t.type==='截止');
+      for (const t of deadlines) {
+        if(t.date+t.from<nowDay+nowTime)continue;
+        const match=noticeTaskMatch(prefs.tasks||[],n,t,deadlines.length===1);
+        if(!match || match.change)out.push({...t,n,old:match?.task});
+      }
     }
     return out.sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
   }
@@ -96,6 +95,81 @@ export const todoCenter = String.raw`
       ),
       filters
     );
+    const tomorrow=dayShift(nowDay,1);
+    const kanban=btn('四象限',()=>open('todos','四象限'),filter==='四象限'?'primary':'');
+    kanban.setAttribute('aria-pressed',String(filter==='四象限'));
+    filters.append(kanban);
+    if(filter!=='已完成' && filter!=='待核实' && rows.some(t=>t.id && !t.done)){
+      const targets=flex(node('small','拖动未完成任务改期，或选择编辑'));
+      targets.classList.add('task-days');
+      for(let i=0;i<7;i++){
+        const date=dayShift(nowDay,i);
+        const target=node('span',i===0?'今天':i===1?'明天':date.slice(5));
+        dropTask(target,date,()=>open('todos',filter));
+        targets.append(target);
+      }
+      main.append(targets);
+    }
+    const taskCard=t=>{
+      const again=()=>open('todos',filter);
+      const actions = t.id ? [
+        btn(t.done ? '撤销完成' : '完成', () => {
+          if(!changeTask(t,{done:!t.done}))return;
+          again();
+          const receipt=node('div',!t.done?'待办已完成':'已撤销完成','task-receipt'+(!t.done?'':' undone'));
+          receipt.setAttribute('role','status');
+          const current=main.querySelector('.todo-filter');
+          current?.after(receipt);
+          current?.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+          setTimeout(()=>receipt.remove(),1800);
+        }, t.done ? 'task-check was-done' : 'task-check'),
+        btn('编辑', () => open('reviewTask', t))
+      ]:[btn('复习计划', () => open('revision', t.examId))];
+      const priority=taskPriorities.find(([k])=>k===t.priority)?.[1];
+      const repeat=taskRepeats.find(([k])=>k===t.repeat)?.[1];
+      const card=box('task-card',line(t.name,[priority,repeat,t.kind,t.date,t.from,t.place,remaining(t)].filter(Boolean).join(' · '),...actions));
+      dragTask(card,t);
+      if(t.dependsOn?.length){
+        const deps=t.dependsOn.map(id=>prefs.tasks.find(x=>x.id===id));
+        card.append(help('前置 · '+deps.map(x=>(x?.done?'✓ ':'')+(x?.name||'已移除')).join('、')));
+      }
+      if(t.subtasks?.length){
+        const done=t.subtasks.filter(s=>s.done).length;
+        const list=el('details',{open:!t.done},[node('summary','子任务 '+done+' / '+t.subtasks.length)]);
+        t.subtasks.forEach((step,i)=>{
+          const check=inp('checkbox','1');
+          check.checked=step.done;check.disabled=t.done;
+          check.onchange=()=>{
+            if(changeTask(t,{subtasks:t.subtasks.map((item,j)=>i===j?{...item,done:!item.done}:item)}))again();
+            else check.checked=step.done;
+          };
+          list.append(label(step.name,check));
+        });
+        card.append(list);
+      }
+      if(t.notice){
+        const source=indexed.get(t.notice)?.n || state.notices.find(n=>n.key===t.notice);
+        const details=flex(help('来自 '+(t.sourceTitle||source?.title||'校园通知')+
+          (t.sourceWhen?' · '+(t.sourcePrevious?t.sourcePrevious+' → ':'')+t.sourceWhen:'')));
+        if(source)details.append(btn('查看原文',()=>{modal.close();openNotice(source);}));
+        else details.append(help('原文尚未加载，可前往消息中心查询。'));
+        card.append(details);
+      }
+      return card;
+    };
+    if(filter==='四象限'){
+      main.append(help('未手动设置紧急程度的任务，明天或更早到期就归为紧急。考试默认重要。'));
+      const board=box('task-board');
+      for(const [i,title] of ['重要且紧急','重要不紧急','紧急不重要','不紧急不重要'].entries()){
+        const list=rows.filter(t=>!t.done && taskQuadrant(t,tomorrow)===i);
+        const quadrant=box('plus-group',node('strong',title+' · '+list.length));
+        for(const item of list)quadrant.append(taskCard(item));
+        if(!list.length)quadrant.append(help('暂无待办'));
+        board.append(quadrant);
+      }
+      main.append(board);
+      return;
+    }
     if (filter !== '待核实') {
       let shown = 0;
       for (const k of options.slice(1, -1)) {
@@ -104,27 +178,7 @@ export const todoCenter = String.raw`
         if (!items.length) continue;
         shown += items.length;
         const group = box('desk-box', node('strong', k, k === '已逾期' ? 'desk-error' : ''));
-        for (const t of items) {
-          const actions = t.id
-            ? [
-                btn(t.done ? '撤销完成' : '完成', () => {
-                  t.done = !t.done;
-                  commitTasks(prefs.tasks);
-                  open('todos', filter);
-                  const receipt = node('div',t.done ? '待办已完成' : '已撤销完成','task-receipt' + (t.done ? '' : ' undone'));
-                  receipt.setAttribute('role','status');
-                  const current = main.querySelector('.todo-filter');
-                  current?.after(receipt);
-                  current?.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
-                  setTimeout(()=>receipt.remove(),1800);
-                }, t.done ? 'task-check was-done' : 'task-check'),
-                btn('编辑', () => open('reviewTask', t)),
-              ]
-            : [btn('复习计划', () => open('revision', t.examId))];
-          group.append(
-            line(t.name, [t.kind, t.date, t.from, t.place, remaining(t)].filter(Boolean).join(' · '), ...actions)
-          );
-        }
+        for (const t of items)group.append(taskCard(t));
         main.append(group);
       }
       if (!shown) main.append(help('当前范围内没有日程或考试。'));
@@ -139,12 +193,12 @@ export const todoCenter = String.raw`
         area.append(
           line(
             t.n.title,
-            t.date + ' ' + t.from + (t.guess ? ' · 日期或时间含推测' : ''),
+            (t.old?'可能变更 · '+t.old.date+' '+t.old.from+' → ':'')+t.date + ' ' + t.from + (t.guess ? ' · 日期或时间含推测' : ''),
             btn('查看原文', () => {
               modal.close();
               openNotice(t.n);
             }),
-            btn('加入日程', () => addNoticeTask(t.n, t))
+            btn(t.old?'核对并更新':'加入日程', () => addNoticeTask(t.n, t))
           )
         );
       if (!notices.length) area.append(help('未识别到待核实的截止日期。'));

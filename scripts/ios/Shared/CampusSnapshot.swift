@@ -17,6 +17,12 @@ struct CampusSnapshot: Codable, Equatable {
     let examsAt: Int64
     let power: String
     let balance: String
+    var live: Bool? = nil
+
+    func countdown(after now: Date) -> Item? {
+        guard live == true else { return nil }
+        return events.first { $0.kind != .task && $0.date > now && $0.date.timeIntervalSince(now) <= 7200 }
+    }
 
     static let kind = "CampusAgenda"
     static let file = "campus-widget-v1.json"

@@ -1,0 +1,14 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="plan" android:shortcutShortLabel="@string/shortcut_plan" android:icon="@drawable/ic_reminder">
+        <intent android:action="io.github.uestccli.campus.plan"
+            android:targetPackage="io.github.uestccli.campus" android:targetClass="io.github.uestccli.campus.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="revision" android:shortcutShortLabel="@string/shortcut_revision" android:icon="@drawable/ic_reminder">
+        <intent android:action="io.github.uestccli.campus.revision"
+            android:targetPackage="io.github.uestccli.campus" android:targetClass="io.github.uestccli.campus.MainActivity"/>
+    </shortcut>
+    <shortcut android:shortcutId="room" android:shortcutShortLabel="@string/shortcut_room" android:icon="@drawable/ic_reminder">
+        <intent android:action="io.github.uestccli.campus.room"
+            android:targetPackage="io.github.uestccli.campus" android:targetClass="io.github.uestccli.campus.MainActivity"/>
+    </shortcut>
+</shortcuts>

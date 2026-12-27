@@ -1,4 +1,7 @@
+import { knowledgeView } from './knowledgeView.js';
+
 export const courseDossier = String.raw`
+  ${knowledgeView}
   panels.dossier = (requested) => {
     if (layout.private) return main.append(help('退出隐私模式后查看课程档案。'));
     const rows = archive?.courses || state.courses || [];
@@ -17,6 +20,7 @@ export const courseDossier = String.raw`
     chooser.onchange = () => open('dossier', groups[+chooser.value]);
     const card = (title, ...children) => box('desk-box dossier-card', node('h3',title), ...children);
     const head = box('dossier-cover', node('small',termTitle(term) || '学期待核对'), chooser);
+    head.append(btn('课程知识库',()=>open('knowledge',course),'primary'));
     const page = box('desk-sensitive dossier-page',head);
     main.append(page);
     const meetings = card('授课安排');

@@ -2,6 +2,12 @@
 export const searchCatalog = String.raw`
   function searchCatalog() {
     const features = {
+      atlas:['bus','blue','地图、出发时间和路线'],
+      services:['home','green','校园生活、寄取件和借阅'],
+      knowledge:['book','purple','课程资料和错题复习'],
+      pathway:['cap','gold','多学期推演和先修检查'],
+      devices:['sliders','blue','同步中心与恢复'],
+      availability:['tasks','green','实时协作与宿舍清单'],
       grade: ['cap','purple','绩点与各学期成绩','honors'],
       room: ['book','blue','寻找空闲教室','credits'],
       plan: ['calendar','gold','课程、考试与待办','exam'],

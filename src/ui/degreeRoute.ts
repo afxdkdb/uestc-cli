@@ -1,0 +1,164 @@
+export const degreeRoute=String.raw`
+  panels.pathway = async cached=>{
+    if(layout.private || !owner)return main.append(help('请先登录并退出隐私模式。'));
+    const seq=fetchId,account=owner;
+    const active=()=>seq===fetchId && owner===account && !layout.private && view==='pathway' && modal.open;
+    const status=help('正在读取培养方案…');
+    const wrap=box('learn-page desk-sensitive',status);
+    main.append(wrap);
+    try{
+      const [data,module]=await Promise.all([cached?.summary?cached:get('plan'),feature('degree')]);
+      if(!active())return;
+      const courses=data.courses;
+      const gap=creditDiff(numeric(data.summary.requiredCredits),numeric(data.summary.earnedCredits));
+      const cap=inp('number',24,{min:1,max:60,step:0.5});
+      const periods=inp('number',4,{min:1,max:12});
+      const season=select([[1,'第 1 学期'],[2,'第 2 学期']],termKey(state.calendarLabel).endsWith('-1')?'2':'1','起始学期');
+      const mode=select([['graduate','毕业缺口优先'],['balanced','均衡负担'],['gpa','绩点优先 · 前期减负']],'graduate','多目标偏好');
+      const relax=inp('checkbox','');
+      const enrolled=new Set(),failed=new Set();
+      const rows=module.remainingPlan(courses,prefs.prereqs,degreeProof());
+      const history={...(prefs.pathEvidence||{})};
+      const choose=select(rows.map(r=>[r.key,r.course.name+' · '+r.course.code]),rows[0]?.key||'','课程');
+      const term=select([['','选择历史学期']],'','查询历史学期');
+      const drop=select([['','不模拟退课']],'','退课影响');
+      const report=box('learn-list');
+      const settings=box('learn-list');
+      const message=help('');
+      const checks=box('learn-rows');
+      const rerender=()=>{
+        const previous=drop.value;
+        drop.replaceChildren(new Option('不模拟退课',''),...rows.filter(r=>enrolled.has(r.key))
+          .map(r=>new Option('退掉 '+r.course.name,r.key)));
+        drop.value=enrolled.has(previous)?previous:'';
+        draw();
+      };
+      function entries(){
+        checks.replaceChildren();
+        const proof=new Set(degreeProof().map(gradeText));
+        for(const r of rows){
+          const c=r.course;
+          const name=gradeText(c.name);
+          const ambiguous=courses.some(other=>gradeText(other.name)===name&&gradeText(other.code)!==gradeText(c.code));
+          if(r.status!=='missing'||proof.has(gradeText(c.code))||(!ambiguous&&proof.has(name)))continue;
+          const hit=item=>c.code&&(item.courseCode||item.courseId) ?
+            gradeText(c.code)===gradeText(item.courseCode||item.courseId).split('.')[0]:
+            !ambiguous&&name===gradeText(item.courseName);
+          const current=state.courses?.some(hit);
+          const bad=gradeStatus.some(g=>hit(g)&&(/^(不及格|不通过|不合格)$/.test(g.finalScore||g.overall)||
+            (numeric(g.finalScore||g.overall)!=null && numeric(g.finalScore||g.overall)<60)));
+          const inTerm=inp('checkbox',''),retry=inp('checkbox','');
+          inTerm.checked=enrolled.has(r.key);
+          retry.checked=failed.has(r.key);
+          inTerm.onchange=()=>{if(inTerm.checked)enrolled.add(r.key);else enrolled.delete(r.key);rerender();};
+          retry.onchange=()=>{if(retry.checked)failed.add(r.key);else failed.delete(r.key);draw();};
+          checks.append(line(c.name,[c.code,current?'课表有同名或同课号':'',bad?'有未通过成绩':'',r.reason].filter(Boolean).join(' · '),
+            label('在修',inTerm),label('重修',retry)));
+        }
+      }
+      const grades=btn('核对历次成绩',async()=>{
+        grades.disabled=true;
+        try{
+          const res=await get('grades',{mode:'all'});
+          if(!active())return;
+          gradeStatus=res.items.filter(r=>mark(r));
+          entries();draw();
+          message.textContent='已核对成绩。请手动勾选本学期在修和需要重修的课程。';
+        }catch{if(active())message.textContent='读取失败，保留原有成绩。';}
+        finally{grades.disabled=false;}
+      });
+      const evidence=btn('查历史开课',async()=>{
+        const row=rows.find(r=>r.key===choose.value), id=term.value;
+        const key=termKey(term.selectedOptions[0]?.textContent);
+        if(!row||!id||!/^\d{4}-\d{4}-[12]$/.test(key)){message.textContent='请选择课程和有效学期。';return;}
+        evidence.disabled=true;
+        try{
+          const data=await get('courses',{term:id,keyword:row.course.name,limit:'50'});
+          if(!active())return;
+          if(data.semesterId&&String(data.semesterId)!==id)throw Error();
+          const matched=data.items.filter(c=>gradeText(c.courseName)===gradeText(row.course.name)&&
+            (!row.course.code||gradeText(c.courseNo).split('.')[0]===gradeText(row.course.code)));
+          if(!matched.length){message.textContent='未找到精确匹配，不能据此判断该学期没有开课。';return;}
+          history[row.key]=[...new Set([...(history[row.key]||[]),key])].sort().slice(-12);
+          const prior=prefs.pathEvidence;
+          prefs.pathEvidence=history;
+          const ok=save();
+          if(!ok)prefs.pathEvidence=prior;
+          message.textContent=row.course.name+' · '+key+' 找到 '+matched.length+' 个班次'+(ok?'，已记录开课学期。':'，仅本次有效。');
+          draw();
+        }catch{if(active())message.textContent='未能确认该学期的开课情况。';}
+        finally{evidence.disabled=false;}
+      });
+      const constraints=el('details',{className:'learn-tools'},[
+        node('summary','在修与重修 · 核对课程'),grades,checks]);
+      const historyBar=el('details',{className:'learn-tools'},[
+        node('summary','历史开课依据'),flex(choose,term,evidence),help('按课名和课号匹配，只记录实际查到的学期。历史开课只能参考，未查询和未命中均不等于停开。')]);
+      historyBar.ontoggle=async()=>{
+        if(!historyBar.open||term.options.length>1||state.mode==='offline')return;
+        try{
+          const list=termList.length?termList:await get('terms');
+          if(!active())return;
+          const current=termKey(state.calendarLabel || assistantTerm('本学期'));
+          term.replaceChildren(new Option('选择历史学期',''),...list.filter(t=>termKey(t.label)<current)
+            .map(t=>new Option(termKey(t.label),t.id)));
+        }catch{if(active())message.textContent='暂时无法获取学期。';}
+      };
+      function draw(){
+        report.replaceChildren();
+        let path;
+        try{
+          path=module.graduationRoute(courses,{semesters:+periods.value,cap:+cap.value,start:+season.value,
+            mode:mode.value,passed:degreeProof(),rules:prefs.prereqs,enrolled:[...enrolled],failed:[...failed],gap,history,
+            relaxUnknown:relax.checked,drop:drop.value});
+        }catch(e){report.append(help(e.message));return;}
+        const {nodes,result,baseline,shifted}=path;
+        const scenarios=box('learn-grid');
+        const metrics=stats([['总学分缺口',gap??'未知'],['模拟新增',result.total],['推演后仍缺',result.short??'待核实'],
+          ['未排入的必修与先修',result.requiredLeft+' 门']]);
+        if(drop.value)report.append(box('learn-alert',node('b','退课推演 · 仅改变估算'),
+          help('推演期末缺口 '+(baseline.short??'未知')+' → '+(result.short??'未知')+' 分。'+
+            (shifted.length?'推迟或无法安排 · '+shifted.map(r=>r.course.name).join('、'):'未发现可确认的延迟。'))));
+        report.append(metrics);
+        if(result.current.length)report.append(help('假设本学期通过 · '+result.current.map(r=>r.course.name).join('、')));
+        const uncovered=result.terms.flatMap(t=>t.rows).filter(r=>r.uncertain).length;
+        const audit=(data.groups||[]).filter(g=>creditDiff(numeric(g.requiredCredits),numeric(g.earnedCredits))>0);
+        report.append(box('learn-alert',node('b','毕业风险核对'),help([
+          result.requiredLeft?'存在未排入的必修、重修或其先修':'仍需复核必修范围',
+          result.short>0?'模拟学分不足':'核对各模块认定及选修上限',
+          uncovered?'假设无先修 '+uncovered+' 门':'',
+          audit.length?'当前有学分缺口的模块 · '+audit.slice(0,5).map(g=>g.title).join('、'):''
+        ].filter(Boolean).join('。'))));
+        for(const [i,t] of result.terms.entries()){
+          const courses=box('learn-rows');
+          for(const r of t.rows){
+            const record=r.history.some(h=>h.endsWith('-'+t.season))?'同学期曾开设':r.history.length?'仅查到其他学期':'开课待核实';
+            courses.append(line(r.course.name,[r.need+' 分',r.retake?'重修':'',record,r.uncertain?'假设无先修':''].filter(Boolean).join(' · '),
+              btn('查班次',()=>{modal.close();const b=$('openSelection');b.dataset.course=r.course.name;b.click();})));
+          }
+          scenarios.append(box('learn-block',node('b','后续第 '+(i+1)+' 学期 · '+t.load+' 学分'),
+            help('对应学年第 '+t.season+' 学期'),t.rows.length?courses:help('无可排课程或已达到目标。')));
+        }
+        const graph=box('learn-rows');
+        for(const r of nodes){
+          const k=result.taken.get(r.key);
+          const destination=k===0?'本学期':k?'后续第 '+k+' 学期':'尚未排入';
+          const before=node('span',r.rule||'先修要求待核实');
+          const after=node('b',r.course.name);
+          graph.append(box('learn-edge',before,node('span','→'),after,
+            node('small',destination+(r.history.length?' · 曾开设 '+r.history.join('、'):''))));
+        }
+        report.append(scenarios,el('details',{className:'learn-tools'},[
+          node('summary','先修关系图 · '+nodes.length+' 门'),graph]),
+          el('details',{className:'learn-tools'},[node('summary','未排入与风险依据 · '+result.missing.length+' 门'),
+            ...result.missing.map(r=>line(r.course.name,r.blocked+' · '+(r.rule||'先修要求待核实')))]));
+      }
+      settings.append(flex(label('剩余学期',periods),label('学分上限',cap),season,mode),
+        flex(drop,label('可假设未知先修为无',relax)),constraints,historyBar,message);
+      for(const f of [mode,season,relax,drop,periods,cap])f.onchange=draw;
+      entries();
+      wrap.replaceChildren(flex(btn('返回学业规划',()=>open('degree')),btn('课程知识库',()=>open('knowledge'))),
+        help('从下一学期起推演。先勾选在修与重修，未知先修默认不排，可在「未修清单」修正规则。所有估算均假定按时通过，学分按课程汇总，不能替代学校毕业审核。'),settings,report);
+      draw();
+    }catch{if(active())status.textContent='无法读取培养方案，请刷新后再试。';}
+  };
+`;

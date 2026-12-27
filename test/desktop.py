@@ -434,7 +434,7 @@ def check_tray_panel():
                         commands.add(action)
                     x, y, right, bottom = bounds
                     assert 0 <= x < right <= 320 and 0 <= y < bottom <= panel.total / panel.scale
-            assert commands == set(range(1, 19)) | {11001,11002}
+            assert commands == set(range(1, 19)) | {21,11001,11002}
 
             def activate(action):
                 panel.activate(next(i for i, item in enumerate(panel.items) if item[0] == action))
@@ -502,7 +502,7 @@ def check_tray_panel():
                 try:
                     campus.widget.refresh(campus.agenda, 0)
                     panel.draw('widget')
-                    for command in [('widget-part', '考试'), ('widget-opacity', 80)]:
+                    for command in [('widget-part', '考试'), ('widget-opacity', 80), ('widget-layout','compact')]:
                         activate(command)
                         assert campus.messages.get_nowait() == ('tray', command)
                         app['Campus'].command(campus, command)

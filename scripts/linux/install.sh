@@ -10,7 +10,7 @@ if [[ "$data" != /* || "$data" == *['"$`\%']* || "$data" == *$'\n'* ]]; then
     exit 1
 fi
 mkdir -p "$app" "$entries"
-cp -R dist assets package.json LICENSE NODE-LICENSE.txt "$app/"
+cp -R dist assets package.json LICENSE NODE-LICENSE.txt desktop.py "$app/"
 install -m 755 campus node "$app/"
 cat > "$entries/uestc-campus.desktop" <<EOF
 [Desktop Entry]
@@ -21,4 +21,4 @@ Icon=$app/assets/uestc-light.png
 Terminal=true
 Categories=Education;
 EOF
-echo '已添加到应用菜单。关闭启动终端即可停止本地服务。'
+echo '已添加到应用菜单。使用桌面窗口退出，或在启动终端按 Ctrl+C 停止。'

@@ -1,3 +1,4 @@
+import { autoSchedule } from './autoSchedule.js';
 import { preferences, maxScenarios, packPlans, publishedTimes, rankPlans, readPlans, type Preference, type Scenario } from '../../modules/semester-plans.js';
 export { otherSections } from '../../modules/semester-plans.js';
 export { localElectionResults } from '../../modules/elect-results.js';
@@ -166,7 +167,11 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     const controls = el('div');
     controls.className = 'scenario-tools';
     controls.append(el('b','多方案试排'), name, duplicate, preferenceField);
-    scenarios.append(controls);
+    scenarios.append(controls,autoSchedule({
+      draft:plan,term:activeTerm || term.value,preference,offline,saved,
+      lookup:(url,signal)=>request(url,undefined,signal),
+      add:next=>selectScenario({label:uniqueLabel(),term:activeTerm || term.value,plan:next}),
+    }));
     if (!saved.length) {
       scenarios.append(el('small','复制当前草稿，调整班次后即可对比。最多保存 8 套方案。'));
       return;
@@ -873,6 +878,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
   );
   if (offline) localTools.append(remove);
   term.onchange = () => {
+    drawScenarios();
     stopLookup();
     lookupId++;
     refreshActions.length = 0;

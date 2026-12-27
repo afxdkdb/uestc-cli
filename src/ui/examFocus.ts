@@ -92,11 +92,7 @@ export const examFocus = String.raw`
             task.name,
             task.date + ' ' + task.from + '–' + task.to,
             btn(task.done ? '撤销完成' : '完成', () => {
-              task.done = !task.done;
-              save();
-              makeIndex();
-              todayStrip();
-              open('revision', id);
+              if(changeTask(task,{done:!task.done}))open('revision', id);
             }),
             btn('编辑', () => open('reviewTask', task))
           )

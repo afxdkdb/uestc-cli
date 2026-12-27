@@ -155,14 +155,26 @@ struct CampusCard: View {
     }
 }
 
-@main
 struct CampusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: CampusSnapshot.kind, provider: CampusProvider()) { entry in
-            CampusCard(entry: entry)
+            CampusWidgetView(entry: entry)
         }
         .configurationDisplayName("成电校园")
         .description("查看下一节课、今日安排或校园概览。")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+private struct CampusWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: CampusEntry
+    var body: some View {
+        switch family {
+        case .accessoryCircular, .accessoryInline, .accessoryRectangular:
+            CampusLockCard(entry: entry)
+        default:
+            CampusCard(entry: entry)
+        }
     }
 }

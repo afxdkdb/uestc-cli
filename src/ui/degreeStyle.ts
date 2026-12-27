@@ -1,7 +1,9 @@
+import { knowledgeStyle } from './knowledgeStyle.js';
 import { degreeAdvisorStyle } from './degreeAdvisorStyle.js';
 import { degreeCoursesStyle } from './degreeCoursesStyle.js';
 
 export const degreeStyle = String.raw`
+${knowledgeStyle}
 .degree-loading, .degree-title, .degree-audit, .degree-private, .degree-blank,
 .degree-editor .degree-headline, .degree-forecast > div, .degree-module-tools, .degree-state,
 .degree-gap, .degree-switch > button, .degree-save, .degree-module-id {

@@ -4,7 +4,7 @@
 
 ## 使用 Windows 和 iPhone 安装
 
-[v2.1.4 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.1.4) 提供 ARM64 真机包 `Campus-unsigned.ipa` 和 SHA-256 校验文件。**IPA 尚未签名，不能直接在 Safari 点开安装**。要在自己的设备上测试，需用自己的 Apple 账户签名。请勿向项目维护者、聊天窗口或在线代签网站发送密码、验证码或证书。
+[v2.2.0 发布页](https://github.com/itknow666/uestc-cli/releases/tag/v2.2.0) 提供 ARM64 真机包 `Campus-unsigned.ipa` 和 SHA-256 校验文件。**IPA 尚未签名，不能直接在 Safari 点开安装**。要在自己的设备上测试，需用自己的 Apple 账户签名。请勿向项目维护者、聊天窗口或在线代签网站发送密码、验证码或证书。
 
 1. 在 Windows 上按 [AltStore Classic 官方 Windows 说明](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) 安装所需的 iTunes 和 AltServer。AltStore Classic 是可选的第三方工具，使用前请自行核实来源并阅读它的账户说明。
 2. 用数据线连接 iPhone，按提示信任电脑。运行 AltServer，在系统托盘点「Install AltStore」并选择自己的 iPhone。按工具提示在本机登录 Apple 账户。在手机上按系统要求信任自己的开发者身份并开启开发者模式。
@@ -32,6 +32,10 @@
 共享容器只保存显示所需的本地快照，包含课程、考试和未完成待办的时间，课名与地点，课表和考表的更新时间，以及余电和余额。它不包含账号、密码、密钥、座位号或待办正文。组件依照北京时间展示最近同步的安排，不在后台登录学校。超过七天未更新的快照不再展示。
 
 关闭详情、切换账号、应用识别到退出登录或开启隐私模式后，应用会删除共享快照并请求 [WidgetKit 更新时间线](https://developer.apple.com/documentation/widgetkit/timeline)。主屏幕可能短暂保留系统缓存，分享屏幕前请确认详情已隐藏。
+
+## 锁屏与设备功能
+
+锁屏小组件、实时活动和 App Shortcuts 使用与主屏幕相同的应用版本。更换 Bundle ID 时请保持 App Group 一致，并在 Xcode 中保留 Background Modes 的 Background fetch。应用锁可选用面容 ID、触控 ID 或设备密码。更新系统日历时会请求完整访问，以读取并更新先前由应用创建的安排。操作与数据范围见[手机端功能与验证](../../docs/mobile-2.2.md)。
 
 ## 从源码构建
 
