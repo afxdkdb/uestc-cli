@@ -264,6 +264,10 @@ export const studyPlanner = String.raw`
       alertOnce('ev-focus-' + active.end, '番茄钟', active.break ? '休息结束' : '专注完成，休息 5 分钟吧');
     }
     if (!prefs.focus) clearInterval(focusTimer);
+    if ($('plusClock')) {
+      const seconds = Math.max(0,Math.ceil(((prefs.focus?.end||0)-Date.now())/1000));
+      $('plusClock').textContent=seconds?'番茄钟 '+two(Math.floor(seconds/60))+':'+two(seconds%60):'番茄钟 · 复习计划';
+    }
     if (!$('focusControls')) return;
     const current = prefs.focus;
     const s = current ? Math.max(0, Math.ceil((current.end - Date.now()) / 1000)) : 0;

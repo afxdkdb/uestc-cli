@@ -1,5 +1,5 @@
 export { examDay, isActiveExam } from '../../modules/examData.js';
-export { localElectionResults } from './selection.js';
+export { localElectionResults, otherSections } from './selection.js';
 export {
   canAccessAuthModule,
   isAuthModule,

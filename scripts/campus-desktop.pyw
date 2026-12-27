@@ -128,9 +128,10 @@ BEIJING = datetime.timezone(datetime.timedelta(hours=8))
 
 
 def version_number(value):
-    if not re.fullmatch(r'\d+\.\d+\.\d+', value):
+    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?', value)
+    if not match:
         raise ValueError('invalid release')
-    return tuple(map(int, value.split('.')))
+    return (*map(int, match.groups()[:3]), {'beta': 0, 'rc': 1, None: 2}[match[4]], int(match[5] or 0))
 
 
 def read_release(url, limit):
@@ -144,42 +145,105 @@ def read_release(url, limit):
         return data
 
 
-def release_info(current):
-    data = json.loads(read_release(RELEASES, 1024 * 1024))
-    tag = data['tag_name']
-    version = tag.removeprefix('v')
-    if data.get('prerelease') or data.get('draft') or version_number(version) <= version_number(current):
-        return None
-    if tag != 'v' + version:
-        raise ValueError('unexpected release tag')
-    name = f'uestc-campus-{version}-windows-x64-setup.exe' if FROZEN else f'uestc-cli-{version}.tgz'
-    url = ASSETS + tag + '/' + name
-    asset = next(item for item in data['assets'] if item['browser_download_url'] == url)
-    if not re.fullmatch('sha256:[0-9a-f]{64}', asset.get('digest') or ''):
-        raise ValueError('no digest')
-    return version, url, asset['digest'][7:], (data.get('body') or '无更新说明')[:1600]
+def release_info(current, preview=False):
+    if preview:
+        releases = json.loads(read_release(RELEASES.removesuffix('/latest') + '?per_page=10', 4 * 1024**2))
+    else:
+        releases = [json.loads(read_release(RELEASES, 1024**2))]
+    available = []
+    for data in releases:
+        tag = data.get('tag_name', '')
+        if not tag.startswith('v') or data.get('draft') or (data.get('prerelease') and not preview):
+            continue
+        version = tag[1:]
+        try:
+            rank = version_number(version)
+        except ValueError:
+            continue
+        if rank <= version_number(current) or ('-' in version and not preview):
+            continue
+        name = f'uestc-campus-{version}-windows-x64-setup.exe' if FROZEN else f'uestc-cli-{version}.tgz'
+        url = ASSETS + tag + '/' + name
+        asset = next((item for item in data['assets'] if item['browser_download_url'] == url), None)
+        if not asset:
+            if preview:
+                continue
+            raise ValueError('no package')
+        if not re.fullmatch('sha256:[0-9a-f]{64}', asset.get('digest') or ''):
+            raise ValueError('no digest')
+        available.append((version, url, asset['digest'][7:], (data.get('body') or '无更新说明')[:1600]))
+    return max(available, key=lambda row: version_number(row[0]), default=None)
 
 
-def download_setup(info):
+def download_setup(info, progress=lambda *_: None, cancel=None):
     version, url, digest, _ = info
     version_number(version)
     name = f'uestc-campus-{version}-windows-x64-setup.exe'
-    if url != ASSETS + 'v' + version + '/' + name:
-        raise ValueError('unexpected setup URL')
-    content = read_release(url, 128 * 1024 * 1024)
-    if hashlib.sha256(content).hexdigest() != digest:
-        raise ValueError('invalid setup checksum')
-    # Keep a single verified installer in the user's update cache.
-    folder = Path(os.environ['LOCALAPPDATA']) / 'UestcCampus' / 'Updates'
+    if url != ASSETS + 'v' + version + '/' + name or not re.fullmatch('[0-9a-f]{64}', digest):
+        raise ValueError('unexpected setup')
+    from campus_setup import directory, plain
+    folder = directory(Path(os.environ['LOCALAPPDATA']) / 'UestcCampus' / 'Updates')
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / 'CampusUpdate.exe'
-    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
-        temp = Path(tmp.name)
-    try:
-        temp.write_bytes(content)
-        temp.replace(target)
-    finally:
-        temp.unlink(missing_ok=True)
+    target = plain(folder / 'CampusUpdate.exe')
+    part = plain(folder / (digest + '.part'))
+    limit = 128 * 1024**2
+    def verified(path):
+        if not path.is_file() or path.stat().st_size > limit:
+            return False
+        with path.open('rb') as file:
+            return hashlib.file_digest(file, 'sha256').hexdigest() == digest
+    if verified(target):
+        return target
+    if not verified(part):
+        offset = part.stat().st_size if part.exists() else 0
+        if offset >= limit:
+            part.unlink()
+            offset = 0
+        headers = {'User-Agent': 'uestc-cli-desktop'}
+        if offset:
+            headers['Range'] = f'bytes={offset}-'
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=20) as response:
+            if not response.geturl().startswith('https://'):
+                raise ValueError('invalid URL')
+            if response.status == 206:
+                match = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', response.headers.get('Content-Range', ''))
+                if not match or int(match[1]) != offset or int(match[2]) + 1 != int(match[3]):
+                    part.unlink(missing_ok=True)
+                    raise ValueError('invalid range')
+                total = int(match[3])
+            elif response.status == 200:
+                offset = 0
+                total = int(response.headers.get('Content-Length', 0))
+            else:
+                raise ValueError('invalid status')
+            if total > limit or total < 0:
+                raise ValueError('download limit')
+            if total - offset > shutil.disk_usage(folder).free:
+                raise RuntimeError('下载磁盘可用空间不足。')
+            received = offset
+            start = last = time.monotonic()
+            with part.open('ab' if offset else 'wb') as file:
+                while True:
+                    if cancel and cancel.is_set():
+                        raise InterruptedError('download cancelled')
+                    chunk = response.read(128 * 1024)
+                    if not chunk:
+                        break
+                    received += len(chunk)
+                    if received > limit:
+                        raise ValueError('download limit')
+                    file.write(chunk)
+                    now = time.monotonic()
+                    if now-last >= 0.25 or received == total:
+                        progress(received, total, (received-offset) / max(0.01, now-start))
+                        last = now
+            if total and received < total:
+                raise OSError('incomplete download')
+    if not verified(part):
+        part.unlink(missing_ok=True)
+        raise ValueError('invalid setup checksum')
+    part.replace(target)
     return target
 
 
@@ -1100,9 +1164,32 @@ class TrayPanel:
         self.text(232, self.y+21, '切换并添加' if add else '开启同步', 14, 'white', 'center', True)
         self.y += 48
 
+    def paint_progress(self):
+        c = self.campus
+        y = self.progress_y
+        self.canvas.itemconfigure(self.progress_label, text=c.download_status)
+        self.canvas.coords(self.progress_line, *map(self.px, (24, y, 24+270*min(1, c.download_fraction), y)))
+
     def update_page(self):
         c = self.campus
-        self.notes([f'当前版本  v{c.current_version}  ·  ' + ('Windows 独立版' if FROZEN else '脚本版')], 'info')
+        kind = 'Windows 独立版' if FROZEN else '脚本版'
+        checked = getattr(c, 'checked_at', '') or '尚未检查'
+        build = getattr(c, 'build_id', '—')
+        installed = getattr(c, 'installed_at', None)
+        details = f'当前版本  v{c.current_version}  ·  {kind}\n构建 {build}'
+        if installed:
+            details += f'\n安装于 {installed:%Y-%m-%d %H:%M}'
+        self.notes([details + '\n上次检查  ' + checked], 'info')
+        if c.installing and FROZEN:
+            self.progress_label = self.text(24, self.y+15, '', 13, 'purple', bold=True)
+            self.progress_y = self.y+34
+            self.rect(21, self.y+31, 297, self.y+37, 3, 'lilac')
+            self.progress_line = self.canvas.create_line(0, 0, 1, 0, capstyle='round', width=self.px(6),
+                                                         fill=self.colors['action'])
+            self.paint_progress()
+            self.y += 51
+            self.row('cancel-download', '取消下载，保留进度', 'clear')
+            return
         if c.installing or c.checking:
             self.notes(['正在下载并校验…' if c.installing else '正在检查新版本…'], 'sync')
             return
@@ -1121,6 +1208,13 @@ class TrayPanel:
             self.row('recheck', '重新检查', 'sync', 'blue')
             if FROZEN:
                 self.row(('release-page', c.release), '打开 GitHub 发布页', 'open')
+        if FROZEN:
+            self.row('channel', '接收测试版本', 'settings', checked=c.options.get('preview') is True)
+        self.row(13, '本机更新与回退记录', 'history', 'green')
+        self.row('releases', '所有版本与更新日志', 'open', 'blue')
+        if FROZEN and not c.masked and not c.locked:
+            data = os.environ.get('UESTC_CLI_CONFIG_DIR') or '当前用户共享目录'
+            self.notes([f'程序  {HOME}\n数据  {data}'], 'info')
 
     def widget_options(self):
         widget = self.campus.widget
@@ -1333,6 +1427,28 @@ class TrayPanel:
             self.draw('check')
         elif action == 17:
             self.draw('add')
+        elif action == 'cancel-download':
+            if self.campus.installing:
+                self.campus.cancel_download.set()
+                self.campus.download_status = '正在取消…'
+                self.paint_progress()
+        elif action == 'channel':
+            c = self.campus
+            if not (c.locked or c.checking or c.installing):
+                options = dict(c.options, preview=c.options.get('preview') is not True)
+                try:
+                    save_options(options)
+                except OSError:
+                    gui.MessageBox(c.hwnd, '更新通道未保存，请检查安装目录。', NAME, wc.MB_ICONERROR)
+                    return
+                c.options = options
+                c.release = None
+                c.check_release()
+                self.draw('updates')
+        elif action == 'releases':
+            self.hide()
+            if not self.campus.locked:
+                os.startfile('https://github.com/itknow666/uestc-cli/releases')
         elif action == 13:
             self.draw('history')
         elif action in (5, 'recheck'):
@@ -1602,6 +1718,32 @@ def verify_bundle():
         raise RuntimeError('version mismatch')
 
 
+def check_bundle_startup():
+    """Test a real loopback service in demo mode without loading user data."""
+    _, node, cli, _ = settings()
+    port = free_port(0)
+    with tempfile.TemporaryDirectory(prefix='campus-health-') as scratch:
+        child = subprocess.Popen([str(node), str(cli), 'ui', '--demo', '--no-open', '--reopen-on-stdin',
+                                  '--port', str(port)], cwd=scratch, stdin=subprocess.PIPE,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 creationflags=subprocess.CREATE_NO_WINDOW,
+                                 env=dict(os.environ, UESTC_CLI_CONFIG_DIR=scratch))
+        try:
+            end = time.monotonic() + 15
+            while child.poll() is None and time.monotonic() < end:
+                if healthy(port):
+                    return
+                time.sleep(0.2)
+            raise RuntimeError('控制台服务初始化失败。')
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(4)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(5)
+
+
 def install_bundle():
     import campus_setup
     source = Path(sys.executable)
@@ -1667,6 +1809,10 @@ class Campus:
         self.sync_label = ''
         self.agenda = Agenda(self.queue_path())
         self.installing = False
+        self.cancel_download = threading.Event()
+        self.download_status = ''
+        self.download_fraction = 0
+        self.checked_at = ''
         self.checking = False
         self.release = None
         self.previous = None
@@ -1708,6 +1854,14 @@ class Campus:
         build = hashlib.sha256()
         for module in sorted(cli.parents[1].rglob('*.js')):
             build.update(module.read_bytes())
+        self.build_id = build.hexdigest()[:12]
+        if FROZEN:
+            # Two standalone releases can ship identical JS but differ in their launcher.
+            if not hasattr(self, 'installer_id'):
+                with Path(sys.executable).open('rb') as binary:
+                    self.installer_id = hashlib.file_digest(binary, 'sha256').hexdigest()[:12]
+                self.installed_at = datetime.datetime.fromtimestamp(Path(sys.executable).stat().st_mtime)
+            self.build_id = self.installer_id
         self.launched = time.monotonic()
         args = ['ui', '--no-open', '--port', str(self.port), '--reopen-on-stdin']
         args.extend(profile_args(self.profile))
@@ -1771,8 +1925,9 @@ class Campus:
 
         def lookup():
             try:
-                info = release_info(self.current_version)
-                label = '更新到 ' + info[0] if info else '已是最新正式版或更高 · 点击复查'
+                preview = FROZEN and self.options.get('preview') is True
+                info = release_info(self.current_version, preview)
+                label = '更新到 ' + info[0] if info else ('当前通道暂无更新' if preview else '已是最新正式版或更高 · 点击复查')
                 self.messages.put(('release', (label, info, show)))
             except Exception:
                 self.messages.put(('release', ('暂时无法检查更新 · 点击重试', None, show)))
@@ -1791,12 +1946,30 @@ class Campus:
                 return
             self.installing = True
 
+            self.cancel_download.clear()
+            self.download_fraction = 0
+            self.download_status = '正在连接，支持断点续传…'
+            self.show_panel('updates')
+
+            def progress(received, total, speed):
+                ratio = received / total if total else 0
+                percent = f'{ratio:.0%}  ·  ' if total else ''
+                status = f'{percent}{received / 1024**2:.1f} MB  ·  {speed / 1024**2:.2f} MB/s'
+                self.messages.put(('progress', (ratio, status)))
+
             def download():
+                path, error = None, ''
                 try:
-                    path = download_setup(info)
+                    path = download_setup(info, progress, self.cancel_download)
+                except InterruptedError:
+                    pass
+                except ValueError:
+                    error = '安装包或下载地址校验失败，请重新检查更新。'
+                except RuntimeError as exc:
+                    error = str(exc)
                 except Exception:
-                    path = None
-                self.messages.put(('setup', path))
+                    error = '下载未完成，请检查网络与磁盘空间，重试时将尝试续传。'
+                self.messages.put(('setup', (path, error)))
             threading.Thread(target=download, daemon=True).start()
             return
         if gui.MessageBox(self.hwnd, '更新到 ' + info[0] + ' 并重新启动？请先保存网页内容。\n\n' + info[3],
@@ -1988,7 +2161,7 @@ class Campus:
             elif key == 'event':
                 if data[0] is self.proc:
                     payload = data[1]
-                    if self.panel and self.panel.visible and self.panel.page in ('home', 'details') and (
+                    if self.panel and self.panel.visible and self.panel.page in ('home', 'details', 'updates') and (
                             payload.get('private') or payload.get('reset') or
                                                               payload.get('health') in ('expired', 'signed-out')):
                         self.panel.hide()
@@ -2011,7 +2184,12 @@ class Campus:
                     if payload.get('change') in ('成绩', '通知'):
                         msg = f"{payload['count']} 条{payload['change']}更新，请打开控制台查看"
                         self.pending_change.append(('grade' if payload['change']=='成绩' else 'inbox',msg))
+            elif key == 'progress':
+                self.download_fraction, self.download_status = data
+                if self.panel and self.panel.visible and self.panel.page == 'updates':
+                    self.panel.paint_progress()
             elif key == 'release':
+                self.checked_at = datetime.datetime.now().strftime('%m-%d %H:%M')
                 self.checking = False
                 self.release_label, self.release, show = data
                 if self.panel and self.panel.visible and self.panel.page == 'updates':
@@ -2023,6 +2201,11 @@ class Campus:
                         gui.MessageBox(self.hwnd, self.release_label, NAME, wc.MB_OK)
             elif key == 'setup':
                 self.installing = False
+                data, error = data
+                if self.cancel_download.is_set():
+                    if self.panel and self.panel.visible and self.panel.page == 'updates':
+                        self.panel.draw('updates')
+                    continue
                 if data and not self.locked:
                     try:
                         import campus_setup
@@ -2035,7 +2218,7 @@ class Campus:
                 if self.panel and self.panel.visible and self.panel.page == 'updates':
                     self.panel.draw('updates')
                 if not self.locked:
-                    gui.MessageBox(self.hwnd, '下载、校验或启动失败，当前版本未变。可重试或打开发布页。',
+                    gui.MessageBox(self.hwnd, error or '安装向导启动失败，当前版本未变。可重试或打开发布页。',
                                    NAME, wc.MB_ICONERROR)
             elif key == 'start':
                 self.previous = data
@@ -2087,6 +2270,8 @@ class Campus:
 
     def command(self, cmd):
         if self.installing:
+            if cmd == 5 and FROZEN:
+                self.cancel_download.set()
             return
         if isinstance(cmd, tuple) and cmd[0] == 'save-keys':
             self.apply_keys(cmd[1])
@@ -2245,7 +2430,7 @@ class Campus:
                 for line in ([] if self.mode or self.masked else self.agenda.labels()):
                     gui.AppendMenu(menu, wc.MF_STRING | wc.MF_GRAYED, 0, line)
                 gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, '')
-                for key, text in enumerate(['打开成电校园', '开机自动启动', '重新启动控制台', '退出', '正在更新…' if self.installing else self.release_label, '桌面课表'], 1):
+                for key, text in enumerate(['打开成电校园', '开机自动启动', '重新启动控制台', '退出', '取消下载' if FROZEN and self.installing else '正在更新…' if self.installing else self.release_label, '桌面课表'], 1):
                     checked = key == 2 and startup().exists() or key == 6 and self.widget and self.widget.root.state() == 'normal'
                     flag = wc.MF_CHECKED if checked else 0
                     gui.AppendMenu(menu, wc.MF_STRING | flag, key, text)
@@ -2372,14 +2557,15 @@ class Campus:
 
 if __name__ == '__main__':
     try:
-        if FROZEN and '--verify' in sys.argv:
+        if FROZEN and ('--verify' in sys.argv or '--health-check' in sys.argv):
             verify_bundle()
+            check_bundle_startup()
         elif FROZEN:
             install_bundle()
         else:
             Campus().run()
     except Exception as exc:
-        if '--verify' in sys.argv or '--silent' in sys.argv:
+        if '--verify' in sys.argv or '--silent' in sys.argv or '--health-check' in sys.argv:
             sys.exit(1)
         hint = str(exc) if isinstance(exc, RuntimeError) else '请核对桌面配置、程序文件和写入权限。'
         ctypes.windll.user32.MessageBoxW(None, '无法启动校园控制台。' + hint, NAME, 16)

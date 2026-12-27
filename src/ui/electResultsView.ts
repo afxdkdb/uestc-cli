@@ -88,6 +88,52 @@ export const electResultsView = String.raw`
       }
       coverage.append(summary,grid);
     }
+    function sectionFinder(row) {
+      const id = scope.value;
+      const results = box('election-options');
+      const searchMore = btn('查看同课号备选班', async () => {
+        if (!live() || id !== scope.value || !searchMore.isConnected) return;
+        const active = () => live() && id === scope.value && searchMore.isConnected;
+        searchMore.disabled = true;
+        results.replaceChildren(help('正在核对同学期开课与课表…'));
+        try {
+          const rules = await feature('selection');
+          if (!active()) return;
+          const data = await get('courses',{term:id,keyword:row.courseName,limit:'50'});
+          if (!active()) return;
+          let courses;
+          if (data.semesterId && String(data.semesterId)!==id)
+            throw Error('开课学期与选课结果不一致，请重新选择学期。');
+          if (previous?.scheduleRead) {
+            try {
+              const table = await get('week',{term:id});
+              if (!active()) return;
+              if (table.semesterId === id && Array.isArray(table.courses)) courses = table.courses;
+            } catch { if (!active()) return; }
+          }
+          const sections = rules.otherSections(row.courseNo, data.items || [], courses);
+          results.replaceChildren(help('按本次返回的同课号班次比较，不含考试冲突。余量、资格及限选条件以学校为准。'));
+          for (const {item, conflicts, incomplete} of sections) {
+            const info = conflicts.length ? '时间或课程冲突 · '+conflicts.join('、') :
+              incomplete ? '课表或时段待核对' : '已知上课时段无冲突';
+            results.append(line([item.courseNo,item.teacher,item.campus].filter(Boolean).join(' · '),
+              [item.schedule || '时间待定',info].join(' · ')));
+          }
+          if (!sections.length) results.append(help('本次未查到其他班次，可进入选课规划继续查找。'));
+          results.append(btn('进入选课规划试排', () => {
+            if (!active()) return;
+            const planner = $('openSelection');
+            planner.dataset.course = row.courseName;
+            planner.dataset.choiceTerm = id;
+            modal.close();
+            planner.click();
+          }));
+        } catch (e) {
+          if (active()) results.replaceChildren(help(e.message));
+        } finally { searchMore.disabled = false; }
+      });
+      return box('', searchMore, results);
+    }
     function draw() {
       const q = search.value.trim().normalize('NFKC').toLowerCase();
       const matches = r => (r.courseName+' '+r.courseNo).normalize('NFKC').toLowerCase().includes(q);
@@ -142,6 +188,8 @@ export const electResultsView = String.raw`
             node('span',[round, role, op.action].filter(Boolean).join(' · '))));
         }
         if (!last) timeline.append(help('本次没有匹配到该课序号的操作记录。'));
+        if (!unassigned && previous && previous.semesterId === scope.value && row.courseNo && row.courseName &&
+            row.status !== 'selected' && state.mode !== 'offline') timeline.append(sectionFinder(row));
         details.append(timeline);
         list.append(details);
       }

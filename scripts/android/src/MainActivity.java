@@ -13,6 +13,8 @@ import java.io.ByteArrayInputStream;
 public final class MainActivity extends Activity {
     private final Documents docs = new Documents(this);
     private WebView browser;
+    private WebMessagePort reminders;
+    private static final int NOTIFICATIONS = 14;
     private WebMessagePort school, pendingSchool;
     private static final int SCHOOL = 12, SYNC = 13;
     private WebMessagePort syncPort, pendingSync;
@@ -94,6 +96,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (isDestroyed() || !local(Uri.parse(url))) return;
                 docs.connect(view, Uri.parse(origin));
+                connectReminders(view);
                 if (Build.VERSION.SDK_INT >= 28) {
                     connectSchool(view);
                     connectSync(view);
@@ -145,6 +148,35 @@ public final class MainActivity extends Activity {
             }
         });
         view.postWebMessage(new WebMessage("campus-school", new WebMessagePort[] { pair[1] }), Uri.parse(origin));
+    }
+
+    private void connectReminders(WebView view) {
+        if (reminders != null) reminders.close();
+        WebMessagePort[] pair = view.createWebMessageChannel();
+        reminders = pair[0];
+        reminders.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override public void onMessage(WebMessagePort sender, WebMessage message) {
+                if (sender != reminders || isDestroyed()) return;
+                if ("permission".equals(message.getData())) {
+                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
+                    } else replyPermission();
+                } else if (!CampusReminders.update(MainActivity.this, message.getData())) {
+                    sender.postMessage(new WebMessage("failed"));
+                }
+            }
+        });
+        view.postWebMessage(new WebMessage("campus-reminders", new WebMessagePort[]{pair[1]}), Uri.parse(origin));
+    }
+
+    private void replyPermission() {
+        if (reminders != null) reminders.postMessage(new WebMessage(CampusReminders.allowed(this) ? "granted" : "denied"));
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(requestCode, permissions, grants);
+        if (requestCode == NOTIFICATIONS) replyPermission();
     }
 
     private void connectSync(WebView view) {
@@ -251,6 +283,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         docs.close();
+        if (reminders != null) reminders.close();
+        reminders = null;
         if (syncPort != null) syncPort.close();
         syncPort = null;
         finishSync(syncId, "cancel");

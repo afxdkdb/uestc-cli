@@ -1,5 +1,16 @@
 export const messageViews = `
   const noticeDialog = $('noticeDialog');
+  const readingProgress = el('span',{className:'plus-progress','aria-hidden':'true'});
+  $('noticeArticle').prepend(readingProgress);
+  function updateReadingProgress() {
+    const area=$('noticeArticle');
+    const height=area.scrollHeight-area.clientHeight;
+    readingProgress.hidden=height<=4;
+    readingProgress.style.transform='scaleX('+Math.min(1,Math.max(0,area.scrollTop/Math.max(1,height)))+')';
+  }
+  $('noticeArticle').addEventListener('scroll',updateReadingProgress,{passive:true});
+  new MutationObserver(updateReadingProgress).observe($('noticeBody'),{subtree:true,childList:true});
+  window.addEventListener('resize',updateReadingProgress);
   let pendingNotice = null;
 
   let activeMessage = null;

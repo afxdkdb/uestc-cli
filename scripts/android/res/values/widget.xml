@@ -1,0 +1,8 @@
+<resources>
+    <string name="widget_next">下一节课</string>
+    <string name="widget_today">今日安排</string>
+    <string name="widget_overview">校园概览</string>
+    <string name="hint_next">下一节课、上课地点与倒计时</string>
+    <string name="hint_today">今日课表、最近考试与待办</string>
+    <string name="hint_overview">今日安排、宿舍电量与校园卡余额</string>
+</resources>

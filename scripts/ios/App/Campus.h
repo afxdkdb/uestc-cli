@@ -3,6 +3,8 @@
 
 typedef void (^CampusReply)(id result, NSString *error);
 
+void campusReminders(NSString *payload, CampusReply reply);
+
 @interface School : UIViewController <WKNavigationDelegate>
 - (instancetype)initWithAction:(NSString *)action owner:(NSString *)owner
                          term:(NSString *)term completion:(void (^)(NSString *))completion;

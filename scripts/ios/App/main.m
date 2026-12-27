@@ -1,4 +1,5 @@
 #import "Campus.h"
+#import <UserNotifications/UserNotifications.h>
 #import <NodeMobile/NodeMobile.h>
 #include <stdlib.h>
 #include <string.h>
@@ -199,8 +200,17 @@ static BOOL validExportName(NSString *name) {
         reply(nil, @"访问受限"); return;
     }
     NSString *topic = message.body[@"topic"], *payload = message.body[@"payload"];
-    if (![payload isKindOfClass:NSString.class] || ![topic isKindOfClass:NSString.class] ||
-        self.presentedViewController || self.school) { reply(nil, @"操作不可用"); return; }
+    if (![payload isKindOfClass:NSString.class] || ![topic isKindOfClass:NSString.class]) {
+        reply(nil, @"操作不可用"); return;
+    }
+    BOOL reminders = [topic isEqual:@"campus-reminders"];
+    if ((self.presentedViewController || self.school) && (!reminders || [payload isEqual:@"permission"])) {
+        reply(nil, @"操作不可用"); return;
+    }
+    if (reminders) {
+        campusReminders(payload,reply);
+        return;
+    }
     if ([topic isEqual:@"campus-save"]) {
         BOOL saved = [self exportFile:payload];
         reply(@(saved), nil);
@@ -303,9 +313,18 @@ static BOOL validExportName(NSString *name) {
 }
 @end
 
-@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@interface AppDelegate : UIResponder <UIApplicationDelegate, UNUserNotificationCenterDelegate>
 @end
 @implementation AppDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    UNUserNotificationCenter.currentNotificationCenter.delegate = self;
+    return YES;
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+        willPresentNotification:(UNNotification *)notification
+          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionSound);
+}
 @end
 
 int main(int argc, char *argv[]) {

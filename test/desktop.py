@@ -69,7 +69,7 @@ with patch.dict(app['release_info'].__globals__, read_release=lambda *_: json.du
     try:
         app['release_info']('0.3.0')
         raise AssertionError('accepted another host')
-    except StopIteration:
+    except (StopIteration, ValueError):
         pass
 print('Tray checks passed.')
 
@@ -171,7 +171,8 @@ with tempfile.TemporaryDirectory() as temp:
     registry = []
     def install(folder, shortcut=True):
         return setup.install(source, folder, setup.detect(), shortcut, True, True, lambda _: None)
-    with patch.multiple(setup, DEFAULT=legacy, Dispatch=lambda _: shell,
+    shared = root / 'shared'
+    with patch.multiple(setup, DEFAULT=legacy, Dispatch=lambda _: shell, shared_folder=lambda: shared,
                         register=registry.append, location=lambda: registry[-1] if registry else None):
         for bad in ('relative', root.anchor, str(root/'..'/'test'), 'C:/CON/foo', 'C:/a:b', '//server/share/test'):
             rejected(lambda: setup.directory(bad))
@@ -237,6 +238,43 @@ with tempfile.TemporaryDirectory() as temp:
             assert setup.detect() == other and setup.portable(other)
             assert (other/'data'/'fixture').read_bytes() == b'fixture'
             setup.uninstall(other)
+        # Dedicated data migration to another location, health check rollback and selective cleanup.
+        custom = root / '另选数据目录'
+        install(legacy, False)
+        previous = (legacy/'Campus.exe').read_bytes()
+        source.write_bytes(b'new-bundle')
+        def broken(path):
+            assert path.read_bytes() == b'new-bundle'
+            raise RuntimeError('health test')
+        def move_data(probe):
+            return setup.install(source, legacy, legacy, False, True, True, lambda _: None, str(custom), probe)
+        rejected(lambda: move_data(broken))
+        assert not custom.exists() and (legacy/'Campus.exe').read_bytes() == previous
+        with patch.object(setup.shutil, 'disk_usage', return_value=SimpleNamespace(free=2*setup.MIB+len(b'new-bundle'))):
+            rejected(lambda: move_data(None))
+        move_data(lambda path: None)
+        assert setup.data_location(legacy) == custom and (custom/'fixture').exists()
+        assert (legacy/'data'/'fixture').is_file()
+        install(legacy, False)
+        assert setup.data_location(legacy) == custom
+        (custom/'session.enc.json').write_bytes(b'test')
+        setup.uninstall(legacy, purge=True)
+        assert not (custom/'session.enc.json').exists() and (custom/'fixture').exists()
+        assert (legacy/'unrelated.txt').exists()
+        standard = root / 'shared-install'
+        shared.mkdir()
+        (shared/'session.enc.json').write_bytes(b'fake')
+        (shared/'unrelated.txt').write_bytes(b'keep')
+        setup.install(source, standard, None, False, False, True, lambda _: None)
+        (standard/'desktop-key.bin').write_bytes(b'device-fixture')
+        setup.install(source, standard, standard, False, True, True, lambda _: None)
+        assert (standard/'data'/'session.enc.json').read_bytes() == b'fake'
+        assert not (standard/'data'/'unrelated.txt').exists()
+        setup.uninstall(standard, purge=True)
+        assert not (standard/'data'/'session.enc.json').exists()
+        assert (shared/'session.enc.json').is_file() and (standard/'desktop-key.bin').is_file()
+        setup.install(source, standard, None, False, False, True, lambda _: None)
+        setup.uninstall(standard)
     print('Windows setup, migration, retained data, shortcuts and rollback passed.')
 
     # A Windows release may ship without a CLI archive.
@@ -253,10 +291,38 @@ with tempfile.TemporaryDirectory() as temp:
             meta[key] = True
             assert app['release_info']('2.1.2') is None
             meta[key] = False
-        rejected(lambda: app['download_setup'](('2.1.3', url, '0'*64, '')))
+        import io
+        import threading
+        seen = []
+        def open_setup(request, timeout):
+            assert request.full_url == url
+            wanted = request.get_header('Range')
+            seen.append(wanted)
+            response = io.BytesIO(b'tup' if wanted else b'setup')
+            response.geturl = lambda: url
+            response.headers = {'Content-Length':'5', 'Content-Range':'bytes 2-4/5'}
+            response.status = 206 if wanted else 200
+            return response
+        with patch('urllib.request.urlopen', open_setup):
+            rejected(lambda: app['download_setup'](('2.1.3', url, '0'*64, '')))
         rejected(lambda: app['download_setup'](('2.1.3', 'https://example.org/other', digest, '')))
-        assert not (root/'UestcCampus').exists()
-        assert app['download_setup'](info).read_bytes() == b'setup'
+        updates = root/'UestcCampus'/'Updates'
+        assert not (updates/'CampusUpdate.exe').exists()
+        with patch('urllib.request.urlopen', open_setup):
+            stop = threading.Event()
+            stop.set()
+            rejected(lambda: app['download_setup'](info, cancel=stop))
+            part = updates/(digest+'.part')
+            part.write_bytes(b'se')
+            stop.clear()
+            progress = []
+            assert app['download_setup'](info, lambda *entry: progress.append(entry), stop).read_bytes() == b'setup'
+            assert seen[-1] == 'bytes=2-' and progress[-1][:2] == (5, 5) and not part.exists()
+        preview = dict(tag_name='v2.1.4-beta.1', prerelease=True, assets=[
+            dict(browser_download_url=url.replace('2.1.3', '2.1.4-beta.1'), digest='sha256:'+digest)])
+        with patch.dict(app['release_info'].__globals__, read_release=lambda *_: json.dumps([meta, preview])):
+            assert app['release_info']('2.1.3', True)[0] == '2.1.4-beta.1'
+            assert app['release_info']('2.1.4', True) is None
         meta['assets'][0]['digest'] = ''
         rejected(lambda: app['release_info']('2.1.2'))
     print('Windows-specific update selection and SHA-256 validation passed.')
@@ -393,6 +459,16 @@ def check_tray_panel():
             with patch.dict(panel.update_page.__globals__, FROZEN=True):
                 panel.draw('updates')
                 assert '打开 GitHub 发布页' in page_text() and '下载并打开安装向导' in page_text()
+                campus.installing = True
+                campus.download_fraction = 0.5
+                campus.cancel_download = threading.Event()
+                campus.download_status = '50%  ·  1 MB/s'
+                panel.draw('updates')
+                assert '50%' in page_text()
+                activate('cancel-download')
+                assert campus.cancel_download.is_set()
+                campus.installing = False
+                panel.draw('updates')
                 activate('recheck')
                 assert panel.page == 'updates'
                 activate(('release-page', campus.release))

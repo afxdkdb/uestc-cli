@@ -287,6 +287,26 @@ export function initCharger(): void {
   }
   let campus: Campus = readSetting(campusKey) === 'sh' ? 'sh' : 'qsh';
   let autoRefresh = readSetting(refreshKey) !== 'false';
+  // Public campus totals only. No extra network requests, coordinates, or station identifiers.
+  const lastSample = new Map<Campus,number>();
+  function recordAvailability(data: ChargerStationsPayload) {
+    const now = Date.now();
+    const bucket = Math.floor(now/900000) * 900000;
+    if (lastSample.get(data.campus) === bucket || !data.stations.length) return;
+    const free = data.summary?.totalFreeOutlets, total = data.summary?.totalSlots;
+    if (![free,total].every(Number.isSafeInteger) || total <= 0 || free < 0 || free > total) return;
+    const updated = Date.parse(data.updatedAt);
+    if (!Number.isFinite(updated) || Math.abs(updated-now)>900000) return;
+    lastSample.set(data.campus,bucket);
+    const key = 'charger-history-v1-' + data.campus + (demo ? '-demo' : '');
+    let raw: unknown = [];
+    try { raw = JSON.parse(readSetting(key) || '[]'); } catch { /* Replace corrupt aggregate history. */ }
+    const points = Array.isArray(raw) ? raw.filter(p => Array.isArray(p) && p.length===3 &&
+      p.every(Number.isSafeInteger) && p[0] > now-30*86400000 && p[0] < bucket) : [];
+    points.push([bucket,free,total]);
+    remember(key, JSON.stringify(points.slice(-2880)));
+  }
+
   let campusVersion = 0;
   const campusName = () => CAMPUS_LABELS[campus];
   const source = demo ? '演示模式 · 模拟数据' : '闪开来电';
@@ -1368,6 +1388,7 @@ export function initCharger(): void {
       const data = await apiGet<ChargerStationsPayload>('/api/charger/stations?campus=' + campus);
       if (version !== campusVersion) return;
       if (data.campus !== campus) throw new Error('返回的站点校区不匹配，请刷新页面');
+      recordAvailability(data);
       if (!hasAutoFitted) {
         mapCenter = { lat: data.center.latitude, lng: data.center.longitude };
         mapZoom = campus === 'sh' ? 16 : 15;

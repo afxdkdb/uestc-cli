@@ -1,6 +1,7 @@
 export const dataTools = String.raw`
   const backupKeys = [
     'tasks',
+    'courseNotes',
     'studyWindows',
     'studyConfig',
     'focusLog',
@@ -45,19 +46,19 @@ export const dataTools = String.raw`
       ['encrypt', 'decrypt']
     );
   }
-  async function sealPlans(secret, account, source) {
+  async function sealPlans(secret, account, source, devices) {
     const salt = crypto.getRandomValues(new Uint8Array(16)),
       iv = crypto.getRandomValues(new Uint8Array(12));
     const payload = Object.fromEntries(
       backupKeys.filter((k) => Object.hasOwn(source, k)).map((k) => [k, source[k]])
     );
-    const raw = new TextEncoder().encode(JSON.stringify({ account, payload }));
+    const raw = new TextEncoder().encode(JSON.stringify({ account, payload, devices }));
     if (raw.byteLength > 2800000) throw Error('size');
     const key = await archiveKey(secret, salt);
     const body = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, raw);
     return { version: 1, salt: binary64(salt), iv: binary64(iv), body: binary64(new Uint8Array(body)) };
   }
-  async function recoverPlans(secret, account, file) {
+  async function recoverPlans(secret, account, file, includeDevices = false) {
     const salt = un64(file.salt),
       iv = un64(file.iv);
     if (file.version !== 1 || salt.length !== 16 || iv.length !== 12 || file.body.length > 3900000)
@@ -73,6 +74,7 @@ export const dataTools = String.raw`
     if (!account || data.account !== account || !record(p) || Object.keys(p).some((k) => !backupKeys.includes(k)))
       throw Error('account');
     for (const key of [
+      'courseNotes',
       'studyConfig',
       'focusLog',
       'subjects',
@@ -112,7 +114,7 @@ export const dataTools = String.raw`
             !examDate(t.date) ||
             !validTime(t.from) ||
             !validTime(t.to) ||
-            t.to <= t.from
+            t.to < t.from || (t.to === t.from && t.kind !== '作业')
         ))
     )
       throw Error('schedule');
@@ -123,7 +125,9 @@ export const dataTools = String.raw`
         p.studyWindows.some((t, i) => !validTime(t) || (i && t <= p.studyWindows[i - 1])))
     )
       throw Error('time');
-    return p;
+    if (p.courseNotes && Object.values(p.courseNotes).some(n=>!record(n) || typeof n.notes!=='string' ||
+        n.notes.length>5000 || typeof n.links!=='string' || n.links.length>2500)) throw Error('notes');
+    return includeDevices ? {payload:p, devices:data.devices} : p;
   }
   // No credentials, school caches or messaging bodies are part of this projection.
   function mergePortable(current, incoming, mode) {

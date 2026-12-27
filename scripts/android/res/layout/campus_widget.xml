@@ -1,0 +1,24 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_card" android:orientation="vertical" android:padding="12dp"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_panel">
+    <TextView android:id="@+id/widget_title" android:textColor="#4935BA"
+        android:textSize="13sp" android:textStyle="bold" android:maxLines="1"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:text="成电校园"/>
+    <TextView android:id="@+id/widget_head" android:textColor="#152349"
+        android:textSize="16sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"
+        android:layout_marginTop="3dp" android:text="轻触打开"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <TextView android:id="@+id/widget_body" android:textColor="#364768"
+        android:textSize="12sp" android:ellipsize="end"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+    <Chronometer android:id="@+id/widget_clock" android:textColor="#075E51" android:visibility="gone"
+        android:countDown="true" android:textStyle="bold" android:textSize="12sp" android:maxLines="1"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <TextView android:id="@+id/widget_power" android:textColor="#075E51" android:visibility="gone"
+        android:textSize="13sp" android:textStyle="bold" android:layout_marginTop="4dp"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <TextView android:id="@+id/widget_stamp" android:textColor="#4F6285"
+        android:textSize="10sp" android:maxLines="2" android:layout_marginTop="3dp"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
+</LinearLayout>

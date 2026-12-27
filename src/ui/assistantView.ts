@@ -731,10 +731,15 @@ export const assistantView = String.raw`
         ) {
           try {
             pending.lastElementChild.textContent = share ? '正在分析 · ' + sources : '正在询问 DeepSeek…';
-            const res = await apiPost('/api/assistant', {
+            const res = await askWithUpdates({
               op: 'ask',
               owner,
               ...(share || { question: summary.question }),
+            },controller.signal,text=>{
+              if (!active() || configAtSend!==configSeq) return;
+              const follow = messages.scrollHeight-messages.clientHeight-messages.scrollTop<54;
+              pending.lastElementChild.textContent=text;
+              if(follow) messages.scrollTop=messages.scrollHeight;
             });
             if (seq !== generation) return;
             if (configAtSend === configSeq) display(res);
@@ -742,6 +747,7 @@ export const assistantView = String.raw`
               pending.remove();
               if (!active() || configAtSend !== configSeq) return;
               const answer = say(sources ? 'DeepSeek · ' + sources : 'DeepSeek', res.answer);
+              if(scope.value==='auto') suggestedActions(q,answer,active,()=>{if(!panel.hidden)toggle();});
               if (parts.length)
                 answer.append(
                   el('details', { className: 'helper-references' }, [
@@ -758,12 +764,14 @@ export const assistantView = String.raw`
           }
         }
         pending.remove();
-        if (active())
-          say(
+        if (active()) {
+          const answer=say(
             '本地问答',
             (reason ? reason + '，已切换到本地问答。\n' : '') + (parts.length ? '' : local(q)),
             parts
           );
+          if (scope.value==='auto' || forceLocal===true) suggestedActions(q,answer,active,()=>{if(!panel.hidden)toggle();});
+        }
       } catch {
         if (active()) say('本地问答', '本次查询未完成，请检查登录状态或选择数据范围后重试。');
       } finally {

@@ -2,7 +2,7 @@
 // Elastic Custom Dropdowns, Numeric Roll-up, and Styled Confirmation Dialog.
 // Strict CSP-safe DOM APIs only (no innerHTML, no inline style attributes in HTML).
 export const motionRuntime = String.raw`
-  const reducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const reducedMotion = () => document.documentElement.dataset.motion === 'off' || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   // --- 1. Leaf Tabs sliding thumb for segmented switches (.switch) & desk modal tabs (.desk-head) ---
   function syncLeafGroup(group, activeSelector) {
