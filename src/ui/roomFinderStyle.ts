@@ -99,7 +99,7 @@ export const roomFinderStyle = String.raw`
 .rf-empty {text-align:center;color:var(--sub);border-radius:18px;background:var(--surface-alt);padding:28px 18px}
 .rf-empty strong {display:block;color:var(--text);margin-top:10px;font-size:16px}
 .rf-empty .desk-btn {margin:10px auto 0;background:var(--surface);color:var(--accent-text)}
-.rf-empty .ic {color:var(--accent-text);width:30px;height:30px}
+.rf-empty > .ic {color:var(--accent-text);width:30px;height:30px}
 .rf-holds {color:var(--warn);font-size:13px}
 .room-finder .rf-foot {border-top:1px solid var(--border);padding-top:12px;align-items:flex-start}
 .rf-advanced summary {cursor:pointer;font-weight:600;color:var(--accent-text)}
