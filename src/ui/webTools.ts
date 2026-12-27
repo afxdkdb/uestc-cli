@@ -116,7 +116,7 @@ export const webTools = String.raw`
     } else if (canUseWeb) {
       bar.append(btn('用教务网页同步', () => syncPhone(true), 'primary'));
     }
-    bar.append(btn('同步设置', () => open('settings')), btn('收起', () => {
+    bar.append(btn('同步设置', () => open('settings',{key:'academic'})), btn('收起', () => {
       dismissedSchool = notice;
       bar.hidden = true;
     },'quiet'));

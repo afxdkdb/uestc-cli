@@ -672,7 +672,7 @@ ${bootstrapCode}
           ...(canVerify ? [el('button', {type:'button', className:'btn btn-primary', text:'验证 WebVPN 并同步', onclick:beginVpn})] : []),
           el('a', {className:'btn', href:'https://webvpn.uestc.edu.cn/', text:'打开学校 WebVPN',
             target:'_blank', rel:'noopener noreferrer'}),
-          el('button', {type:'button', className:'btn', text:'同步设置', onclick:() => desk.open('settings')})
+          el('button', {type:'button', className:'btn', text:'同步设置', onclick:() => desk.open('settings',{key:'academic'})})
         ])
       ]));
     } else if (e.kind === 'unauthenticated') {

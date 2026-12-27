@@ -26,20 +26,15 @@ export const personalize = String.raw`
       if (item) item.parentNode.append(item);
     }
   }
-  function uiOptions() {
-    const flexTime = flex(
-      field(
-        '明暗模式',
-        'mode',
-        [
-          ['manual', '手动'],
-          ['system', '跟随系统'],
-          ['timed', '按北京时间'],
-        ],
-        'manual',
-        layout
-      )
-    );
+  function appearanceOptions() {
+    const theme = field('主题色', 'accent', palette, 'purple', layout);
+    const choice = theme.querySelector('select');
+    const shades = box('pref-shades');
+    const clock = field('明暗模式','mode',[
+      ['manual','手动'], ['system','跟随系统'], ['timed','按北京时间']
+    ],'manual',layout);
+    const mode = clock.querySelector('select');
+    const times = box('pref-hours');
     for (const [k, name, d] of [
       ['night', '转深色', '19:00'],
       ['light', '转浅色', '07:00'],
@@ -51,9 +46,64 @@ export const personalize = String.raw`
           saveAppearance();
         }
       };
-      flexTime.append(label(name, t));
+      times.append(label(name,t));
     }
-    const bar = flex();
+    const manual = box('pref-switch');
+    const updateClock = () => {
+      times.hidden = mode.value !== 'timed';
+      manual.hidden = mode.value !== 'manual';
+      for (const b of manual.children)
+        b.setAttribute('aria-pressed',String(b.dataset.scheme===document.documentElement.dataset.theme));
+    };
+    for (const [key,name,symbol] of [['light','浅色','sun'],['dark','深色','moon']]) {
+      const toggle = btn(name,()=>{
+        if (document.documentElement.dataset.theme !== key) $('btnTheme').click();
+        updateClock();
+      });
+      toggle.dataset.scheme = key;
+      toggle.prepend(icon(symbol));
+      manual.append(toggle);
+    }
+    mode.addEventListener('change', updateClock);
+    for (const [key,name] of palette) {
+      const swatch = el('button',{type:'button',title:name,'aria-label':name,'data-shade':key,
+        onclick:() => {
+          choice.value = key;
+          choice.dispatchEvent(new Event('change',{bubbles:true}));
+        }}, [icon('check')]);
+      shades.append(swatch);
+    }
+    function reflectTheme() {
+      for (const b of shades.children) b.setAttribute('aria-pressed',String(b.dataset.shade===choice.value));
+      mode.value = layout.mode || 'manual';
+      updateClock();
+    }
+    choice.addEventListener('change',reflectTheme);
+    reflectTheme();
+    const preview = box('pref-preview',theme,shades);
+    const art = document.querySelector('.hero svg.campus');
+    if (art) {
+      art.id ||= 'pref-landscape';
+      const svg = document.createElementNS(art.namespaceURI,'svg');
+      const use = document.createElementNS(art.namespaceURI,'use');
+      use.setAttribute('href','#'+art.id);
+      svg.setAttribute('viewBox',art.getAttribute('viewBox'));
+      svg.setAttribute('aria-hidden','true');
+      svg.append(use);
+      preview.append(svg);
+    }
+    const schedule = box('pref-schedule',clock,manual,times);
+    clock.prepend(icon('moon'));
+    return box('pref-appearance',preview,
+      box('pref-fields',
+        field('内容密度','density',[['regular','舒展'],['compact','紧凑']],'regular',layout),
+        field('背景','paper',[['default','默认'],['sky','浅蓝'],['mint','浅绿'],['sun','浅黄'],['purple','浅紫']],'default',layout),
+        field('字体','font',[['small','紧凑'],['normal','标准'],['large','放大']],'normal',layout),
+        field('动效','motion',[['normal','标准'],['soft','轻柔'],['off','关闭']],'normal',layout)),
+      schedule);
+  }
+  function quickOptions() {
+    const bar = box('pref-quick');
     for (const key of layout.quick || quickKeys) {
       if (key === 'settings') continue;
       const toggle = inp('checkbox', '');
@@ -67,9 +117,10 @@ export const personalize = String.raw`
         saveAppearance();
         redraw();
       });
+      up.setAttribute('aria-label', '置前' + titles[key]);
       bar.append(flex(label(titles[key], toggle), up));
     }
-    return box('desk-box', flexTime, node('strong', '首页快捷入口'), bar);
+    return box('pref-shortcuts', node('strong', '首页快捷入口'), bar);
   }
   function calendarSettings() {
     const id = (t) => t.academicYear + '-' + (t.semester.match(/[12]/)?.[0] || '');
@@ -77,7 +128,7 @@ export const personalize = String.raw`
     const current = state.brief.term;
     const choose = select(
       [...terms.map((t) => [id(t), termTitle(id(t)) + (t.note === '本机校正' ? ' · 自定' : '')]), ['', '添加学期']],
-      current ? id(current) : '',
+      current && terms.some(t => id(t) === id(current)) ? id(current) : '',
       '选择校历'
     );
     const number = inp('text', '', { placeholder: '2027-2028-1', maxlength: 11 }),
@@ -113,8 +164,8 @@ export const personalize = String.raw`
       'desk-box',
       node('strong', '校历维护'),
       help('按教务处最新校历填写第一周周一。新增学期编号如 2027-2028-1，仅影响本机。'),
-      flex(
-        choose,
+      box('desk-flex pref-calendar',
+        label('选择校历',choose),
         label('学期编号', number),
         label('开学周一', date),
         label('周数', weeks),

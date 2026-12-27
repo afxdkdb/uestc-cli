@@ -1,4 +1,5 @@
 import { learningAdditionsStyle } from './learningAdditionsStyle.js';
+import { settingsStyle } from './settingsStyle.js';
 import { roomFinderStyle } from './roomFinderStyle.js';
 import { searchStyle } from './searchStyle.js';
 import { plannerStyle } from './plannerStyle.js';
@@ -1378,4 +1379,5 @@ ${plannerStyle}
 ${learningAdditionsStyle}
 ${searchStyle}
 ${roomFinderStyle}
+${settingsStyle}
 `;

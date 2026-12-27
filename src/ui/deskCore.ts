@@ -263,7 +263,10 @@ const desk = (() => {
   });
   function redraw() {
     if (activeTool) toolPage(activeTool);
-    else if (modal.open && view) open(view);
+    else if (modal.open && view) {
+      const panel = view === 'settings' && main.querySelector('.plus-settings');
+      open(view,panel ? {key:panel.dataset.current,query:panel.querySelector('.pref-search input').value,scroll:main.scrollTop} : undefined);
+    }
   }
   function plot(points, kind = 'line') {
     if (!points.length) return help('暂无可用数据');

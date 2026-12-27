@@ -1,41 +1,48 @@
 export const campusPlus = String.raw`
-  function groupSettings() {
-    const groups = [];
-    const nav = box('plus-menu'), sections = box('plus-sections');
-    const search = inp('search','', {placeholder:'搜索设置', 'aria-label':'搜索偏好设置'});
+  function groupSettings(privacy, entries, previous) {
+    const nav = box('plus-menu'), rail = box('pref-rail'), sections = box('plus-sections');
+    const search = inp('search',previous?.query || '', {placeholder:'搜索设置', 'aria-label':'搜索偏好设置'});
     const none = help('没有匹配设置，请换个关键词。');
+    none.setAttribute('role','status');
     const heading = main.querySelector('h2');
-    for (const child of [...main.children]) {
-      if (child === heading) continue;
-      if (!groups.length || child.tagName === 'H3') {
-        const title = child.tagName === 'H3' ? child.textContent : '外观与习惯';
-        const section = el('section', {className:'plus-group'});
-        const item = btn(title, () => {
-          section.scrollIntoView({block:'start', behavior: reducedMotion() ? 'instant' : 'smooth'});
-          section.querySelector('h3').focus({preventScroll:true});
-        });
-        nav.append(item);
-        sections.append(section);
-        if (child.tagName !== 'H3') section.append(node('h3',title));
-        groups.push({section,item});
+    const top = box('pref-head', heading, privacy);
+    const root = box('plus-settings',nav,sections);
+    rail.setAttribute('role','group');
+    rail.setAttribute('aria-label','设置分类');
+    const groups = entries.map(([key,title,symbol,...children]) => {
+      const section = el('section',{className:'plus-group pref-'+key, id:'pref-'+key,'aria-label':title},
+        [node('h3',title), ...children]);
+      const item = btn(title, () => activate(key));
+      item.prepend(icon(symbol));
+      item.setAttribute('aria-controls',section.id);
+      rail.append(item);
+      sections.append(section);
+      return {key,section,item};
+    });
+    function activate(key) {
+      root.dataset.current = key;
+      for (const group of groups) {
+        const active = group.key === key;
+        group.section.hidden = !active;
+        group.item.setAttribute('aria-pressed',String(active));
       }
-      groups.at(-1).section.append(child);
+      none.hidden = !!key;
+      main.scrollTop = 0;
     }
-    for (const {section} of groups) section.querySelector('h3').tabIndex = -1;
-    search.oninput = () => {
+    function filter(preferred) {
       const q = search.value.trim().toLowerCase();
-      let matches = 0;
-      for (const {section,item} of groups) {
-        const match = section.textContent.toLowerCase().includes(q);
-        section.hidden = item.hidden = !match;
-        if (match) matches++;
+      for (const {item,section} of groups) {
+        item.hidden = !!q && !section.textContent.toLowerCase().includes(q);
       }
-      none.hidden = matches > 0;
-    };
-    none.hidden = true;
-    nav.prepend(search);
+      const hits = groups.filter(g => !g.item.hidden);
+      activate((hits.find(g => g.key === preferred) || hits[0])?.key || '');
+    }
+    search.oninput = () => filter(root.dataset.current);
+    nav.append(box('pref-search',icon('search'),search),rail);
     sections.append(none);
-    main.append(box('plus-settings',nav,sections));
+    main.append(top,root);
+    filter(previous?.key);
+    if (previous?.scroll) main.scrollTop = previous.scroll;
   }
 
   function updatesQuality() {
@@ -89,7 +96,7 @@ export const campusPlus = String.raw`
           t.id ? btn('编辑安排',()=>open('reviewTask',t)) : btn('查看日程',()=>open('plan'))));
         block.append(flex(btn('查看班车',()=>{modal.close();navigate('bus');}),
           btn('调整复习',()=>open(row.examId?'studyPlan':'revision',row.examId)),
-          btn('更新提醒',()=>{scheduleTray();open('settings');})));
+          btn('更新提醒',()=>{scheduleTray();open('settings',{key:'reminders'});})));
       }
       panel.append(block);
     }
