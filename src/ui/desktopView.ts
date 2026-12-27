@@ -74,7 +74,10 @@ export const desktopView = String.raw`
   });
   async function desktopPoll() {
     clearTimeout(desktopTimer);
-    if (!state.hasTray || state.mode) return;
+    if (!state.hasTray || state.mode || (typeof deskInfo !== 'undefined' && deskInfo?.trayHost)) {
+      desktopTimer = undefined;
+      return;
+    }
     try {
       const info = await apiGet('/api/desktop/poll');
       const tag = ' [' + info.tag + ']';

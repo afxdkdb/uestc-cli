@@ -58,6 +58,8 @@ public final class SchoolActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (getIntent().getBooleanExtra("protect",false))
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         final String account = getIntent().getStringExtra("account");
         String kind = getIntent().getStringExtra("kind");
         if (Build.VERSION.SDK_INT < 28 || account == null || kind == null ||

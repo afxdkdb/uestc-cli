@@ -51,6 +51,7 @@ final class Engine {
         install(app, new File(root, "runtime"));
         System.loadLibrary("campus");
         Thread node = new Thread(null, () -> run(root.getAbsolutePath()), "CampusNode", 8 * 1024 * 1024);
+        DeviceVault.prepare(app);
         node.start();
         for (int tries = 0; tries < 600; tries++) {
             if (ready.isFile()) {

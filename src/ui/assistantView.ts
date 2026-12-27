@@ -275,9 +275,148 @@ export const assistantView = String.raw`
       ),
       balanceInfo
     );
+
+    const displayMode=select([['float','悬浮窗'],['side','靠右停放'],['work','问答工作区']],layout.chatDisplay||'float','问答窗口');
+    function setDisplay(value,saveMode=false){
+      displayMode.value=value;
+      root.dataset.display=value;
+      if(saveMode){layout.chatDisplay=value;store(shared,layout);}
+      if(root.isConnected)fit();
+    }
+    displayMode.onchange=()=>setDisplay(displayMode.value,true);
+    const memorySwitch=inp('checkbox','');
+    const localModel=inp('text','',{maxlength:79,placeholder:'例如 qwen3:4b','aria-label':'Ollama 本机模型'});
+    const localSwitch=inp('checkbox','');
+    const auditList=box('chat-ledger');
+    const savedList=box('chat-ledger');
+    const savedQuery=inp('search','',{placeholder:'搜索本机对话',maxlength:80,'aria-label':'搜索本机对话'});
+    const memoryState=el('span',{role:'status',className:'desk-help'});
+    const lifetime=select([['1','1 天'],['7','7 天'],['30','30 天'],['0','仅限条数']],'30','历史保留期限');
+    function retained(rows){
+      const days=prefs.chatDays??30;
+      return days?rows.filter(item=>item.when>=Date.now()-days*86400000):rows;
+    }
+    function expireHistory(){
+      const account=owner, version=historyVersion;
+      if(!account||layout.private||!prefs.chatRemember||state.mode)return;
+      writing=writing.catch(()=>{}).then(async()=>{
+        const records=await readHistory(account);
+        const next=retained(records);
+        if(next.length===records.length)return;
+        const k=historyKey(account), value=next.length?await sealDeviceSettings(k,next):null;
+        if(account===owner && !layout.private && version===historyVersion)await deviceConfigStore(k,{value});
+      }).catch(()=>{if(account===owner)memoryState.textContent='暂时无法清理过期历史。';});
+    }
+    lifetime.onchange=()=>{
+      if(!owner||state.mode||layout.private)return;
+      prefs.chatDays=Number(lifetime.value);save();expireHistory();showSaved();
+    };
+    const historyKey=a=>'qa-v1/'+a;
+    let writing=Promise.resolve(), historyVersion=0;
+    const secretLine=/(?:sk-[\w-]{6,}|(?:密码|口令|动态码|验证码|令牌|密钥|cookie|token|sessionid|castgc|authorization)\s*[是为：:=]|bearer\s+)/i;
+    async function readHistory(a) {
+      const k=historyKey(a), rec=await deviceConfigStore(k);
+      if(!rec)return [];
+      const raw=await crypto.subtle.decrypt(deviceAAD(k,rec.iv),rec.key,rec.data);
+      return JSON.parse(new TextDecoder().decode(raw));
+    }
+    function forgetHistory(account){
+      historyVersion++;
+      savedList.replaceChildren();savedQuery.value='';
+      if(!account||!window.indexedDB)return Promise.resolve();
+      return writing=writing.catch(()=>{}).then(()=>deviceConfigStore(historyKey(account),{})).catch(()=>{
+        if(account===owner)memoryState.textContent='清空失败，请检查浏览器存储。';
+      });
+    }
+    function archive(who,text){
+      if(!prefs.chatRemember||!owner||state.mode||layout.private||!text||secretLine.test(text))return;
+      const account=owner, id=historyVersion;
+      const live=()=>account===owner && !layout.private&&prefs.chatRemember&&id===historyVersion;
+      writing=writing.catch(()=>{}).then(async()=>{
+        if(!live())return;
+        const rows=retained(await readHistory(account));
+        rows.unshift({when:Date.now(),who,text:text.slice(0,6000)});
+        const k=historyKey(account), value=await sealDeviceSettings(k,rows.slice(0,60));
+        if(live())await deviceConfigStore(k,{value});
+      }).catch(()=>{if(live())memoryState.textContent='当前设备无法加密保存对话，未写入明文。';});
+    }
+    async function showSaved(){
+      const account=owner,id=++historyVersionForView;
+      savedList.replaceChildren();
+      if(!account||!prefs.chatRemember||layout.private)return;
+      try {
+        await writing;
+        const rows=retained(await readHistory(account));
+        if(owner!==account||!prefs.chatRemember||layout.private||id!==historyVersionForView)return;
+        for(const item of rows.filter(r=>r.text.toLowerCase().includes(savedQuery.value.toLowerCase())))
+          savedList.append(el('details',{},[node('summary',fmt(item.when)+' · '+item.who+' · '+item.text.slice(0,30)),node('p',item.text)]));
+        if(!savedList.childElementCount)savedList.append(help('没有匹配的历史消息。'));
+      }catch{if(account===owner)memoryState.textContent='无法读取此设备上的加密历史。';}
+    }
+    let historyVersionForView=0;
+    savedQuery.oninput=showSaved;
+    function audit(provider,summary){
+      if(!owner||state.mode||layout.private)return;
+      const row={when:Date.now(),provider,size:(summary?.context||'').length};
+      prefs.modelCalls=[row,...(Array.isArray(prefs.modelCalls)?prefs.modelCalls:[])].slice(0,30);
+      save();
+    }
+    const auditPanel=el('details',{},[node('summary','模型调用记录'),help('只保留最近 30 次请求的时间、模型来源和摘要字数。'),auditList,btn('清空调用记录',()=>{prefs.modelCalls=[];save();auditList.replaceChildren();})]);
+    const archivePanel=el('details',{},[node('summary','历史对话'),savedQuery,savedList,btn('清空历史',async()=>{await forgetHistory(owner);showSaved();})]);
+    archivePanel.ontoggle=()=>{if(archivePanel.open)showSaved();};
+    memorySwitch.onchange=async()=>{
+      if(!owner||layout.private||state.mode){memorySwitch.checked=false;return;}
+      prefs.chatRemember=memorySwitch.checked;lifetime.disabled=!memorySwitch.checked;save();
+      if(!memorySwitch.checked){await forgetHistory(owner);archivePanel.open=false;}
+      archivePanel.hidden=!memorySwitch.checked;
+    };
+    localSwitch.onchange=localModel.onchange=()=>{
+      if(!owner||layout.private||state.mode)return;
+      prefs.ollama=localSwitch.checked;prefs.localModel=localModel.value.trim();save();
+    };
+    function loadExtras(){
+      const enabled=!!owner&&!layout.private&&!state.mode;
+      memorySwitch.disabled=!enabled||!window.indexedDB||!crypto.subtle;
+      memorySwitch.checked=enabled&&!!prefs.chatRemember;
+      lifetime.value=String(prefs.chatDays??30);lifetime.disabled=!memorySwitch.checked;expireHistory();
+      archivePanel.hidden=!memorySwitch.checked;
+      localModel.disabled=localSwitch.disabled=!enabled||!!$('phoneLogin');
+      localSwitch.checked=!localSwitch.disabled&&!!prefs.ollama;
+      localModel.value=enabled?prefs.localModel||'':'';
+      auditList.replaceChildren();
+      if(enabled)for(const item of (prefs.modelCalls||[]))auditList.append(node('small',fmt(item.when)+' · '+item.provider+' · 相关摘要 '+item.size+' 字'));
+    }
+    const extras=box('helper-options helper-extras',label('问答窗口',displayMode),
+      toggleRow('加密保存历史','本设备保留最近 60 条消息。关闭时删除历史。',memorySwitch),label('历史保留期限',lifetime),memoryState,archivePanel,auditPanel,
+      toggleRow('优先使用本机 Ollama','仅普通问答，失败后使用内置回答。请使用已下载的本地模型。',localSwitch),localModel,
+      help('本机服务使用 127.0.0.1:11434。校园摘要仍需开启数据授权。云端规划由 DeepSeek 开关单独控制。'));
+    function openWorkspace(){
+      if(layout.private)return notifyUI('先退出隐私模式再使用问答。');
+      if(modal.open)modal.close();
+      if(panel.hidden)toggle();
+      setDisplay('work');showPage('chat');question.focus();
+    }
+    function richAnswer(body,text){
+      body.replaceChildren();
+      // Deliberately small text-only subset. Never execute model HTML, URLs or TeX.
+      const tokens=text.split(/(\*\*[^*\n]{1,200}\*\*|\x60[^\x60\n]{1,300}\x60|\$[^$\n]{1,300}\$)/g);
+      tokens.forEach((v,i)=>{
+        if(i%2===0)body.append(v.replace(/^#{1,5}\s+/gm,'').replace(/^[-*]\s+/gm,'• '));
+        else if(v.startsWith('**'))body.append(node('strong',v.slice(2,-2)));
+        else if(v[0]==='$'){
+          const math=node('span','','chat-math');
+          const expression=v.slice(1,-1).replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g,'($1)/($2)').replace(/\\times/g,'×').replace(/\\cdot/g,'·').replace(/\\sqrt\{([^{}]+)\}/g,'√($1)');
+          expression.split(/([\^_](?:\{[^{}]+\}|\w))/g).forEach((t,j)=>{
+            if(j%2)math.append(node(t[0]==='^'?'sup':'sub',t.slice(1).replace(/[{}]/g,'')));else math.append(t);
+          });
+          body.append(math);
+        }else body.append(node('code',v.slice(1,-1)));
+      });
+    }
+
     const settings = box(
       'helper-config',
-      box('helper-options-scroll', preference, keyCard, box('helper-notice', icon('shield'), note)),
+      box('helper-options-scroll', preference, keyCard, box('helper-notice', icon('shield'), note),extras),
       box(
         'helper-actions',
         btn('恢复位置', () => position(null), 'helper-restore'),
@@ -342,6 +481,7 @@ export const assistantView = String.raw`
       const wasPicking = !scope.picker.hidden;
       const picking = page === 'scope';
       const config = page === 'settings';
+      if(config)loadExtras();
       settings.hidden = !config;
       thread.hidden = config;
       gear.hidden = page !== 'chat';
@@ -448,6 +588,8 @@ export const assistantView = String.raw`
       panel.classList.toggle('helper-short', height - 2 * edge < 605);
       panel.classList.toggle('helper-tiny', height - 2 * edge < 385);
       const clamp = (n, start, end) => Math.max(start, Math.min(end, n));
+      if(!panel.hidden && root.dataset.display==='work')point={x:(width-root.offsetWidth)/2/innerWidth,y:0};
+      else if(!panel.hidden && root.dataset.display==='side')point={x:1,y:0};
       const x = clamp((point?.x ?? 1) * innerWidth, left + edge, left + width - root.offsetWidth - edge);
       const y = clamp((point?.y ?? 1) * innerHeight, top + edge, top + height - root.offsetHeight - bottom);
       root.style.left = Math.round(x) + 'px';
@@ -465,6 +607,7 @@ export const assistantView = String.raw`
     window.visualViewport?.addEventListener('scroll', fit);
     for (const handle of [grip, bubble]) {
       handle.onpointerdown = (e) => {
+        if(handle===grip && root.dataset.display!=='float')return;
         if (e.button !== 0 || drag) return;
         moved = false;
         drag = { x: e.clientX, y: e.clientY, left: root.offsetLeft, top: root.offsetTop, id: e.pointerId };
@@ -620,6 +763,7 @@ export const assistantView = String.raw`
         return;
       }
       panel.hidden = !panel.hidden;
+      if(!panel.hidden){setDisplay(layout.chatDisplay||'float');loadExtras();}
       bubble.hidden = !panel.hidden;
       bubble.setAttribute('aria-expanded', String(!panel.hidden));
       key.value = '';
@@ -640,6 +784,8 @@ export const assistantView = String.raw`
       const mine = who === '我';
       const pending = who === '校园助手';
       const body = node('div', text, 'helper-copy');
+      if(!pending)archive(who,[text,...sections.map(p=>p.title+' '+p.text)].join('\n'));
+      if(!mine&&!pending&&/DeepSeek|Ollama/.test(who))richAnswer(body,text);
       for (const part of sections) body.append(node('strong', part.title, 'helper-fact'), part.text);
       const row = mine
         ? box('helper-me', body)
@@ -720,6 +866,7 @@ export const assistantView = String.raw`
           if(share && forceLocal!==true && remote && use.checked && analyze.checked && remoteAllowed() && configAtSend===configSeq){
             pending.lastElementChild.textContent='DeepSeek 正在协调 '+batch.jobs.length+' 项安排…';
             try{
+              audit('DeepSeek · 任务排期',share);
               const res=await askWithUpdates({op:'plan',owner,...share},controller.signal,()=>{});
               if(!active() || configAtSend!==configSeq)return;
               display(res);
@@ -744,8 +891,26 @@ export const assistantView = String.raw`
         const summary = assistantSummary(parts, q);
         const share = parts.length && analyze.checked ? summary : null;
         const general = !parts.length && summary.question && !/我的|我今天|我明天|余额|邮箱|授权码/.test(q);
+        const localFirst=forceLocal!==true&&localSwitch.checked&&!localSwitch.disabled;
+        if(localFirst && (general||(share?.context&&share.question))) {
+          const payload=share||{question:summary.question};
+          pending.lastElementChild.textContent='正在询问本机 Ollama…';
+          try{
+            audit('Ollama',payload);
+            const res=await apiPost('/api/ollama',{owner,model:prefs.localModel,...payload});
+            if(!active()||configSeq!==configAtSend)return;
+            if(res.answer){
+              pending.remove();
+              const answer=say('Ollama',res.answer);
+              if(share?.context)answer.append(el('details',{className:'helper-references'},[node('summary','查看本机依据'),node('p',share.context)]));
+              return;
+            }
+            reason=res.reason;
+          }catch{reason='本机模型暂不可用';}
+          if(!active())return;
+        }
         if (
-          forceLocal !== true &&
+          !localFirst && forceLocal !== true &&
           remote &&
           use.checked &&
           remoteAllowed() &&
@@ -754,6 +919,7 @@ export const assistantView = String.raw`
         ) {
           try {
             pending.lastElementChild.textContent = share ? '正在分析 · ' + sources : '正在询问 DeepSeek…';
+            audit('DeepSeek · 问答',share);
             const res = await askWithUpdates({
               op: 'ask',
               owner,
@@ -821,7 +987,11 @@ export const assistantView = String.raw`
       }
     };
     function reset(close = true) {
-      generation++;
+      generation++;historyVersionForView++;
+      if(!close&&prefs.chatRemember)void forgetHistory(owner);
+      savedList.replaceChildren();auditList.replaceChildren();savedQuery.value=localModel.value='';
+      archivePanel.open=auditPanel.open=false;
+      memoryState.textContent='';
       reading?.abort();
       scope.restore('auto');
       if (!close && owner && !layout.private && prefs.assistantScope) {
@@ -866,6 +1036,7 @@ export const assistantView = String.raw`
       const safe = assistantSummary(parts, question);
       if (!safe.context || !safe.question) return {reason: '可分享的摘要不足'};
       onSend();
+      audit('DeepSeek · 学习与规划',safe);
       const result = await apiPost('/api/assistant', {op: 'ask', owner: account, ...safe});
       if (!allowed()) return stopped;
       if (result.insufficientBalance) {
@@ -877,7 +1048,7 @@ export const assistantView = String.raw`
       return result;
     }
     reset();
-    return { reset, advise, openSettings };
+    return { reset, advise, openSettings,openWorkspace,forgetHistory };
   }
   const helper = campusAssistant();
 `;

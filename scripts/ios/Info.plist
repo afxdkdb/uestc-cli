@@ -12,6 +12,11 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CampusAppGroup</key><string>$(CAMPUS_APP_GROUP)</string>
+    <key>NSFaceIDUsageDescription</key><string>启用应用锁后，使用面容 ID 验证设备身份。</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>确认后，读取成电校园写入的课程和考试并按最新课表更新，避免重复。</string>
+    <key>UIBackgroundModes</key><array><string>fetch</string></array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER).agenda</string></array>
+    <key>NSSupportsLiveActivities</key><true/>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>NSAppTransportSecurity</key>
     <dict>

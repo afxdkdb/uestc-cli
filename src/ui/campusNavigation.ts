@@ -11,12 +11,19 @@ const pages: readonly Destination[] = [
   ['search', '学习资源', '资源', 'book', '学习', '图书、教师、全校开课与服务检索'],
   ['power', '电费与一卡通', '生活', 'bolt', '校园生活', '宿舍电量与校园卡余额'],
   ['bill', '消费分析', '消费', 'card', '校园生活', '交易流水、分类与预算'],
-  ['bus', '校际班车', '班车', 'bus', '校园生活', '校车时刻与跨校区出行'],
-  ['charger', '充电桩查找', '充电桩', 'charger', '校园生活', '寻找校园充电站'],
+  ['bus', '校际班车', '班车', 'bus', '出行', '校车时刻与跨校区出行'],
+  ['charger', '充电桩查找', '充电桩', 'charger', '出行', '寻找校园充电站'],
 ];
 
-const groups = ['日常', '学习', '校园生活'];
+const groups = ['日常', '学习', '校园生活', '出行'];
 const tools: readonly Destination[] = [
+  ['atlas','校园地图与通勤','','bus','出行','常用地点、出发时间与路线'],
+  ['services','校园生活服务','','home','校园生活','洗衣、食堂、场馆、快递、借阅、实习、竞赛和奖助'],
+  ['pathway','毕业路径推演','','cap','学业规划','先修课与学期安排'],
+  ['knowledge','课程知识库','','book','学业规划','资料、练习与复习'],
+  ['assistant','校园问答','','search','智能助手','在工作区中提问'],
+  ['devices','同步中心','','sliders','协作与设置','跨设备同步、冲突与备份'],
+  ['availability','自习与宿舍','','tasks','协作与设置','共享任务与宿舍轮值'],
   ['todos', '待办中心', '', 'tasks', '常用工具', '任务与截止时间'],
   ['revision', '复习计划', '', 'exam', '常用工具', '考前复习与时间分配'],
   ['room', '查空教室', '', 'cap', '常用工具', '自习室与空闲时段'],
@@ -41,11 +48,11 @@ export function campusNavigation(snapshot: boolean, charger: boolean) {
     '</button></div><label class="directory-input">' + icon('search') +
     '<input type="search" id="directorySearch" placeholder="查找课表、校车、图书等" aria-label="搜索服务"></label>' +
     '<div class="directory-body">' +
-    [...groups, '常用工具'].map((group, i) =>
+    [...groups, '学业规划', '智能助手', '协作与设置', '常用工具'].map((group, i) =>
       '<section><h3>' + group + '</h3><div class="directory-grid">' +
       [...entries, ...tools].filter(p => p[4] === group).map(([key, label, , symbol, , hint]) =>
-        '<button type="button" data-destination="' + key + '" data-kind="' + (group === '常用工具' ? 'tool' : 'page') +
-        '"><i class="tint ' + ['purple', 'blue', 'green', 'yellow'][i] + '">' + icon(symbol) +
+        '<button type="button" data-destination="' + key + '" data-kind="' + (tools.some(tool => tool[0] === key) ? 'tool' : 'page') +
+        '"><i class="tint ' + ['purple', 'blue', 'green', 'yellow'][i % 4] + '">' + icon(symbol) +
         '</i><span><strong>' + label + '</strong><small>' + hint + '</small></span></button>'
       ).join('') + '</div></section>'
     ).join('') + '<p class="meta" role="status" hidden id="directoryEmpty">没有匹配的服务，试试其他关键词。</p></div></dialog>';
@@ -55,7 +62,6 @@ export function campusNavigation(snapshot: boolean, charger: boolean) {
 export const navigationRuntime = String.raw`
   const directory = $('serviceDirectory');
   const serviceSearch = $('directorySearch');
-  const quickOrder = ['today', 'schedule', 'plan', 'inbox'];
   const serviceItems = [...directory.querySelectorAll('[data-destination]')];
   function filterServices() {
     const query = serviceSearch.value.normalize('NFKC').trim().toLowerCase();
@@ -84,7 +90,8 @@ export const navigationRuntime = String.raw`
     if (item) {
       const name = item.dataset.destination;
       directory.close();
-      if (item.dataset.kind === 'tool') open(name);
+      if (name==='assistant') helper.openWorkspace();
+      else if (item.dataset.kind === 'tool') open(name);
       else {
         navigate(name);
         $('main').focus({ preventScroll:true });
@@ -97,8 +104,7 @@ export const navigationRuntime = String.raw`
   function syncNavigation(page) {
     const tab = navButtons.find(b => b.dataset.view === page);
     if (!tab) return;
-    const pinned = Array.isArray(layout.pinned) ? layout.pinned : [];
-    const order = [...new Set(['today', ...pinned, ...quickOrder])].filter(id => navButtons.some(b => b.dataset.view === id)).slice(0,4);
+    const order = ['today', ...mobileSlots()];
     if (!order.includes(page)) order[3] = page;
     for (const b of navButtons) {
       const i = order.indexOf(b.dataset.view);

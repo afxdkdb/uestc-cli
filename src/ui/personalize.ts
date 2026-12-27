@@ -135,6 +135,9 @@ export const personalize = String.raw`
     for (const [k, choices] of Object.entries({
       mode: ['manual', 'system', 'timed'],
       accent: palette.map((x) => x[0]),
+      homePhase: homePhases.map(x=>x[0]),
+      scene: ['fixed','season'],
+      chatDisplay: ['side','work','float'],
       paper: ['default', 'sky', 'mint', 'sun', 'purple'],
       font: ['normal', 'small', 'large'],
       density: ['regular','compact'],
@@ -143,6 +146,11 @@ export const personalize = String.raw`
         ensure(choices.includes(a[k]));
         appearance[k] = a[k];
       }
+    }
+    if ('phoneTabs' in a) {
+      ensure(Array.isArray(a.phoneTabs)&&a.phoneTabs.length===3&&new Set(a.phoneTabs).size===3&&
+        a.phoneTabs.every(k=>k!=='today'&&navButtons.some(b=>b.dataset.view===k)));
+      appearance.phoneTabs=a.phoneTabs;
     }
     if (typeof a.foldHero === 'boolean') appearance.foldHero = a.foldHero;
     if ('hidden' in a) {
@@ -223,6 +231,11 @@ export const personalize = String.raw`
         if (area === 'browser') {
           indexed.clear();
           bodies.clear();
+          const target=owner;
+          await helper.forgetHistory(target);
+          if(window.indexedDB)await Promise.all(['sh','qsh'].map(k=>deviceConfigStore(target+'/atlas/'+k,{})));
+          if(owner!==target)return;
+          helper.reset();
           localStorage.removeItem(owner + '-sent');
           apply(layout, {});
         } else {
@@ -277,12 +290,20 @@ export const personalize = String.raw`
         btn('导入设置', () => file.click()),
         btn('恢复默认', () => {
           if (!confirm('重置外观和偏好并停用提醒？保留日程、收藏与手动课程。')) return;
-          const keep = [...backupKeys, 'lessons', 'saved', 'pinned', 'viewedScores', 'gradeIds', 'seen'];
+          const keep = [...backupKeys, 'lessons', 'saved', 'pinned', 'viewedScores', 'gradeIds', 'seen', 'myPlaces','lifeLog','campusSheets'];
           apply({}, Object.fromEntries(keep.filter((k) => k in prefs).map((k) => [k, prefs[k]])));
         })
       ),
       help('下方清理操作不会修改学校系统。清理用电历史会影响这台电脑当前配置下的所有房间。'),
       flex(
+        ...(!state.mode&&deskInfo?.courseLibrary?[btn('清空本机课程知识库',async()=>{
+          const account=owner;
+          if(!account||!await askConfirm('清空本机课程知识库？','删除当前账号本机的导入资料、错题和复习记录。课程档案笔记和原文件会保留。','确认清空',true)||account!==owner)return;
+          try{
+            await apiPost('/api/desktop/vault',{op:'knowledge',action:'clear',owner:account,confirm:true});
+            if(account===owner){modal.close();notifyUI('本机课程知识库已清空');}
+          }catch{if(account===owner)notifyUI('未能清空课程知识库，请重试。');}
+        })]:[]),
         btn('清空本账号浏览器数据', () => clear('browser')),
         btn('清空教务缓存', () => clear('academic')),
         btn('清空本机电量记录', () => clear('power'))

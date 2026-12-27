@@ -15,6 +15,7 @@ static void runNode(NSString *entry, NSString *root) {
     memcpy(args[0], "node", 5);
     memcpy(args[1], script, a);
     memcpy(args[2], dir, b);
+    campusPrepareVault();
     node_start(3, args);
     free(block);
 }
@@ -26,6 +27,7 @@ static BOOL validExportName(NSString *name) {
 @interface Campus : UIViewController <WKNavigationDelegate, WKUIDelegate,
     WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate>
 @property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,strong) CampusDevice *device;
 @property(nonatomic,strong) School *school;
 @property(nonatomic,strong) UILabel *status;
 @property(nonatomic,strong) NSURL *root, *base, *exportDirectory;
@@ -34,6 +36,8 @@ static BOOL validExportName(NSString *name) {
 @implementation Campus
 - (void)viewDidLoad {
     [super viewDidLoad];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(launchShortcut:)
+        name:@"CampusRoute" object:nil];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     UIImageView *crest = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"crest"]];
     crest.contentMode = UIViewContentModeScaleAspectFit;
@@ -149,10 +153,19 @@ static BOOL validExportName(NSString *name) {
         }
         self.status.superview.hidden = YES;
         view.hidden = NO;
+        [self launchShortcut:nil];
 #if TARGET_OS_SIMULATOR
         [self checkSimulator];
 #endif
     }];
+}
+- (void)launchShortcut:(NSNotification *)notification {
+    if (!self.web || self.web.hidden || ![self local:self.web.URL]) return;
+    NSString *route = [NSUserDefaults.standardUserDefaults stringForKey:@"campus.route"];
+    if (!campusMatches(route, @"plan|revision|room")) return;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"campus.route"];
+    [self.web callAsyncJavaScript:@"document.dispatchEvent(new CustomEvent('campus-launch', {detail:route}));"
+        arguments:@{@"route":route} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)view {
     [self.school cancel];
@@ -211,6 +224,11 @@ static BOOL validExportName(NSString *name) {
     BOOL reminders = [topic isEqual:@"campus-reminders"];
     if ((self.presentedViewController || self.school) && (!reminders || [payload isEqual:@"permission"])) {
         reply(nil, @"操作不可用"); return;
+    }
+    if ([topic isEqual:@"campus-device"]) {
+        if (self.device) [self.device handle:payload reply:reply];
+        else reply(@NO,nil);
+        return;
     }
     if (reminders) {
         campusReminders(payload,reply);
@@ -272,7 +290,9 @@ static BOOL validExportName(NSString *name) {
     NSString *probe = @"const r=await fetch('/api/academic/route');"
         "const j=await r.json();let refused=false;"
         "try{await webkit.messageHandlers.campus.postMessage({topic:'campus-sync',payload:'invalid'})}catch{refused=true}"
-        "return !!(refused && r.ok && j.ok && document.getElementById('phoneLogin') && "
+        "const control=await webkit.messageHandlers.campus.postMessage({topic:'campus-device',payload:JSON.stringify({op:'status'})});"
+        "const invalid=await webkit.messageHandlers.campus.postMessage({topic:'campus-device',payload:'{}'});"
+        "return !!(refused && typeof control==='string' && control.startsWith('00/') && !invalid && r.ok && j.ok && document.getElementById('phoneLogin') && "
         "document.getElementById('btnSync') && window.__uestcState && window.__campusPorts?.length===3)";
     [self.web callAsyncJavaScript:probe arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
         completionHandler:^(id result,NSError *error){
@@ -295,7 +315,7 @@ static BOOL validExportName(NSString *name) {
 
 @interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @property(nonatomic,strong) UIWindow *window;
-@property(nonatomic,strong) UIView *cover;
+@property(nonatomic,strong) CampusDevice *device;
 @end
 
 @implementation SceneDelegate
@@ -304,25 +324,20 @@ static BOOL validExportName(NSString *name) {
     if (!campus) campus = [Campus new];
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = campus;
+    self.device = [[CampusDevice alloc] initWithWindow:self.window];
+    campus.device = self.device;
     [self.window makeKeyAndVisible];
 }
-- (void)sceneWillResignActive:(UIScene *)scene {
-    if (self.cover) return;
-    self.cover = [[UIView alloc] initWithFrame:self.window.bounds];
-    self.cover.backgroundColor = UIColor.systemBackgroundColor;
-    self.cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.window addSubview:self.cover];
-}
-- (void)sceneDidBecomeActive:(UIScene *)scene {
-    [self.cover removeFromSuperview];
-    self.cover = nil;
-}
+- (void)sceneWillResignActive:(UIScene *)scene { [self.device inactive]; }
+- (void)sceneDidEnterBackground:(UIScene *)scene { [self.device background]; }
+- (void)sceneDidBecomeActive:(UIScene *)scene { [self.device activate]; }
 @end
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate, UNUserNotificationCenterDelegate>
 @end
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    campusRegisterRefresh();
     UNUserNotificationCenter.currentNotificationCenter.delegate = self;
     return YES;
 }

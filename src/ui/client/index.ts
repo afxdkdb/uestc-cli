@@ -13,5 +13,5 @@ export {
 export { initCampusExtensions } from './campusExtensions.js';
 export { createStudyRoom } from './studyRoom.js';
 export { initCharger } from './charger.js';
-export { academicPlan, remainingPlan, targetGpa } from './degree.js';
+export { academicPlan, remainingPlan, targetGpa, graduationRoute, readLearningFile, studyCards, markStudyCard } from './degree.js';
 export { initSelection } from './selection.js';

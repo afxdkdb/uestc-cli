@@ -1,6 +1,42 @@
 export const plusStyle = String.raw`
 
 
+
+.room-content{margin:0;padding:0;border:none;display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.room-content:disabled{opacity:.82}
+.room-ledger .desk-flex,.task-card{padding:12px 0;border-bottom:1px solid var(--border)}
+.room-ledger strong,.room-ledger small{overflow-wrap:anywhere}
+.room-ledger small{flex:1 1 100%}
+.room-ledger span{color:var(--muted);font-size:13px}
+.study-room .room-tasks details[open]{flex:1 1 100%}
+.study-room .room-tasks details[open] summary{margin-bottom:10px}
+.task-options,.task-deps,.task-card details{padding:10px 12px;border-radius:14px;background:var(--surface)}
+.task-options{display:grid;gap:12px;margin-block:12px}
+.task-options textarea{min-height:58px;flex-grow:1;max-width:100%;resize:vertical}
+.task-options [hidden]{display:none!important}
+.task-options summary,.task-card summary{cursor:pointer;color:var(--accent-text);font-size:14px;font-weight:600}
+.task-deps{max-height:230px;overflow:auto;background:var(--surface-alt)}
+.task-deps label,.task-card details label{display:flex;gap:8px;justify-content:space-between;padding-top:10px;overflow-wrap:anywhere}
+.task-card .desk-line{border-bottom:none;padding:0;flex-wrap:wrap}
+.task-card:last-child{border-bottom:none}
+.task-board,.record-values,.sync-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.task-board .plus-group{gap:4px;align-content:start}
+.task-board .plus-group>strong{color:var(--accent-text)}
+.task-board .plus-group:first-child>strong{color:var(--danger)}
+.task-days{margin:10px 0}
+.task-days span,.record-diff{background:var(--surface-alt);padding:10px 12px;border-radius:14px}
+.task-days span{font-size:13px;font-weight:600}
+.task-target{outline:2px dashed var(--accent);outline-offset:-2px}
+.task-card[draggable],.agenda-event[draggable]{cursor:grab}
+.record-choices{margin-block:14px}
+.record-diff{padding:14px}
+.record-diff select,.study-room select{max-width:100%}
+.record-values>div{background:var(--surface);padding:12px;border-radius:12px;min-width:0}
+.record-values pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;max-height:240px;overflow:auto;margin:6px 0 0;color:var(--muted)}
+.sync-overview .desk-line{margin:0;padding:10px 14px;border-radius:12px;background:var(--surface-alt);border-bottom:0}
+@media(max-width:690px){.task-board,.record-values,.sync-overview{grid-template-columns:minmax(0,1fr)}
+  .study-room .plus-group{padding:12px}
+  .study-room .desk-flex input:not([type=checkbox]),.study-room .desk-flex select{min-width:0;max-width:100%}}
 .study-room .plus-group{padding:16px}
 .study-room .desk-btn,.room-choice{transition:background .16s ease,box-shadow .18s ease}
 .study-room textarea{overflow-wrap:anywhere;font-size:13px;word-break:break-all}

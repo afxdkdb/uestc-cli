@@ -17,6 +17,12 @@ import Foundation
         precondition(snapshot.next(.class, after: now)?.name == "课程")
         precondition(snapshot.next(.class, after: Date(timeIntervalSince1970: 1893492000)) == nil)
         precondition(snapshot.today(.task, on: now).count == 1)
+        precondition(snapshot.countdown(after: now) == nil)
+        var active = snapshot
+        active.live = true
+        precondition(active.countdown(after: now)?.kind == .class)
+        precondition(active.countdown(after: now.addingTimeInterval(-8000)) == nil)
+        precondition(active.countdown(after: now.addingTimeInterval(1000)) == nil)
         let midnight = CampusSnapshot.calendar.startOfDay(for: now).addingTimeInterval(86400)
         precondition(snapshot.today(.task, on: midnight).isEmpty)
         let expiry = now.addingTimeInterval(2000)

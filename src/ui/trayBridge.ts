@@ -10,7 +10,8 @@ export const trayBridge = String.raw`
   async function syncTray() {
     if (!owner || !state.hasTray || state.health === 'checking' || $('loginDialog').open) return;
     const detail = prefs.trayDetails && !layout.private;
-    const enabled = !!prefs.background;
+    const portable = !!deskInfo?.trayHost;
+    const enabled = !!prefs.background && (!portable || deskInfo.trayNotifications);
     const events = [];
     function add(kind, ts, title, lead, id, end = ts) {
       if (!Number.isFinite(end) || end < ts) end = ts;
@@ -28,9 +29,9 @@ export const trayBridge = String.raw`
         if (enabled && (prefs.examDay ?? 1440) > (prefs.examSoon ?? 120))
           add('考试', ts, text, prefs.examDay ?? 1440, id, end);
       } else if (e.kind === '课程') add('上课', ts, text, prefs.classLead ?? 15, id, end);
-      else if (enabled) add('日程', ts, text, prefs.taskLead ?? 60, id);
+      else if (enabled || (portable && detail)) add('日程', ts, text, prefs.taskLead ?? 60, id, end);
     }
-    if (enabled || detail)
+    if (enabled || (detail && !portable))
       for (const d of state.brief.nextBus?.departures || []) {
         if (![d.direction, 'both'].includes(prefs.route)) continue;
         for (const shift of [0, 1]) {
@@ -63,28 +64,40 @@ export const trayBridge = String.raw`
           r[4] = (await digest(String(r[4]))).slice(0, 16);
         })
       );
-      if (account !== owner || detail !== (prefs.trayDetails && !layout.private) || enabled !== !!prefs.background)
+      if (account !== owner || detail !== (prefs.trayDetails && !layout.private) || enabled !== (!!prefs.background && (!portable || deskInfo?.trayNotifications)))
         return;
       const response = await apiPost('/api/tray', {
         widget: true, private: !!layout.private, enabled, adjusted: !!additions().length,
         leads: [prefs.classLead ?? 15, prefs.examSoon ?? 120, prefs.examDay ?? 1440],
-        tasks: detail ? index.filter(e => e.date === nowDay && !e.done && !['课程','考试'].includes(e.kind)).length : 0,
-        power: detail && Number.isFinite(state.brief.power?.remainingEnergyKwh) ? state.brief.power.remainingEnergyKwh.toFixed(1) : '',
-        persist: enabled && !!prefs.persistTray && state.health === 'active',
+        tasks: !portable && detail ? index.filter(e => e.date === nowDay && !e.done && !['课程','考试'].includes(e.kind)).length : 0,
+        power: !portable && detail && Number.isFinite(state.brief.power?.remainingEnergyKwh) ? state.brief.power.remainingEnergyKwh.toFixed(1) : '',
+        persist: !portable && enabled && !!prefs.persistTray && state.health === 'active',
         details: !!detail,
         owner,
         health: state.health,
         quiet: [prefs.quietStart || '22:30', prefs.quietEnd || '07:30'],
-        balance: detail && Number.isFinite(balance) ? balance.toFixed(2) : '',
+        balance: !portable && detail && Number.isFinite(balance) ? balance.toFixed(2) : '',
         events: detail || enabled ? rows : [],
       });
-      if (owner === account) trayOnline = response.ready;
+      if (owner === account) trayOnline = response.ready && enabled;
     } catch {
       trayOnline = false;
     }
   }
   function trayControls() {
-    if (!state.hasTray) return help('使用新版 Windows 托盘快捷方式启动后，可开启网页关闭后的提醒。');
+    if (!state.hasTray) return help('从桌面应用启动可使用菜单栏或托盘功能，具体选项取决于系统。');
+    if (deskInfo?.trayHost) {
+      const mac = deskInfo.trayHost === 'darwin';
+      return box('desk-box',
+        flex(
+          ...(deskInfo.trayNotifications ? [check('托盘后台提醒', 'background')] : []),
+          check((mac ? '菜单栏' : '托盘') + '显示近期课程、考试和日程', 'trayDetails')
+        ),
+        help((mac ? '使用菜单栏或 Control + Option + T 查看近期安排。' :
+          (deskInfo.trayNotifications ? '后台提醒通过系统通知送达，沿用免打扰时段。' : '请安装 notify-send 并重启应用以启用托盘提醒。')) +
+          '最多接收 72 条安排，仅在应用运行时保留。隐私模式下隐藏。')
+      );
+    }
     return box(
       'desk-box',
       flex(

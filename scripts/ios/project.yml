@@ -17,8 +17,8 @@ settings:
     STRIP_INSTALLED_PRODUCT: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-    MARKETING_VERSION: "2.1.4"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "2.2.0"
+    CURRENT_PROJECT_VERSION: "9"
 targets:
   Campus:
     type: application
@@ -38,7 +38,13 @@ targets:
       - target: CampusWidget
         embed: true
         link: false
+      - sdk: ActivityKit.framework
       - sdk: WidgetKit.framework
+      - sdk: BackgroundTasks.framework
+      - sdk: AppIntents.framework
+      - sdk: EventKit.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: Security.framework
       - sdk: WebKit.framework
       - sdk: UserNotifications.framework
       - framework: NodeMobile.xcframework
@@ -62,6 +68,7 @@ targets:
       - path: Shared
       - path: Widget
     dependencies:
+      - sdk: ActivityKit.framework
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
     settings:

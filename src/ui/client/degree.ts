@@ -141,3 +141,116 @@ export function academicPlan(
     ready: ready.slice(0, 6), check: check.slice(0, 5)
   };
 }
+
+type RouteOptions = {
+  semesters: number;
+  cap: number;
+  start: number;
+  gap: number | null;
+  mode: Focus;
+  rules?: RuleBook;
+  passed?: string[];
+  enrolled?: string[];
+  failed?: string[];
+  // Historical terms are an observation, not a future offering or a registration guarantee.
+  history?: Record<string,string[]>;
+  drop?: string;
+  relaxUnknown?: boolean;
+};
+const rounded=(n:number)=>Math.round(n*100)/100;
+
+export function graduationRoute(courses:PlanCourse[],options:RouteOptions){
+  const {semesters,cap,start,mode,gap}=options;
+  if(!Number.isInteger(semesters)||semesters<1||semesters>12||!Number.isFinite(cap)||cap<1||cap>60||
+    ![1,2].includes(start))throw Error('请设置 1–12 个学期、每学期 1–60 学分。');
+  // A repeated name is insufficient evidence for either passing or fulfilling
+  // a prerequisite. The user can disambiguate with the exact course code.
+  const names = new Map<string, Set<string>>();
+  for (const c of courses) {
+    const name = clean(c.name);
+    if (!names.has(name)) names.set(name, new Set());
+    names.get(name)!.add(clean(c.code));
+  }
+  const unique = (label: string) => (names.get(label)?.size ?? 0) <= 1;
+  const proof=new Set([...(options.passed||[]),...courses.filter(c=>creditState(c)==='done')
+    .flatMap(c=>[c.code,c.name])].map(clean).filter(n=>n && unique(n)));
+  const seen=new Set<string>();
+  const nodes=remainingPlan(courses,options.rules,options.passed)
+    .filter(r=>{
+      if(seen.has(r.key)||proof.has(clean(r.course.code))||proof.has(clean(r.course.name)))return false;
+      seen.add(r.key);
+      return true;
+    }).map(r=>{
+      const c=r.course;
+      const history=(options.history?.[r.key]||[]).filter(t=>/^\d{4}-\d{4}-[12]$/.test(t));
+      const need=rounded(value(c.credits)-value(c.earnedCredits));
+      const uncertain=r.reason==='先修要求待核对';
+      const requires=uncertain || /^(无|无先修要求|无先修课程|不要求|无要求)$/.test(r.rule) ? [] : r.rule.split(/[，、,;；\n]+/).map(clean).filter(n=>n&&!proof.has(n));
+      const retake=(options.failed||[]).includes(r.key);
+      return {...r,need,requires,history,retake,uncertain,
+        required:retake || /必修/.test([c.group,c.note].join(' ')),
+        enrolled:(options.enrolled||[]).includes(r.key)};
+    });
+  const byLabel=new Map<string,typeof nodes>();
+  for(const row of nodes)for(const n of new Set([clean(row.course.name),clean(row.course.code)].filter(Boolean))){
+    const entries=byLabel.get(n)||[];
+    entries.push(row);
+    byLabel.set(n,entries);
+  }
+  const identify=(n:string)=>unique(n)&&byLabel.get(n)?.length===1?byLabel.get(n)![0]:undefined;
+  const leads=new Map<string,number>();
+  for(const row of nodes)for(const n of row.requires){
+    const from=identify(n);
+    if(from)leads.set(from.key,(leads.get(from.key)||0)+1);
+  }
+  const mandatory=new Set(nodes.filter(r=>r.required).map(r=>r.key));
+  const stack=nodes.filter(r=>r.required);
+  while(stack.length){
+    for(const pre of stack.pop()!.requires){
+      const parent=identify(pre);
+      if(parent&&!mandatory.has(parent.key)){mandatory.add(parent.key);stack.push(parent);}
+    }
+  }
+  function project(drop?:string){
+    const taken=new Map<string,number>();
+    let total=0;
+    const pending=nodes.filter(r=>r.status==='missing'&&r.need>0);
+    const current=pending.filter(r=>r.enrolled&&r.key!==drop);
+    const add=(r:typeof nodes[number],k:number)=>{taken.set(r.key,k);total=rounded(total+r.need);};
+    for(const r of current)add(r,0);
+    const terms=[];
+    for(let n=1;n<=semesters;n++){
+      const season=1+(start+n-2)%2;
+      const offered=(r:typeof nodes[number])=>r.history.some(t=>t.endsWith('-'+season));
+      const ready=pending.filter(r=>!taken.has(r.key)&&(!r.uncertain||options.relaxUnknown)&&
+        r.requires.every(s=>taken.has(identify(s)?.key||'')));
+      const score=(r:typeof nodes[number])=>(mandatory.has(r.key)?1000:0)+(r.retake?500:0)+
+        Math.min(leads.get(r.key)||0,10)*25+(offered(r)?18:r.history.length?-18:0)+
+        (mode==='gpa'?-r.need:r.need)-(r.uncertain?30:0);
+      ready.sort((a,b)=>score(b)-score(a));
+      let load=0;
+      const rows:typeof nodes=[];
+      const target=mode==='balanced'&&gap!=null?Math.min(cap,Math.max(0,(gap-total)/(semesters-n+1))):
+        mode==='gpa'?cap*0.75:cap;
+      for(const r of ready){
+        if(gap!=null&&total>=gap&&!mandatory.has(r.key))continue;
+        if(rounded(load+r.need)>cap)continue;
+        if(n<semesters&&rows.length&&load>=target&&(mode==='gpa'||mode==='balanced'))continue;
+        rows.push(r);load=rounded(load+r.need);add(r,n);
+      }
+      terms.push({season,load,rows});
+    }
+    const missing=nodes.filter(r=>!taken.has(r.key)).map(r=>({...r,blocked:r.status!=='missing'?'修读状态待确认':
+      r.need<=0?'学分待核实':r.uncertain&&!options.relaxUnknown?'先修要求待核实':
+      r.requires.some(s=>!identify(s))?'先修缺失或重名':r.requires.some(s=>!taken.has(identify(s)?.key||''))?
+        '先修尚未完成或存在循环':r.need>cap?'超出单学期上限':mandatory.has(r.key)?'剩余学期不足':'备选'}));
+    return {terms,current,taken,total,missing,requiredLeft:missing.filter(r=>mandatory.has(r.key)).length,
+      short:gap==null?null:rounded(Math.max(0,gap-total))};
+  }
+  const baseline=project();
+  const result=options.drop?project(options.drop):baseline;
+  const shifted=nodes.filter(r=>(baseline.taken.get(r.key)??Infinity)<(result.taken.get(r.key)??Infinity));
+  return {nodes,baseline,result,shifted};
+}
+
+export { readLearningFile, studyCards, markStudyCard } from '../../modules/learning.js';

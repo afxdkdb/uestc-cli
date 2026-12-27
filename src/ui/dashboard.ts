@@ -23,6 +23,7 @@ import { personalize } from './personalize.js';
 import { assistantCampus } from './assistantCampus.js';
 import { assistantActions } from './assistantActions.js';
 import { assistantView } from './assistantView.js';
+import { studio } from './studio.js';
 import { desktopView } from './desktopView.js';
 import { trayBridge } from './trayBridge.js';
 import { examWatch } from './examWatch.js';
@@ -167,6 +168,7 @@ export function renderDashboardHtml(options: {
 ${staticCspMeta}
 <meta name="description" content="电子科技大学校园控制台，查看课表、考试、电费、一卡通、校车和消息。">
 <meta name="theme-color" content="#f6f7fc">
+${desktop && !options.demo ? '<link rel="manifest" href="/campus-manifest.webmanifest">' : ''}
 <link id="campusIcon" rel="icon" type="image/png">
 <script nonce="${nonce}">
   try {
@@ -2208,7 +2210,7 @@ ${bootstrapCode}
     empty($('teacherResults'), 'cap', '离线快照无法检索', '', 'green');
   }
   ${motionRuntime}
-  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, datePicker, planner, gradeLayout, study, billCharts, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, courseDossier, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, campusPlus, campusRecap, deviceSync, mobileWidgets, importPanel, phoneSync, assistantCampus, assistantActions, assistantView, desktopView, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
+  ${staticSnapshot ? clientParts.sessionGuard + '\nconst desk = null; const pageFeatures = () => {};' : [startClient, deskCore, datePicker, planner, gradeLayout, study, billCharts, spending, preferences, noticeExtras, inboxTools, mailPanel, gradeAnalytics, examFocus, coursePlan, courseDossier, electResultsView, finance, moneyView, personalize, navigationRuntime, trayBridge, examWatch, studyPlanner, todoCenter, academicHub, gradeReportView, workbench, workspaceState, degreeView, webTools, dayGuide, journal, feed, lifeInsights, dataTools, campusPlus, campusRecap, deviceSync, mobileWidgets, importPanel, phoneSync, assistantCampus, assistantActions, assistantView, desktopView, studio, syncTools, 'window.__uestcApi = (p, init) => apiGet(p, init?.signal); window.__uestcState = state;', desktop ? '' : '__uestcClient.initCampusExtensions(); __uestcClient.initCharger();'].join('\n')}
   if (state.isStatic) applyStaticModeLocks();
   navigate(desk?.routeKey() || 'today', null, false);
   let afterLogin = false;

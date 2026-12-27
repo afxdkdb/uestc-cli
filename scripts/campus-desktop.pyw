@@ -171,12 +171,14 @@ def release_info(current, preview=False):
             raise ValueError('no package')
         if not re.fullmatch('sha256:[0-9a-f]{64}', asset.get('digest') or ''):
             raise ValueError('no digest')
-        available.append((version, url, asset['digest'][7:], (data.get('body') or '无更新说明')[:1600]))
+        info = (version, url, asset['digest'][7:], (data.get('body') or '无更新说明')[:1600])
+        blocks = next((it.get('digest') for it in data['assets'] if it.get('browser_download_url')==url+'.blockmap'), None)
+        available.append(info+(blocks[7:],) if FROZEN and re.fullmatch('sha256:[0-9a-f]{64}',blocks or '') else info)
     return max(available, key=lambda row: version_number(row[0]), default=None)
 
 
 def download_setup(info, progress=lambda *_: None, cancel=None):
-    version, url, digest, _ = info
+    version, url, digest, _ = info[:4]
     version_number(version)
     name = f'uestc-campus-{version}-windows-x64-setup.exe'
     if url != ASSETS + 'v' + version + '/' + name or not re.fullmatch('[0-9a-f]{64}', digest):
@@ -194,6 +196,22 @@ def download_setup(info, progress=lambda *_: None, cancel=None):
             return hashlib.file_digest(file, 'sha256').hexdigest() == digest
     if verified(target):
         return target
+    if FROZEN and len(info)==5 and not part.exists():
+        candidate = plain(folder / (digest+'.delta'))
+        try:
+            from campus_delta import build
+            candidate.unlink(missing_ok=True)
+            raw = read_release(url+'.blockmap',512*1024)
+            if hashlib.sha256(raw).hexdigest()==info[4] and build(
+                    Path(sys.executable),raw,url,digest,candidate,progress,cancel) and verified(candidate):
+                candidate.replace(target)
+                return target
+        except InterruptedError:
+            raise
+        except (OSError,ValueError,TypeError,KeyError,ImportError,http.client.HTTPException):
+            pass  # A missing or unusable map must never block a complete, verified download.
+        finally:
+            candidate.unlink(missing_ok=True)
     if not verified(part):
         offset = part.stat().st_size if part.exists() else 0
         if offset >= limit:
@@ -263,7 +281,7 @@ def run_bash(bash, command, *values):
 
 def install_release(info):
     bash, node, cli, _ = settings()
-    version, url, digest, _ = info
+    version, url, digest, _ = info[:4]
     folder = cli.parents[2]
     if folder.name != 'uestc-cli' or folder.parent.name != 'node_modules' or folder.resolve() != folder:
         raise ValueError('not a standalone install')
@@ -937,7 +955,8 @@ class TrayPanel:
             self.text(272, self.y+18, c.key_error.split(' · ')[-1], 12, 'amber', 'e')
             self.glyph(289, self.y+18, 'next', 'amber', 11)
             self.y += 42
-        self.group('桌面与同步', 3 if lines else 2)
+        self.group('桌面与同步', 4 if lines else 3)
+        self.row(21, '全局搜索', 'find', 'purple', 'Ctrl + Alt + '+c.options.get('keys', DEFAULT_KEYS)[1] if 32 in c.hotkeys else '搜索')
         if lines:
             self.row('details', '校园动态', 'info', 'amber' if c.agenda.warning else 'blue',
                      '有提醒' if c.agenda.warning else str(len(lines))+' 条')
@@ -1218,6 +1237,10 @@ class TrayPanel:
 
     def widget_options(self):
         widget = self.campus.widget
+        self.group('布局', 3)
+        for code, text in (('compact','紧凑 · 下一项'), ('standard','日常 · 四项'), ('agenda','展开 · 六项')):
+            self.row(('widget-layout',code), text, 'calendar','purple',checked=widget.layout.get()==code)
+        self.y+=8
         self.group('显示内容', len(widget.flags))
         icons = {'上课':('calendar','blue'), '考试':('exam','amber'), '用电':('startup','purple'),
                  '余额':('account','green'), '班车':('history','blue'), '待办':('check','green')}
@@ -1577,6 +1600,10 @@ class Timetable:
         self.root.attributes('-topmost', bool(options.get('pin', False)))
         self.parts = {'上课','考试','用电','余额','班车','待办'} - set(options.get('hidden', []))
         self.menu = tk.Menu(self.root, tearoff=False)
+        self.layout = tk.StringVar(master=self.root, value=options.get('widgetLayout','standard'))
+        for code, text in (('compact','紧凑'), ('standard','日常'), ('agenda','展开')):
+            self.menu.add_radiobutton(label=text,variable=self.layout,value=code,command=self.configure)
+        self.menu.add_separator()
         if not native:
             self.menu.add_command(label='显示内容', state='disabled')
         self.flags = {}
@@ -1604,6 +1631,7 @@ class Timetable:
         self.parts = {k for k,v in self.flags.items() if v.get()}
         opts = self.campus.options
         opts['hidden'] = list(self.flags.keys() - self.parts)
+        opts['widgetLayout'] = self.layout.get()
         if percent:
             opts['alpha'] = percent/100
             self.root.attributes('-alpha',opts['alpha'])
@@ -1646,9 +1674,10 @@ class Timetable:
         dpi = window_dpi(hwnd)
         font, wrap, pad = widget_metrics(dpi, screen[2]-screen[0], screen[3]-screen[1])
         entries = [r for r in agenda.upcoming(now) if r[2] in self.parts and not self.campus.masked]
-        rows = entries[:4]
+        compact = self.layout.get()=='compact'
+        rows = entries[:1 if compact else 6 if self.layout.get()=='agenda' else 4]
         exam = next((r for r in entries if r[2] == '考试'), None)
-        if exam and exam not in rows:
+        if not compact and exam and exam not in rows:
             rows[-1] = exam
         current = (int(now//60000), rows, agenda.details, agenda.balance, agenda.tasks,
                    agenda.power, self.campus.masked, agenda.events, font, wrap, pad)
@@ -1676,6 +1705,8 @@ class Timetable:
             row(f'{kind} · {start}{stop} · {left}\n{text}', color)
         if self.campus.masked:
             row('隐私保护已开启', 'bg')
+            return
+        if compact and rows:
             return
         if agenda.details:
             meters = []
@@ -2281,13 +2312,20 @@ class Campus:
             if not self.locked and index in self.profiles.ids and index != self.profile:
                 self.profiles.remove(index, self.profile)
             return
-        if isinstance(cmd, tuple) and cmd[0] in ('widget-part', 'widget-opacity'):
+        if cmd == 21 and not self.locked:
+            self.signal('find')
+            self.command(1)
+            return
+        if isinstance(cmd, tuple) and cmd[0] in ('widget-part', 'widget-opacity', 'widget-layout'):
             if not self.widget or self.locked:
                 return
             option = cmd[1]
             if cmd[0] == 'widget-part' and option in self.widget.flags:
                 flag = self.widget.flags[option]
                 flag.set(not flag.get())
+                self.widget.configure()
+            elif cmd[0]=='widget-layout' and option in ('compact','standard','agenda'):
+                self.widget.layout.set(option)
                 self.widget.configure()
             elif cmd[0] == 'widget-opacity' and option in (65, 80, 90, 100):
                 self.widget.opacity.set(option)
@@ -2430,6 +2468,7 @@ class Campus:
                 for line in ([] if self.mode or self.masked else self.agenda.labels()):
                     gui.AppendMenu(menu, wc.MF_STRING | wc.MF_GRAYED, 0, line)
                 gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, '')
+                gui.AppendMenu(menu, wc.MF_STRING, 21, '全局搜索')
                 for key, text in enumerate(['打开成电校园', '开机自动启动', '重新启动控制台', '退出', '取消下载' if FROZEN and self.installing else '正在更新…' if self.installing else self.release_label, '桌面课表'], 1):
                     checked = key == 2 and startup().exists() or key == 6 and self.widget and self.widget.root.state() == 'normal'
                     flag = wc.MF_CHECKED if checked else 0

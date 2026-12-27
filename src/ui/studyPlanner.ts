@@ -54,12 +54,6 @@ export const studyPlanner = String.raw`
     }
     return result.sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
   }
-  function commitTasks(tasks) {
-    prefs.tasks = tasks;
-    save();
-    makeIndex();
-    todayStrip();
-  }
   function shiftReviews() {
     if (!prefs.rollReviews || !owner || (modal.open && ($('taskForm') || view === 'studyPlan'))) return;
     const exams = state.exams.map(toExam);
@@ -148,6 +142,7 @@ export const studyPlanner = String.raw`
         (t) =>
           t.exam === id &&
           t.generated &&
+          !t.subtasks?.length && !t.dependsOn?.length && !prefs.tasks.some(row=>row.dependsOn?.includes(t.id)) &&
           !t.done &&
           !(when(t.date, t.from) <= Date.now() && when(t.date, t.to) > Date.now())
       );
@@ -204,11 +199,11 @@ export const studyPlanner = String.raw`
             prefs.travel = +travel.value;
             prefs.rollReviews = roll.checked;
             (prefs.studyConfig ??= {})[id] = { level, mastery: known, goal: +goal.value, length: duration };
-            commitTasks([...(prefs.tasks || []).filter((t) => !ignore.has(t.id)), ...added]);
+            if(!writeTasks([...(prefs.tasks || []).filter((t) => !ignore.has(t.id)), ...added]))return;
             open('revision', id);
             main.querySelector('h2').after(
               btn('撤销本次排期', () => {
-                commitTasks([...prefs.tasks.filter((t) => t.generated !== batch), ...old]);
+                if(!writeTasks([...prefs.tasks.filter((t) => t.generated !== batch), ...old]))return;
                 open('revision', id);
               })
             );

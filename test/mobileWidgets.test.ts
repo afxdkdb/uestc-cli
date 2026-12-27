@@ -104,3 +104,29 @@ it('iPhone sends widgets separately from alarms and clears the shared snapshot o
   assert.deepEqual(messages.filter(m=>m.topic==='campus-widget').map(m=>m.payload),[data,'clear',data,'clear',data,'clear']);
   assert.deepEqual(JSON.parse(messages.at(-1)!.payload),{alarms:[]});
 });
+
+it('background refill is optional, time-only, bounded, and leaves the seven-day schedule intact', () => {
+  const data = prepare({notify:true,extend:true},true);
+  assert.equal(data.alarms.length,4);
+  assert.equal(data.reserve.length,1);
+  assert.equal(data.reserve[0].kind,'class');
+  assert.deepEqual(Object.keys(data.reserve[0]).sort(),['at','kind','start']);
+  assert.ok(data.reserve[0].at > now + 7*86400000);
+  assert.equal(prepare({notify:true}).reserve,undefined);
+  assert.deepEqual(prepare({extend:true}).reserve,[]);
+});
+
+it('mobile reminder planning caps the rolling queue and keeps alarm times unique', () => {
+  const many = Array.from({length:400},(_,n) => {
+    const t = new Date(now + 8*3600000 + (n+20)*60000).toISOString();
+    return {kind:'课程',from:t.slice(11,16),date:t.slice(0,10),name:'本地内容'};
+  });
+  const data = JSON.parse(runInNewContext(mobileWidgets + '\n JSON.stringify(phoneSnapshot(items, options, now))', {
+    $: () => null, when:(day:string,time:string)=>Date.parse(day+'T'+time+':00+08:00'),
+    layout:{private:true},prefs:{},state:{brief:{}},items:many.concat(many),options:{notify:true,extend:true},now,
+  }));
+  assert.equal(data.alarms.length,60);
+  assert.equal(data.reserve.length,300);
+  assert.equal(new Set([...data.alarms,...data.reserve].map(a => a.at)).size,360);
+  assert.doesNotMatch(JSON.stringify(data),/本地内容/);
+});

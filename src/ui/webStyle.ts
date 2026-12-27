@@ -12,6 +12,7 @@ import { degreeStyle } from './degreeStyle.js';
 import { campusStyle } from './campusStyle.js';
 import { assistantStyle } from './assistantStyle.js';
 
+import { studioStyle } from './studio.js';
 export const webStyle = String.raw`
 /* Desktop controls share the toolbar. Leave enough space for all nine navigation links. */
 .top-query { display:flex; align-items:center; position:relative; gap:6px; padding:0 10px;
@@ -226,4 +227,5 @@ ${campusStyle}
 ${messageStyle}
 ${learningStyle}
 ${planStyle}
+${studioStyle}
 `;

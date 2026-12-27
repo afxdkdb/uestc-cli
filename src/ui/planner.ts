@@ -1,4 +1,7 @@
+import { taskActions } from './taskActions.js';
+
 export const planner = String.raw`
+  ${taskActions}
   const when = (day, time) => Date.parse(day + 'T' + time + ':00+08:00');
   const periodStart = (i) => PERIODS[i - 1]?.[1];
   function makeIndex() {
@@ -108,6 +111,7 @@ export const planner = String.raw`
   }
   function editTask(e = {}) {
     const form = box('desk-box');
+    const extra=taskSettings(e), before=JSON.stringify(prefs.tasks), account=owner;
     const name = inp('text', e.name || '', { placeholder: '例如 课程报告', maxlength: 90 });
     const date = inp('date', e.date || anchor, { min: '2000-01-01', max: '2099-12-31' });
     const from = inp('time', e.from || '18:00'),
@@ -148,14 +152,20 @@ export const planner = String.raw`
           place: place.value.trim(),
           done: !!e.done,
         };
-        prefs.tasks = [...(prefs.tasks || []).filter((r) => r.id !== e.id), item];
+        if(account!==owner || before!==JSON.stringify(prefs.tasks)){
+          error.textContent='日程已发生变化，请重新打开后再编辑。';
+          return;
+        }
+        let batch;
+        try {batch=extra.build(item);} catch(err){error.textContent=err.message;return;}
+        const rows=[...(prefs.tasks || []).filter((r) => r.id !== e.id),...batch];
+        error.textContent=taskGraphError(rows);
+        if(error.textContent || !writeTasks(rows))return;
         anchor = item.date;
-        save();
-        makeIndex();
-        todayStrip();
         if (view === 'reviewTask') open(item.exam ? 'revision' : 'plan', item.exam);
         else redraw();
-        if (item.conflict) notifyUI('日程已保存，与同一天的其他安排有冲突');
+        if (batch.some(t=>t.conflict)) notifyUI('日程已保存，与同一天的其他安排有冲突');
+        else if(batch.length>1)notifyUI('已添加 '+batch.length+' 次重复安排');
       },
       'primary'
     );
@@ -163,6 +173,7 @@ export const planner = String.raw`
       node('strong', e.id ? '编辑日程' : '添加日程'),
       flex(label('名称', name), label('类型', kind), label('地点', place)),
       flex(label('日期', date), label('开始（作业为截止时间）', from), label('结束', to)),
+      extra.area,
       error,
       flex(
         submit,
@@ -228,6 +239,7 @@ export const planner = String.raw`
       for (const type of new Set(entries.map(agendaType))) dots.append(node('i', '', 'agenda-dot-' + type));
       const cell = btn(String(Number(day.slice(8))), () => choose(day, 'day', '[data-plan-day="' + day + '"]'));
       cell.dataset.planDay = day;
+      dropTask(cell,day,()=>choose(day,'day'));
       cell.className = 'agenda-day';
       cell.classList.toggle('outside-week', day < week || day >= weekEnd);
       cell.classList.toggle('in-week', period === 'week' && day >= start && day < end);
@@ -331,6 +343,7 @@ export const planner = String.raw`
         const b = btn(DAYS[i], () => choose(day, 'day'));
         b.append(node('b', String(+day.slice(8))), node('small', count ? count + ' 项' : '—'));
         if (day === nowDay) b.setAttribute('aria-current', 'date');
+        dropTask(b,day,()=>choose(day,'day'));
         strip.append(b);
       }
       section.append(strip);
@@ -350,20 +363,12 @@ export const planner = String.raw`
       if (e.id)
         actions.push(
           btn(e.done ? '撤销完成' : '完成', () => {
-            e.done = !e.done;
-            save();
-            makeIndex();
-            todayStrip();
-            redraw();
+            if(changeTask(e,{done:!e.done}))redraw();
           }),
           btn('编辑', () => editTask(e)),
           btn('删除', () => {
             if (confirm('删除这条个人日程？')) {
-              prefs.tasks = prefs.tasks.filter((t) => t.id !== e.id);
-              save();
-              makeIndex();
-              todayStrip();
-              redraw();
+              if(writeTasks(prefs.tasks.filter((t) => t.id !== e.id)))redraw();
             }
           })
         );
@@ -371,11 +376,16 @@ export const planner = String.raw`
       const meta = box('agenda-meta', node('span', e.kind, 'agenda-type'));
       if (e.place) meta.append(box('agenda-place', icon('pin'), e.place));
       if (e.done) meta.append(node('span', '已完成', 'agenda-done'));
+      if(e.priority==='high')meta.append(node('span','重要','desk-warn'));
+      if(e.repeat)meta.append(node('span',taskRepeats.find(([k])=>k===e.repeat)?.[1]));
+      if(e.subtasks?.length)meta.append(node('span','子任务 '+e.subtasks.filter(s=>s.done).length+'/'+e.subtasks.length));
+      if((e.dependsOn?.length||e.subtasks?.length||e.notice) && !e.done)actions.push(btn('待办详情',()=>open('todos',dueGroup(e))));
       if (e.conflict) meta.append(node('span', '时间冲突', 'desk-warn'));
       meta.append(node('small', remaining(e), 'desk-remaining'));
       info.append(meta);
       const time = box('agenda-time', node('strong', e.from || '待定'), node('small', e.to || ''));
       const row = box('agenda-event', time, info);
+      dragTask(row,e);
       row.dataset.type = agendaType(e);
       row.classList.toggle('completed', !!e.done);
       if (actions.length) row.append(box('agenda-actions', ...actions));
@@ -393,7 +403,7 @@ export const planner = String.raw`
     list.dataset.start = start;
     list.dataset.end = end;
     section.append(list);
-    const note = help('个人日程保存在本机浏览器，作业以开始时间为截止时间。仅导出当前视图中未完成的日程。');
+    const note = help('个人日程可拖至日历改期，或选择编辑。作业以开始时间为截止时间。仅导出当前视图中未完成的日程。');
     note.classList.add('agenda-note');
     note.prepend(icon('privacy'));
     main.append(note);

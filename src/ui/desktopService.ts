@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { AppError } from '../core/errors.js';
 import type { ConfigStore } from '../core/config.js';
+import { courseLibrary } from './courseLibrary.js';
 import { CLI_VERSION } from '../cli/help.js';
 import type { SavedAssistant } from './assistant.js';
 
@@ -43,12 +44,17 @@ export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' =
       };
     },
     about() {
+      const trayHost = platform === 'web' && process.env.UESTC_CAMPUS_TRAY === '1' &&
+        (process.platform === 'linux' || process.platform === 'darwin') ? process.platform : undefined;
       if (!native)
         return {
           version: CLI_VERSION,
           platform,
           protected: true,
-          channel: { android: 'Android 应用', ios: 'iOS 应用', web: '本机网页版' }[platform],
+          courseLibrary: true,
+          ...(trayHost ? { trayHost, trayNotifications: trayHost === 'linux' && process.env.UESTC_CAMPUS_NOTIFY === '1' } : {}),
+          channel: trayHost === 'linux' ? 'Linux 桌面版' : trayHost === 'darwin' ? 'macOS 菜单栏版' :
+            { android: 'Android 应用', ios: 'iOS 应用', web: '本机网页版' }[platform],
         };
       const build = process.env.UESTC_DESKTOP_BUILD || '';
       return {
@@ -57,6 +63,7 @@ export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' =
         build: /^[a-f0-9]{12}$/.test(build) ? build : '',
         installed: Number(process.env.UESTC_DESKTOP_INSTALLED) || 0,
         protected: !!key,
+        courseLibrary: !!key,
         profile: Number(process.env.UESTC_DESKTOP_PROFILE || 0) + 1,
         channel: process.env.UESTC_DESKTOP_BUNDLE === '1' ? 'Windows 独立版' : 'Windows 托盘版',
       };
@@ -91,6 +98,7 @@ export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'web' =
       const owner = 'uestc-campus-v1-' + createHash('sha256').update(principal).digest('base64');
       if (!principal || (native && !key) || req?.owner !== owner)
         throw new AppError('security', '请核对本机加密服务和当前账号');
+      if (req.op === 'knowledge') return courseLibrary(store, principal, req, native ? key : undefined);
       type Snapshot = { at: number; prefs: Record<string, unknown> };
       const current: { rev: string; saved: Snapshot; history: Snapshot[] } | null = store.desktopRecord(
         principal,

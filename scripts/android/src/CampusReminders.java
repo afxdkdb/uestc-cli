@@ -42,6 +42,16 @@ public final class CampusReminders extends BroadcastReceiver {
         return "class".equals(kind) ? "上课" : "exam".equals(kind) ? "考试" : "日程";
     }
 
+    static boolean test(Context c) {
+        if (!allowed(c)) return false;
+        Notification note = new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_reminder).setContentTitle("成电校园 · 提醒自检")
+                .setContentText("这是测试通知，不影响课程提醒。").setAutoCancel(true)
+                .setContentIntent(CampusWidgets.open(c)).setTimeoutAfter(60000).build();
+        c.getSystemService(NotificationManager.class).notify(71, note);
+        return true;
+    }
+
     private static void remind(Context c, JSONObject event) {
         if (!allowed(c)) return;
         String title = category(event.optString("kind")) + "提醒";
@@ -58,11 +68,16 @@ public final class CampusReminders extends BroadcastReceiver {
     private static void refresh(Context c, JSONObject data, boolean fire) throws JSONException {
         long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
         JSONArray alarms = data.optJSONArray("alarms"), future = new JSONArray();
+        JSONArray reserve = data.optJSONArray("reserve"), remaining = new JSONArray();
+        if (alarms == null) alarms = new JSONArray();
+        if (reserve != null) for (int i = 0; i < reserve.length(); i++) alarms.put(reserve.getJSONObject(i));
         JSONObject latest = null;
-        for (int i = 0; alarms != null && i < alarms.length(); i++) {
+        for (int i = 0; i < alarms.length(); i++) {
             JSONObject alarm = alarms.getJSONObject(i);
             long at = alarm.getLong("at");
-            if (at > now && at <= now + DAY * 7) {
+            if (at > now && (at > now + DAY * 7 || future.length() >= LIMIT)) {
+                remaining.put(alarm);
+            } else if (at > now) {
                 future.put(alarm);
                 next = Math.min(at, next);
             } else if (fire && at <= now && at > now - 30 * 60000 && alarm.getLong("start") > now) {
@@ -70,10 +85,12 @@ public final class CampusReminders extends BroadcastReceiver {
             }
         }
         data.put("alarms", future);
+        if (remaining.length() > 0) data.put("reserve", remaining);
+        else data.remove("reserve");
         prefs(c).edit().putString(DATA, data.toString()).apply();
         setAlarm(c, next, true);
         if (latest != null) remind(c, latest);
-        long repaint = Long.MAX_VALUE;
+        long repaint = remaining.length() > 0 ? now + DAY - (now + 28800000L) % DAY : Long.MAX_VALUE;
         if (data.optBoolean("widget")) {
             JSONArray events = data.getJSONArray("events");
             for (int i = 0; i < events.length(); i++) {
@@ -92,12 +109,22 @@ public final class CampusReminders extends BroadcastReceiver {
             JSONObject data = new JSONObject(payload);
             JSONArray alarms = data.getJSONArray("alarms"), events = data.getJSONArray("events");
             if (alarms.length() > LIMIT || events.length() > 102) return false;
-            for (int i = 0; i < alarms.length(); i++) {
-                JSONObject alarm = alarms.getJSONObject(i);
-                if (alarm.getLong("at") >= alarm.getLong("start") ||
-                        !alarm.getString("kind").matches("class|task|exam")) return false;
+            JSONArray reserve = data.optJSONArray("reserve");
+            if (reserve == null) reserve = new JSONArray();
+            if (reserve.length() + alarms.length() > 360) return false;
+            long previous = 0, maximum = System.currentTimeMillis() + 30 * DAY;
+            for (JSONArray batch : new JSONArray[]{alarms,reserve}) {
+                for (int i = 0; i < batch.length(); i++) {
+                    JSONObject alarm = batch.getJSONObject(i);
+                    long at = alarm.getLong("at");
+                    if (at <= previous || at > maximum || at >= alarm.getLong("start") ||
+                            !alarm.getString("kind").matches("class|task|exam")) return false;
+                    previous = at;
+                    batch.put(i, new JSONObject().put("at",at).put("start",alarm.getLong("start"))
+                            .put("kind",alarm.getString("kind")));
+                }
             }
-            if (!data.getBoolean("widget")) data = new JSONObject().put("alarms", alarms);
+            if (!data.getBoolean("widget")) data = new JSONObject().put("alarms", alarms).put("reserve",reserve);
             if (alarms.length() == 0) c.getSystemService(NotificationManager.class).cancel(70);
             refresh(c, data, false);
             return true;

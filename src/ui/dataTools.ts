@@ -1,4 +1,9 @@
+import { compareRecords } from './compareRecords.js';
+import { taskRules } from './taskRules.js';
+
 export const dataTools = String.raw`
+  ${taskRules}
+  ${compareRecords}
   const backupKeys = [
     'tasks',
     'courseNotes',
@@ -50,7 +55,7 @@ export const dataTools = String.raw`
     const salt = crypto.getRandomValues(new Uint8Array(16)),
       iv = crypto.getRandomValues(new Uint8Array(12));
     const payload = Object.fromEntries(
-      backupKeys.filter((k) => Object.hasOwn(source, k)).map((k) => [k, source[k]])
+      backupKeys.filter((k) => Object.hasOwn(source, k)).map((k) => [k, archiveValue(k,source[k])])
     );
     const raw = new TextEncoder().encode(JSON.stringify({ account, payload, devices }));
     if (raw.byteLength > 2800000) throw Error('size');
@@ -85,6 +90,20 @@ export const dataTools = String.raw`
       'tags',
     ])
       if (key in p && !record(p[key])) throw Error('record');
+    if(data.devices!==undefined && (!record(data.devices) ||
+      data.devices.at!==undefined && (!Number.isSafeInteger(data.devices.at) || data.devices.at<0 || data.devices.at>8640000000000000) ||
+      data.devices.draft!=null && !record(data.devices.draft) ||
+      data.devices.appearance!==undefined && !record(data.devices.appearance)))throw Error('devices');
+    for(const key of ['earnedCredits','requiredCredits','budget','travel','awayLimit','transit','powerDays'])
+      if(key in p && (!Number.isFinite(p[key]) || p[key]<0))throw Error('value');
+    for(const key of ['awayFrom','awayTo','holiday'])
+      if(key in p && p[key]!=='' && !examDate(p[key]))throw Error('date');
+    if('fromCampus' in p && !['qsh-sh','sh-qsh'].includes(p.fromCampus))throw Error('campus');
+    for(const key of ['subjects','kinds','merchantRules','destinations','tags'])
+      if(key in p && Object.values(p[key]).some(v=>typeof v!=='string'))throw Error('mapping');
+    for(const key of ['studyConfig','creditPlan'])
+      if(key in p && Object.values(p[key]).some(v=>!record(v)))throw Error('mapping');
+    if(p.focusLog && Object.values(p.focusLog).some(v=>!Number.isFinite(v)||v<0))throw Error('focus');
     for (const key of ['feedStars','feedArchived'])
       if (key in p && (!Array.isArray(p[key])||p[key].length>500||p[key].some(v=>typeof v!=='string'||v.length>240))) throw Error('filters');
     if ('words' in p && (typeof p.words!=='string'||p.words.length>1000)) throw Error('keywords');
@@ -108,7 +127,11 @@ export const dataTools = String.raw`
       (!Array.isArray(p.tasks) ||
         p.tasks.some(
           (t) =>
+            !record(t) ||
             typeof t.id !== 'string' ||
+            t.kind!==undefined && typeof t.kind!=='string' ||
+            t.done!==undefined && typeof t.done!=='boolean' ||
+            t.place!==undefined && typeof t.place!=='string' ||
             !t.id ||
             typeof t.name !== 'string' ||
             !examDate(t.date) ||
@@ -118,6 +141,7 @@ export const dataTools = String.raw`
         ))
     )
       throw Error('schedule');
+    if(p.tasks && taskGraphError(p.tasks))throw Error('schedule');
     if (
       'studyWindows' in p &&
       (!Array.isArray(p.studyWindows) ||
@@ -131,6 +155,7 @@ export const dataTools = String.raw`
   }
   // No credentials, school caches or messaging bodies are part of this projection.
   function mergePortable(current, incoming, mode) {
+    if(mode?.choices)return pickedRecords(current,mode.choices);
     const next = { ...current };
     for (const key of backupKeys) {
       if (mode === 'replace') {
@@ -164,19 +189,24 @@ export const dataTools = String.raw`
         next[key] = { ...src, ...dst };
       }
     }
+    if(next.tasks && taskGraphError(next.tasks))throw Error('dependencies');
     return next;
   }
-  function transferPreview(current, data, apply, cancel) {
+  function transferPreview(current, data, apply, cancel, extra) {
     const list = box('transfer-preview');
     const mode = select(
       [
         ['merge', '合并，冲突保留本机'],
         ['replace', '用备份替换'],
+        ['choose', '逐条选择'],
       ],
       'merge',
       '恢复方式'
     );
     const totals = box('');
+    const changes=portableDiff(current,data,extra);
+    const picks=box('record-choices');
+    const selected=()=>mode.value==='choose'?{choices:changes}:mode.value;
     const counts = [
       ['日程', 'tasks'],
       ['缴费记录', 'payments'],
@@ -184,15 +214,16 @@ export const dataTools = String.raw`
       ['消息星标', 'feedStars'],
       ['归档标记', 'feedArchived'],
     ];
-    const confirmRestore = btn('确认恢复', () => apply(mode.value), 'primary');
+    const confirmRestore = btn('确认恢复', () => apply(selected()), 'primary');
     const update = () => {
       let next;
       try {
-        next = mergePortable(current, data, mode.value);
+        picks.hidden=mode.value!=='choose';
+        next = mergePortable(current, data, selected());
         confirmRestore.disabled = false;
       } catch {
         confirmRestore.disabled = true;
-        totals.replaceChildren(help('合并后的星标或归档超过 500 条。请先精简记录，或核对文件后选择替换。'));
+        totals.replaceChildren(help('合并后任务存在未完成、缺失或循环依赖，或星标、归档超过 500 条。请调整逐条选择。'));
         return;
       }
       totals.replaceChildren(
@@ -203,11 +234,16 @@ export const dataTools = String.raw`
       );
     };
     mode.onchange = update;
+    picks.append(help('同一条记录默认保留本机修改，新增记录默认导入。可逐项调整后再确认。'),choiceList(changes,update));
     update();
     list.append(
       node('strong', '跨设备恢复预览'),
       totals,
-      mode,
+      flex(mode,btn('逐条对比 · '+changes.length,()=>{
+        mode.value='choose';
+        mode.dispatchEvent(new Event('change',{bubbles:true}));
+      })),
+      picks,
       help(
         '合并时按编号去重，保留本机已有设置。替换会移除文件中缺少的可迁移记录。两种方式都不改登录、成绩、密钥和课表。'
       ),
@@ -252,6 +288,8 @@ export const dataTools = String.raw`
           if (seq !== fetchId || account !== owner) return;
           if (layout.private || !preview.isConnected) return;
           const signature = JSON.stringify(prefs);
+          const migration=await sealPlans(password.value,account,prefs);
+          if(seq!==fetchId || account!==owner || layout.private || !preview.isConnected)return;
           message.textContent = '已核对账号和口令。选择合并或替换后再确认。';
           const apply = async (mode) => {
             if (seq !== fetchId || account !== owner || layout.private || !preview.isConnected) return;
@@ -263,6 +301,9 @@ export const dataTools = String.raw`
             preview.replaceChildren();
             try {
               const next = mergePortable(prefs, data, mode);
+              await historyOperation(account,migration,'文件迁移前');
+              if(seq!==fetchId || account!==owner || layout.private || !preview.isConnected ||
+                 signature!==JSON.stringify(prefs))return;
               if (vault) {
                 if (
                   !(await writeProtected(prefs, 'copy')) ||
@@ -279,9 +320,10 @@ export const dataTools = String.raw`
               todayStrip();
               scheduleTray();
               redraw();
-              notifyUI('本地记录已恢复');
+              scheduleDeviceChange();
+              notifyUI('本地记录已恢复，迁移前版本保存在同步中心。');
             } catch {
-              message.textContent = '未能写入记录，请核对本机存储并刷新。';
+              message.textContent = '无法保存迁移快照或写入记录，请核对本机存储并刷新。';
             }
           };
           preview.append(transferPreview(prefs, data, apply, cancel));
@@ -377,6 +419,27 @@ export const dataTools = String.raw`
       },
       'primary'
     );
-    main.append(help('逐项读取当前账号的服务状态。页面只显示结论与耗时，不展示响应正文。'), run, area);
+    const groups=[['version','客户端版本'],['login','登录与同步状态'],['checks','本次检查结果与耗时']];
+    const choices=groups.map(()=>inp('checkbox',''));
+    choices[0].checked=true;
+    const draft=node('pre','','desk-help');
+    draft.style.whiteSpace='pre-wrap';
+    const report=()=>{
+      const data={};
+      if(choices[0].checked)data.version=deskInfo?.version||'未知';
+      if(choices[1].checked){data.signedIn=state.health==='active';data.sync=!!state.academic?.autoSync;}
+      if(choices[2].checked)data.checks=[...area.querySelectorAll('.desk-line')].map(row=>row.textContent);
+      draft.textContent=JSON.stringify(data,null,2);
+    };
+    for(const c of choices)c.onchange=report;
+    report();
+    const share=el('details',{className:'studio-panel'},[node('summary','生成反馈附件'),
+      help('请选择要包含的项目并核对预览。仅导出到本机，不会自动提交。'),
+      flex(...groups.map((g,i)=>label(g[1],choices[i]))),draft,
+      flex(btn('下载预览内容',()=>saveBlob(new Blob([draft.textContent],{type:'application/json'}),'campus-feedback.json')),
+      serviceLink('打开 GitHub 反馈页','https://github.com/itknow666/uestc-cli/issues/new'))]);
+    share.ontoggle=report;
+    run.addEventListener('click',()=>{const watcher=new MutationObserver(()=>{if(!run.disabled){report();watcher.disconnect();}});watcher.observe(run,{attributes:true,attributeFilter:['disabled']});});
+    main.append(help('逐项读取当前账号的服务状态。页面只显示结论与耗时，不展示响应正文。'), run, area,share);
   };
 `;

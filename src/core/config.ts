@@ -511,7 +511,7 @@ export class ConfigStore {
 
   // One authenticated envelope per profile, principal and purpose. Never fall
   // back to a different key or overwrite unreadable backups.
-  desktopRecord(principal: string, purpose: 'watch' | 'vault' | 'history' | 'assistant' | 'workspace', value?: unknown, deviceKey?: string) {
+  desktopRecord(principal: string, purpose: 'watch' | 'vault' | 'history' | 'assistant' | 'workspace' | 'courseLibrary' | 'courseVault', value?: unknown, deviceKey?: string) {
     if (!principal) throw new AppError('unauthenticated', '请先登录');
     const id = crypto.createHash('sha256').update(principal).digest('hex');
     const file = path.join(this.dir, purpose + '-' + id + '.enc.json');

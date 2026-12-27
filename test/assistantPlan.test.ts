@@ -1,3 +1,4 @@
+import { taskRules } from '../src/ui/taskRules.js';
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -78,7 +79,7 @@ function check(script:string){
     let index=[...prefs.tasks,{kind:'课程',name:'只在本机',date:'2026-12-24',from:'10:00',to:'11:00'},
       {kind:'考试',examId:'exam-only',name:'高数',date:'2026-12-27',from:'10:00',to:'12:00'}];
   `;
-  return runInNewContext([fixture,planner,studyPlanner,assistantCampus,assistantPlan,script].join('\n'),{assert,crypto:{randomUUID}});
+  return runInNewContext([fixture,taskRules,planner,studyPlanner,assistantCampus,assistantPlan,script].join('\n'),{assert,crypto:{randomUUID}});
 }
 
 it('coordinates new tasks, moves, completion and revision without sharing unrelated data or writing early',()=>{

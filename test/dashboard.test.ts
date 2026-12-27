@@ -2423,7 +2423,7 @@ it('organizes global search, narrows matches and opens the selected destination'
     const press = (key,options={}) => input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...options}));
     expect(input===document.activeElement && all('.finder-quick button').length===4,'search shortcuts');
     const [tools,campus,sites] = all('.finder-choices button');
-    expect(tools.getAttribute('aria-pressed')==='true' && all('.finder-grid button').length===13,'tool list');
+    expect(tools.getAttribute('aria-pressed')==='true' && all('.finder-grid button').length===19 && all('.finder-grid button').some(b=>b.textContent.includes('课程知识库')),'tool list');
     tools.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
     expect(document.activeElement===campus && all('.finder-grid button').length===10,'page navigation');
     sites.click();
@@ -4402,5 +4402,199 @@ it('previews same-account encrypted device backups and disables blind overwrites
       }
       return ok(window.remote?{archive:window.remote}:{missing:true,etag:null});
     };
+  `);
+});
+
+it('restores local dorm ledgers and supports repeat tasks, checklist gates and drag rescheduling', {skip:!browser},()=>{
+  for(const width of [390,1024]) exerciseWorkspace(`
+    const desk=field('deskContent');
+    const click=name=>{
+      const b=button(name,desk);
+      if(!b)throw Error('missing '+name+' '+desk.textContent.slice(0,250));
+      b.click();
+    };
+    button('约自习',field('plusHome')).click();
+    click('创建共享宿舍');
+    await ready(()=>button('登记记录',desk),'dorm start '+desk.textContent);
+    const t=q('input[aria-label="共享清单内容"]',desk);
+    t.value='清扫';
+    click('添加到清单');
+    expect(desk.textContent.includes('清扫'),'task creation');
+    const type=q('select[aria-label="任务类型"]',desk);
+    type.value='duty';
+    click('保存分配');
+    expect(desk.textContent.includes('值日'),'assignment');
+    q('input[aria-label="金额（元）"]',desk).value='23.55';
+    q('input[aria-label="备注"]',desk).value='电费';
+    click('登记记录');
+    expect(desk.textContent.includes('23.55'),'payment');
+    expect(desk.scrollWidth<=desk.clientWidth+2,'dorm overflow');
+    click('结束协作');
+    click('恢复房间');
+    await ready(()=>desk.textContent.includes('23.55'),'room history');
+    click('结束协作');
+    q('[data-desk=plan]').click();
+    click('＋ 添加日程');
+    q('#taskForm input',desk).value='孤立测试';
+    const repeat=q('select[aria-label="重复频率"]',desk);
+    repeat.value='week';repeat.dispatchEvent(new Event('change'));
+    q('textarea[aria-label="子任务"]',desk).value='准备材料';
+    q('select[aria-label="任务优先级"]',desk).value='high';
+    click('保存日程');
+    click('待办详情');
+    click('四象限');
+    expect(desk.querySelectorAll('.task-board .task-card[draggable]').length>=4,'repeat');
+    expect(desk.textContent.includes('准备材料'),'subtask');
+    const card=q('.task-card[draggable]',desk);
+    button('完成',card).click();
+    expect(field('deskLive').textContent.includes('子任务'),'completion guard');
+    q('input[type=checkbox]',card).click();
+    expect(desk.textContent.includes('1 / 1'),'subtask update');
+    const drag=new DataTransfer();
+    q('.task-card[draggable]',desk).dispatchEvent(new DragEvent('dragstart',{dataTransfer:drag}));
+    q('.task-days span:nth-of-type(2)',desk).dispatchEvent(new DragEvent('drop',{dataTransfer:drag}));
+    expect(field('deskLive').textContent.includes('已改至'),'drag day');
+    expect(desk.scrollWidth<=desk.clientWidth+2,'board overflow');
+  `,width);
+});
+
+it('compares migration snapshots per record and reconnects without refilling protected credentials', {skip:!browser},()=>{
+ exerciseWorkspace(`
+    const main=field('deskContent');
+    const connect=()=>{
+      q('[data-desk=settings]').click();button('跨设备同步',main).click();
+    };
+    connect();
+    const fill=(label,value)=>{const n=q('input[aria-label="'+label+'"]',main); n.value=value;n.dispatchEvent(new Event('input'));};
+    const settled=async(test,label)=>{
+      const until=RealClock.now()+5500, channel=new MessageChannel();
+      try {while(!test()){
+        if(RealClock.now()>until)throw Error('timeout at '+label+' '+main.textContent.slice(-450));
+        await new Promise(res=>{channel.port1.onmessage=res;channel.port2.postMessage(1);});
+      }}finally{channel.port1.close();channel.port2.close();}
+    };
+    fill('备份加密口令','only-for-test-backup');
+    button('创建迁移快照',main).click();
+    await settled(()=>button('导出此快照',main),'snapshot');
+    q('[data-desk=plan]').click();
+    button('＋ 添加日程',main).click();
+    q('#taskForm input',main).value='isolated local task';
+    button('保存日程',main).click();
+    connect();
+    fill('备份加密口令','only-for-test-backup');
+    await settled(()=>button('对比并恢复',main),'restore action');
+    button('对比并恢复',main).click();
+    await settled(()=>button('确认恢复',main),'restore preview');
+    q('.transfer-preview .desk-flex button',main).click();
+    const row=q('.record-diff',main);
+    expect(!!row && row.textContent.includes('isolated local task'),'diff');
+    const pick=q('select',row);
+    pick.value='remote';pick.dispatchEvent(new Event('change'));
+    button('确认恢复',main).click();
+    await settled(()=>main.textContent.includes('已恢复到本机'),'restore');
+    fill('专用文件夹','https://dav.example.org/campus/');
+    fill('WebDAV 用户名','fake-account');
+    fill('WebDAV 应用密码','fake-app-pass');
+    fill('备份加密口令','only-for-test-backup');
+    button('读取云端并对比',main).click();
+    await settled(()=>button('开启自动同步并首次上传',main),'compare remote');
+    button('开启自动同步并首次上传',main).click();
+    await settled(()=>button('暂停自动同步',main),'start');
+    button('暂停自动同步',main).click();
+    button('恢复自动同步',main).click();
+    await settled(()=>button('暂停自动同步',main),'reconnect');
+    button('使用现有连接对比',main).click();
+    await settled(()=>button('确认恢复',main),'saved compare');
+    expect(!q('input[aria-label="WebDAV 应用密码"]',main).value,'secret');
+    expect(!q('input[aria-label="备份加密口令"]',main).value,'phrase');
+    expect(!q('.record-diff',main),'not aligned');
+    q('[data-desk=plan]').click();
+    expect(!main.textContent.includes('isolated local task'),'not removed');
+  `,390,`
+    delete dashboard.mode;
+    const oldFetch=window.fetch;
+    window.fetch=async(url,opts)=>{
+      if(url!=='/api/devices')return oldFetch(url,opts);
+      const body=JSON.parse(opts.body);
+      if(body.pass!=='fake-app-pass'||body.phrase)throw Error('unexpected data');
+      if(body.action==='upload'){
+        if(body.etag!==null || window.remote)throw Error('unexpected request');
+        window.remote=body.archive;
+        return ok({});
+      }
+      return ok({archive:window.remote,etag:window.remote?'"v1"':null});
+    };
+  `);
+});
+
+it('opens the new campus tools and keeps them usable across viewport sizes', {skip:!browser},()=>{
+  for (const width of [390,1440]) exerciseWorkspace(`
+    const launch=key=>{
+      if(field('campusDesk').open)field('campusDesk').close();
+      field('allServices').click();
+      q('[data-destination='+key+']').click();
+    };
+    expect(q('.campus-scene')?.offsetWidth,'missing home scene');
+    launch('services');
+    const main=field('deskContent');
+    button('借阅',main).click();
+    q('input[type=text]',main).value='测试资料';
+    button('登记',main).click();
+    expect(q('.studio-log',main).textContent.includes('测试资料'),'life log');
+    button('完成',main).click();
+    expect(q('.studio-log',main).textContent.includes('已完成'),'state change');
+    launch('atlas');
+    q('input[type=text]',main).value='教学楼';
+    q('input[type=number]',main).value='750';
+    button('保存地点',main).click();
+    expect(q('.studio-log',main).textContent.includes('750'),'missing place');
+    expect(main.scrollWidth<=main.clientWidth+2,'atlas overflow');
+    launch('settings');
+    const theme=q('select[aria-label=主题色]');
+    expect(theme.options.length===8,'missing palette');
+    theme.value='oled';theme.onchange();
+    expect(document.documentElement.dataset.theme==='dark','dark preset');
+    const tab=q('select[aria-label="手机导航第 2 项"]');
+    tab.value='grade';tab.onchange();
+    if(innerWidth<860)expect(q('#mainNav [data-view=grade]').offsetWidth,'custom navigation');
+    launch('assistant');
+    expect(q('.campus-helper').dataset.display==='work' && !field('campusAssistant').hidden,'assistant workspace');
+    button('设置',field('campusAssistant')).click();
+    expect(q('.helper-extras').offsetWidth,'advanced assistant settings');
+  `,width);
+});
+
+it('keeps local model answers and encrypted history on the device', {skip:!browser},()=>{
+  exerciseWorkspace(`
+    const panel=field('campusAssistant');
+    q('.helper-bubble').click();
+    button('设置',panel).click();
+    const history=q('.helper-extras input[type=checkbox]',panel);
+    history.click();
+    const model=q('[aria-label="Ollama 本机模型"]',panel);
+    model.value='test';model.onchange();
+    [...panel.querySelectorAll('.helper-extras input[type=checkbox]')][1].click();
+    button('返回问答',panel).click();
+    const question=q('textarea',panel);
+    question.value='简述力学';
+    button('发送',panel).click();
+    await ready(()=>q('.helper-answer strong',panel)?.textContent==='本地答案','no formatted answer');
+    expect(!requests.includes('/api/assistant/cloud')&&!q('.helper-copy img',panel),'executed arbitrary markup');
+    button('设置',panel).click();
+    const search=q('[aria-label="搜索本机对话"]',panel);
+    // Keep Chromium's virtual clock alive while real IndexedDB and WebCrypto callbacks run.
+    const keepAlive=new MessageChannel();
+    const started=RealClock.now();
+    keepAlive.port1.onmessage=()=>{if(RealClock.now()-started<5000)keepAlive.port2.postMessage(1);};
+    keepAlive.port2.postMessage(1);
+    search.value='力学';await search.oninput();
+    expect(search.parentElement.textContent.includes('简述力学'),'history missing');
+    expect(!JSON.stringify(localStorage).includes('简述力学'),'plain history');
+    history.checked=false;await history.onchange();
+    keepAlive.port1.close();keepAlive.port2.close();
+    expect(!search.parentElement.textContent.includes('简述力学'),'history remains');
+  `,1024,`
+    delete dashboard.mode;
+    pages['/api/ollama']={answer:'**本地答案** <img src=x> '};
   `);
 });
