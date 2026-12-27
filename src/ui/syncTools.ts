@@ -50,7 +50,7 @@ export const syncTools = String.raw`
     if (state.academic?.autoSync) {
       const info = state.academic;
       const note = info.schoolWeb && schoolPause()?.verify ? '自动同步 · 需要验证' : info.running ? '正在自动同步' : info.message ? '自动同步未完成' : info.completedAt ? '自动同步 · ' + fmt(info.completedAt) : '等待自动同步';
-      const button = btn(note, () => info.schoolWeb && schoolPause()?.verify ? syncPhone(true) : open('settings'));
+      const button = btn(note, () => info.schoolWeb && schoolPause()?.verify ? syncPhone(true) : open('settings',{key:'academic'}));
       button.title = info.message || '每 6 小时自动更新课表和考表，点击查看偏好';
       button.classList.toggle('desk-error', !!info.message);
       updates.append(button);

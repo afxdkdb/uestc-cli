@@ -1596,6 +1596,9 @@ it('distinguishes EAMS verification from expired login and exposes route prefere
         find('#btnSync').click(); await wait();
         if (find('#problem a')?.hostname !== 'webvpn.uestc.edu.cn' || attempts !== 1) throw Error('unhandled challenge');
         find('[data-desk=settings]').click(); await wait();
+        find('[aria-controls=pref-academic]').click();
+        if (!find('.pref-sync').offsetWidth || find('.sync-steps').children.length !== 4)
+          throw Error('missing login and sync summary');
         const option = find('select[aria-label="本科教务连接"]');
         if (option.disabled || option.value !== 'auto') throw Error('missing route');
         option.value = 'direct'; option.dispatchEvent(new Event('change')); await wait();
@@ -4349,6 +4352,53 @@ it('filters replacement sections by term and code and adds a non-conflicting can
   `);
 });
 
+
+it('switches settings categories, themes and timed controls without losing the active group', {skip:!browser}, () => {
+  for (const width of [390,1440]) exerciseWorkspace(`
+    q('[data-desk=settings]').click();
+    const current = () => q('.plus-settings').dataset.current;
+    const choose = key => q('.pref-rail [aria-controls=pref-'+key+']').click();
+    const mode = q('select[aria-label=明暗模式]');
+    expect(current()==='display' && q('.pref-hours').hidden,'initial appearance');
+    expect(document.querySelectorAll('.pref-shades button').length===8,'palette size');
+    button('深色',q('.pref-switch')).click();
+    expect(document.documentElement.dataset.theme==='dark','manual night');
+    mode.value='timed';
+    mode.dispatchEvent(new Event('change'));
+    expect(!q('.pref-hours').hidden && q('.pref-switch').hidden,'clock hidden');
+    q('[data-shade=green]').click();
+    expect(q('[data-shade=green]').getAttribute('aria-pressed')==='true' &&
+      document.documentElement.dataset.accent==='green' && mode.value==='manual' &&
+      q('.pref-hours').hidden && !q('.pref-switch').hidden,'swatch state');
+    const search = value => {
+      const input=q('.pref-search input');
+      input.value=value;
+      input.dispatchEvent(new Event('input'));
+    };
+    search('不存在的选项');
+    expect(!q('.plus-sections>p').hidden && !current(),'empty settings search');
+    search('首页快捷入口');
+    expect(current()==='home','home not found');
+    const pin=q('.pref-quick>div:nth-child(2) button');
+    const title=pin.getAttribute('aria-label');
+    pin.click();
+    expect(q('.pref-quick button').getAttribute('aria-label')===title && current()==='home' &&
+      q('.pref-search input').value==='首页快捷入口','pin reset settings');
+    search('');
+    for (const key of ['reminders','academic','updates','data','display']) {
+      choose(key);
+      expect(current()===key && !field('pref-'+key).hidden &&
+        document.querySelectorAll('.plus-settings .plus-group:not([hidden])').length===1,'category '+key);
+      expect(field('deskContent').scrollWidth<=field('deskContent').clientWidth+2,'overflow '+key);
+    }
+    q('.pref-private').click();
+    expect(document.documentElement.classList.contains('private') && current()==='display','privacy switch');
+    q('.pref-private').click();
+    q('[data-desk=plan]').click();
+    q('[data-desk=settings]').click();
+    expect(q('[data-shade=green]').getAttribute('aria-pressed')==='true','accent lost on reopening');
+  `,width);
+});
 
 it('shows privacy-aware planning controls and intersects only shared slots', {skip:!browser}, () => {
   for (const width of [390,1024]) exerciseWorkspace(`

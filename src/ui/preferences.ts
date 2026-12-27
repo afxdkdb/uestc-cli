@@ -134,7 +134,8 @@ export const preferences = String.raw`
     const choice = select(options, 'auto', '本科教务连接');
     const automatic = inp('checkbox', '', {'aria-label':'自动同步课表和考表'});
     const status = help('正在读取教务连接设置…');
-    const steps = box('sync-steps');
+    const steps = box('sync-steps'), history = box('pref-history'), routeInfo = help('');
+    status.setAttribute('role','status');
     steps.setAttribute('aria-label','登录与同步状态');
     const verify = btn('验证并开启自动同步', () => syncPhone(true), 'primary');
     verify.hidden = true;
@@ -154,7 +155,8 @@ export const preferences = String.raw`
         ['统一认证',login],['同步进度',data.step || (data.autoSync?'等待同步':'手动同步')],
         ['课表',last('schedule',data.scheduleAt || stamps.schedule)],
         ['考表',last('exams',data.examsAt || stamps.exams)]
-      ].map(([name,value])=>box('',node('small',name),node('strong',value))));
+      ].map(([name,value],i)=>box('',el('small',{},[icon(['shield','refresh','calendar','exam'][i]),name]),node('strong',value))));
+      steps.classList.toggle('sync-running',!!data.running);
       choice.value = data.mode;
       choice.disabled = data.fixed;
       automatic.checked = !!data.autoSync;
@@ -162,16 +164,22 @@ export const preferences = String.raw`
       verify.hidden = !syncPort || !owner || data.mode === 'webvpn' || data.fixed;
       verify.textContent = data.schoolWeb ? '重新验证并同步' : '验证并开启自动同步';
       const route = options.find(([k]) => k === data.selected)?.[1];
-      status.textContent = (data.fixed ? '启动参数已指定连接方式。' :
-        (data.selected === 'auto' ? schoolPort ? '优先直连，网络不可达时使用学校 WebVPN。' : '教务优先使用学校 WebVPN，网络不可达时直连。电费、一卡通不受此设置影响。' : '当前使用' + route + '。') +
-        (owner ? '设置已按账号保存在本机。' : '登录后可保存设置。')) +
-        (data.schoolWeb ? '教务网页同步已开启。' + (schoolPause()?.verify ? '请重新验证。' : '') : '') +
-        (data.autoSync ? data.running ? '正在同步…' : data.message || (data.completedAt ? '上次自动同步 ' + fmt(data.completedAt) : '将在服务空闲时首次同步。') : '');
-      if (data.autoSync && !data.schoolWeb) {
-        status.textContent += ' · ' + [data.step, data.attemptedAt && '尝试 ' + fmt(data.attemptedAt),
-          '课表保存 ' + fmt(data.scheduleAt), '考表保存 ' + fmt(data.examsAt),
-          data.nextAt && '下次检查 ' + fmt(data.nextAt)].filter(Boolean).join(' · ');
-      }
+      status.textContent = [
+        data.fixed && '启动参数已指定连接方式。',
+        !owner && '登录后可保存设置。',
+        data.schoolWeb && (schoolPause()?.verify ? '请重新验证教务网页。' : '教务网页同步已开启。'),
+        data.autoSync && !data.running && (data.message ||
+          (!data.completedAt && !data.attemptedAt && !data.schoolWeb && '将在服务空闲时首次同步。'))
+      ].filter(Boolean).join(' ');
+      const dates = data.autoSync && !data.schoolWeb ? [
+        data.completedAt && '上次完成 ' + fmt(data.completedAt),
+        data.attemptedAt && data.attemptedAt > (data.completedAt || 0) && '上次尝试 ' + fmt(data.attemptedAt),
+        !data.running && data.nextAt && '下次检查 ' + fmt(data.nextAt)
+      ].filter(Boolean) : [];
+      history.replaceChildren(...dates.map(text=>node('span',text)));
+      routeInfo.textContent = (data.selected === 'auto' ? schoolPort ? '优先直连，网络不可达时使用学校 WebVPN。' :
+        '优先使用学校 WebVPN，网络不可达时直连。电费、一卡通不受此设置影响。' :
+        route ? '当前使用' + route + '。' : '') + (owner && !data.fixed ? '设置按账号保存在本机。' : '');
       showUpdates();
     };
     choice.disabled = automatic.disabled = true;
@@ -195,13 +203,17 @@ export const preferences = String.raw`
         status.textContent = e.message;
       }
     };
-    return box('desk-box', flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)), steps, status, verify,
-      ...(syncPort ? [help('使用手机教务网页同步时，请先完成学校验证。之后打开应用会自动补同步。验证失效时暂停，取消勾选可关闭。')] : []),
+    const more = el('details',{className:'pref-more'},[
+      node('summary','连接与同步说明'),routeInfo,
+      ...(syncPort ? [help('手机教务网页同步需先完成学校验证。打开应用会自动补同步，验证失效后暂停。')] : []),
       help(($('phoneLogin') ? '应用运行时' : '在线控制台或托盘运行时') +
-        '，每 6 小时同步本学期课表和全部类型的考试。常规同步分别更新有效记录，未取得的数据保留原值。学校要求重新验证时暂停读取。'));
+        '，每 6 小时同步本学期课表和全部类型的考试。未取得的数据保留原值，学校要求重新验证时暂停。')
+    ]);
+    return box('pref-sync',flex(label('本科教务连接', choice), label('自动同步课表和考表', automatic)),
+      steps, history, status, verify, more);
   }
-  panels.settings = () => {
-    const t = flex();
+  panels.settings = (previous) => {
+    const t = box('desk-flex pref-reminder-fields');
     for (const [key, name, d] of [...times, ['lowPower', '低电量（度）', 10]]) {
       if ($('phoneLogin') && ['lowPower','busLead'].includes(key)) continue;
       const v = inp('number', prefs[key] ?? d, { min: 0, max: 10080, step: 1 });
@@ -213,10 +225,10 @@ export const preferences = String.raw`
       };
       t.append(label(name, v));
     }
-    const q = flex();
+    const q = box('desk-flex pref-reminder-fields');
     for (const [key, name, d] of [
       ['quietStart', '免打扰开始', '22:30'],
-      ['quietEnd', '结束', '07:30'],
+      ['quietEnd', '免打扰结束', '07:30'],
     ]) {
       const v = inp('time', prefs[key] || d);
       v.onchange = () => {
@@ -232,11 +244,11 @@ export const preferences = String.raw`
     };
     const settings = box(
       'desk-box',
-      flex(check('启用桌面提醒', 'reminders'), check('新成绩', 'newGrades'), check('新公告', 'newNews')),
+      box('desk-flex pref-reminder-switches',check('启用桌面提醒', 'reminders'), check('新成绩', 'newGrades'), check('新公告', 'newNews')),
       help('浏览器提醒需要保留页面。提前量以分钟计，填 0 可停用该项。开启托盘后台提醒后由托盘负责定时提醒。'),
       t,
       q,
-      flex(
+      box('desk-flex pref-reminder-fields',
         field(
           '班车方向',
           'route',
@@ -252,82 +264,39 @@ export const preferences = String.raw`
       ),
       help('关键词用逗号分隔，留空提醒所有新公告。开启后每 30 分钟检查成绩，每 15 分钟检查公告和余电。')
     );
-    main.append(
-      flex(
-        field('动效', 'motion', [['normal','标准'],['soft','轻柔'],['off','关闭']], 'normal', layout),
-        field('主题色', 'accent', palette, 'purple', layout),
-        field('内容密度', 'density', [['regular','舒展'],['compact','紧凑']], 'regular', layout),
-        field(
-          '背景',
-          'paper',
-          [
-            ['default', '默认'],
-            ['sky', '浅蓝'],
-            ['mint', '浅绿'],
-            ['sun', '浅黄'],
-            ['purple', '浅紫'],
-          ],
-          'default',
-          layout
-        ),
-        field(
-          '字体',
-          'font',
-          [
-            ['small', '紧凑'],
-            ['normal', '标准'],
-            ['large', '放大'],
-          ],
-          'normal',
-          layout
-        ),
-        btn(layout.private ? '退出隐私模式' : '开启隐私模式', () => {
-          layout.private = !layout.private;
-          saveAppearance();
-          redraw();
-        })
-      ),
-      flex(
-        btn(prefs.focusWeekOn ? '退出考试周专注' : '进入考试周专注',()=>{
-          prefs.focusWeekOn=!prefs.focusWeekOn;save();renderIntelligence();modal.close();navigate('today');
-        }),
-        field(
-          '考试周首页',
-          'examMode',
-          [
-            ['auto', '考前 14 天显示'],
-            ['off', '关闭'],
-          ],
-          'auto'
-        )
-      ),
-      ...(!state.mode ? [academicConnection()] : []),
-      studioOptions(),
-      uiOptions(),
-      templateControls(),
-      node('h3', '首页摘要卡片'),
-      help('可直接拖动首页卡片，或使用下方按钮排序。'),
-      layoutEditor(),
-      deckEditor(),
-      btn('研究生教务', () => open('grad')),
-      btn('通知收藏与标签', () => open('collections')),
-      ...($('phoneLogin') ? [mobileReminderControls(t, q)] : [node('h3', '桌面提醒与免打扰'), settings, trayControls()]),
-      node('h3', '数据更新'),
-      updateList(),
-      btn('校园服务诊断', () => open('diagnostics')),
-      node('h3','个人数据中心'),
-      machineCenter(),
-      ...(!state.mode && owner ? [archiveCenter()] : []),
-      ...(!state.mode && owner ? [btn('跨设备同步', () => open('devices'))] : []),
-      vaultControls(),
-      calendarSettings(),
-      dataSettings(),
-      help($('phoneLogin')
-        ? '日程、收藏和偏好保存在本机。卸载或清除应用数据前请先备份。隐私模式不会加密导出的文件。'
-        : vault ? '本机偏好使用设备加密，隐私模式不会加密导出的文件。' : '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
-      )
+    const privacy = btn(layout.private ? '退出隐私模式' : '开启隐私模式', () => {
+      layout.private = !layout.private;
+      saveAppearance();
+      redraw();
+      main.querySelector('.pref-private')?.focus({preventScroll:true});
+    },'pref-private');
+    privacy.setAttribute('aria-pressed',String(!!layout.private));
+    privacy.prepend(icon('privacy'));
+    const exam = flex(
+      field('考试周首页','examMode',[['auto','考前 14 天显示'],['off','关闭']],'auto'),
+      btn(prefs.focusWeekOn ? '退出考试周专注' : '进入考试周专注',()=>{
+        prefs.focusWeekOn=!prefs.focusWeekOn;save();renderIntelligence();modal.close();navigate('today');
+      })
     );
-    groupSettings();
+    groupSettings(privacy,[
+      ['display','外观与显示','sliders',appearanceOptions()],
+      ['home','首页布局','home',exam,studioOptions(),quickOptions(),templateControls(),
+        node('h3', '首页摘要卡片'),help('可直接拖动首页卡片，或使用下方按钮排序。'),
+        layoutEditor(),deckEditor()],
+      ['academic','教务与校历','cap',...(!state.mode ? [academicConnection()] : []),
+        calendarSettings(),btn('研究生教务', () => open('grad'))],
+      ['reminders','提醒与通知','bell',
+        ...($('phoneLogin') ? [mobileReminderControls(t, q)] : [node('strong', '桌面提醒与免打扰'), settings, trayControls()]),
+        btn('通知收藏与标签', () => open('collections'))],
+      ['updates','数据更新','refresh',updateList(),btn('校园服务诊断', () => open('diagnostics'))],
+      ['data','个人数据中心','shield',machineCenter(),
+        ...(!state.mode && owner ? [archiveCenter(),btn('跨设备同步', () => open('devices'))] : []),
+        vaultControls(),dataSettings(),
+        help($('phoneLogin')
+          ? '日程、收藏和偏好保存在本机。卸载或清除应用数据前请先备份。隐私模式不会加密导出的文件。'
+          : vault ? '本机偏好使用设备加密，隐私模式不会加密导出的文件。' : '日程、收藏和提醒设置按校园账号保存在当前浏览器，清除站点数据会一并删除。隐私模式用于遮挡屏幕，不会加密导出的文件。'
+        )],
+    ],previous);
   };
   function layoutEditor() {
     const entries = box('');
@@ -388,8 +357,7 @@ export const preferences = String.raw`
               await partial(k);
               if (modal.open && view === 'settings') redraw();
             } catch (error) {
-              notifyUI(error.message);
-              if (modal.open) open('settings');
+              if (modal.open && view === 'settings') redraw();
               notifyUI(error.message);
             }
           })

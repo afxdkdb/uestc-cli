@@ -16,7 +16,7 @@ export const phoneSync = String.raw`
     const panel = $('problem');
     const actionLabel = renew && message !== webErrors.incomplete ? '重新验证并同步' : '重新同步';
     const button = btn(actionLabel, () => syncPhone(renew), 'primary');
-    const settings = btn('同步设置', () => open('settings'));
+    const settings = btn('同步设置', () => open('settings',{key:'academic'}));
     panel.replaceChildren(box('phone-academic-help', node('strong','教务同步未完成'), node('span', message),
       flex(button, settings, btn('手动导入', () => openAcademicImport()))));
     panel.hidden = false;

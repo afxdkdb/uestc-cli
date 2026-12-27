@@ -651,7 +651,7 @@ export const deviceSync = String.raw`
         grid.append(line(name,(moduleErrors.has(key)?'上次失败 · ':'')+fmt(stamps[key]),btnSync));
       }
       campus.append(flex(btn('查看变更',()=>open('impact')),btn('校园服务诊断',()=>open('diagnostics')),
-        btn('同步偏好',()=>open('settings'))));
+        btn('同步偏好',()=>open('settings',{key:'academic'}))));
     }
     drawCampus();
     const archiveFile=inp('file','',{accept:'.json',hidden:true});

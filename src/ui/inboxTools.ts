@@ -68,7 +68,7 @@ export const inboxTools = String.raw`
     searchAll,
     btn('附件中心', () => open('attachments')),
     btn('订阅关键词', () => {
-      open('settings');
+      open('settings',{key:'reminders'});
       main.querySelector('input[placeholder*="奖学金"]')?.focus();
     }),
     btn('清空', () => {
