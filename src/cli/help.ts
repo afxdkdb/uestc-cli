@@ -1,4 +1,4 @@
-export const CLI_VERSION = '2.2.0';
+export const CLI_VERSION = '2.2.1';
 
 export function renderMainHelp(): string {
   return `uestc-cli v${CLI_VERSION} — 电子科技大学（UESTC）校园服务 CLI & AI Agent Skill
