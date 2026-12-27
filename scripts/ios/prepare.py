@@ -45,7 +45,9 @@ def prepare():
         raise SystemExit("Invalid build path")
     if PROJECT.exists():
         shutil.rmtree(PROJECT)
-    for file in ("Info.plist", "project.yml", "App/main.m", "App/School.m", "App/Reminders.m", "App/Campus.h"):
+    for file in ("Info.plist", "WidgetInfo.plist", "Campus.entitlements", "project.yml", "App/main.m",
+                 "App/School.m", "App/Reminders.m", "App/Campus.h", "App/WidgetBridge.swift",
+                 "Shared/CampusSnapshot.swift", "Widget/CampusWidget.swift"):
         copy(HERE / file, PROJECT / file)
     with zipfile.ZipFile(sdk) as archive:
         for entry in archive.namelist():

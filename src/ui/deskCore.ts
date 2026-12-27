@@ -114,11 +114,14 @@ const desk = (() => {
   const bodies = new Map();
   function save() {
     scheduleTray();
+    scheduleDeviceChange();
     if (owner) return store(owner, prefs);
     notifyUI('当前没有可核验账号，设置只在本页有效');
     return false;
   }
   function appearance() {
+    devicePrivacyChanged();
+    if (layout.private) leaveStudyRoom();
     scheduleTray();
     sizeWorkspace();
     applyQuick();
@@ -145,6 +148,7 @@ const desk = (() => {
   }
   function saveAppearance() {
     store(shared, layout);
+    scheduleDeviceChange();
     appearance();
   }
   function tiles() {

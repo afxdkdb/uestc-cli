@@ -1,4 +1,5 @@
 #import "Campus.h"
+#import "Campus-Swift.h"
 #import <UserNotifications/UserNotifications.h>
 #import <NodeMobile/NodeMobile.h>
 #include <stdlib.h>
@@ -203,6 +204,10 @@ static BOOL validExportName(NSString *name) {
     if (![payload isKindOfClass:NSString.class] || ![topic isKindOfClass:NSString.class]) {
         reply(nil, @"操作不可用"); return;
     }
+    if ([topic isEqual:@"campus-widget"]) {
+        reply(@(payload.length <= 65536 && [CampusWidgetBridge applyPayload:payload]), nil);
+        return;
+    }
     BOOL reminders = [topic isEqual:@"campus-reminders"];
     if ((self.presentedViewController || self.school) && (!reminders || [payload isEqual:@"permission"])) {
         reply(nil, @"操作不可用"); return;
@@ -278,7 +283,8 @@ static BOOL validExportName(NSString *name) {
                 inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id data, NSError *failure) {
                     BOOL progress = [data isKindOfClass:NSDictionary.class] &&
                         [data[@"step"] isEqual:@4] && [data[@"value"] isEqual:@"verify"];
-                    NSString *resultText = ([result isEqual:@YES] && exports && progress) ? @"ok" : @"failed";
+                    BOOL widget = [CampusWidgetBridge checkSharedContainer];
+                    NSString *resultText = ([result isEqual:@YES] && exports && progress && widget) ? @"ok" : @"failed";
                     [resultText writeToURL:[self.root URLByAppendingPathComponent:@"smoke"]
                         atomically:YES encoding:NSUTF8StringEncoding error:nil];
                 }];

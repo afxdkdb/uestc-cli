@@ -28,6 +28,7 @@ const sources = {
   selection: register('selection', clientParts.selection),
   campusExtensions: register('campusExtensions', clientParts.campusExtensions),
   charger: register('charger', clientParts.charger),
+  studyRoom: register('studyRoom', clientParts.studyRoom),
 };
 
 function acceptsGzip(value: string | undefined): boolean {

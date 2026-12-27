@@ -691,7 +691,8 @@ describe('modules/today + new life APIs + local UI server security', () => {
         assert.equal(plainPage.headers['content-encoding'], undefined);
         assert.ok(plainPage.body.includes('id="mainNav"'));
         const assets = [...htmlRes.body.matchAll(/\/assets\/ui\/[a-zA-Z]+\.[0-9a-f]{20}\.(js|css)/g)];
-        assert.equal(assets.length, 5);
+        assert.deepEqual(assets.map(([url]) => url.slice('/assets/ui/'.length).split('.')[0]).sort(),
+          ['campus', 'campusExtensions', 'charger', 'degree', 'selection', 'studyRoom']);
         for (const [path, ext] of assets) {
           assert.equal((await rawHttpGet(ui.port, path)).status, 401);
           const asset = await rawHttpGet(ui.port, path, { Cookie: cookiePair });

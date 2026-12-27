@@ -305,7 +305,7 @@ export const assistantView = String.raw`
       'helper-welcome',
       box('helper-scene', mascot()),
       el('h2', {}, ['你好，我是', node('span', '成电小助手')]),
-      node('p', '今天想了解什么？')
+      node('p', '可以问我课程，也可以说「安排未来三天的期末复习」。')
     );
     const shortcuts = [
       ['下一节课', 'calendar', 'lilac'],
@@ -712,6 +712,29 @@ export const assistantView = String.raw`
       let reason = '',
         insufficientBalance = false;
       try {
+        const batch=['auto','tasks'].includes(scope.value) && taskPlan(q);
+        if(batch){
+          if(batch.error)return say('本地问答',batch.error);
+          const share=planSummary(batch.jobs,q);
+          let proposal;
+          if(share && forceLocal!==true && remote && use.checked && analyze.checked && remoteAllowed() && configAtSend===configSeq){
+            pending.lastElementChild.textContent='DeepSeek 正在协调 '+batch.jobs.length+' 项安排…';
+            try{
+              const res=await askWithUpdates({op:'plan',owner,...share},controller.signal,()=>{});
+              if(!active() || configAtSend!==configSeq)return;
+              display(res);
+              insufficientBalance=res.insufficientBalance===true;
+              if(res.plan && choosePlan(batch.jobs,res.plan))proposal=res.plan;
+              else reason=res.reason || '云端方案未通过本机校验';
+            }catch{reason='云端规划暂时不可用';}
+          }
+          if(!active() || configAtSend!==configSeq)return;
+          pending.remove();
+          const answer=say(proposal?'DeepSeek · 日程规划':'本机日程规划',
+            (reason?reason+'，已使用本机排期。\n':'')+'请核对每项安排，确认后才会保存。');
+          previewPlan(batch,answer,active,proposal);
+          return;
+        }
         const parts = await campusFacts(q, forceLocal === true ? 'auto' : scope.value, controller.signal);
         if (!active()) return;
         const sources = parts

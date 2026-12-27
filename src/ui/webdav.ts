@@ -37,33 +37,38 @@ export function checkedEnvelope(raw: string) {
 
 // The transport handles only a fixed backup object. Never attach school cookies,
 // follow redirects or let DNS resolve the destination again when connecting.
-export async function syncDav(body: Buffer, owner: string) {
+export async function syncDav(body: Buffer, owner: string, signal?: AbortSignal) {
   let data;
   try { data=JSON.parse(body.toString()); } catch {throw bad();}
   if (!owner || data?.owner!==owner) throw new AppError('security','请重新打开本账号的同步设置');
-  const {folder,user,pass,action,etag}=data;
+  const {folder,user,pass,action,etag,ifNoneMatch}=data;
   const target=davTarget(folder);
   if (![user,pass].every(s=>typeof s==='string' && s.length>0 && s.length<512 && !/[\r\n\0]/.test(s)) ||
       user.includes(':') || !['download','upload'].includes(action)) throw bad();
   const put=action==='upload';
+  if (ifNoneMatch!==undefined && (put || typeof ifNoneMatch!=='string' || !strong.test(ifNoneMatch))) throw bad();
   if (put && etag!==null && (typeof etag!=='string' || !strong.test(etag))) throw bad();
   const bytes=put ? Buffer.from(JSON.stringify(checkedEnvelope(JSON.stringify(data.archive ?? null)))) : null;
   const failure=new AppError('service','同步未完成，请检查 WebDAV 地址、权限、网络和文件大小');
+  if (signal?.aborted) throw failure;
   const addresses=await resolve4(target.hostname).catch(()=>[]);
+  if (signal?.aborted) throw failure;
   const address=addresses[0];
   if (!address || !addresses.every(permittedAddress)) throw bad();
-  return new Promise<{archive?:ReturnType<typeof checkedEnvelope>;etag?:string|null;missing?:boolean}>((resolve,reject)=>{
+  return new Promise<{archive?:ReturnType<typeof checkedEnvelope>;etag?:string|null;missing?:boolean;unchanged?:boolean}>((resolve,reject)=>{
     const req=request(target, {
-      method:put?'PUT':'GET', agent:false, family:4, signal:AbortSignal.timeout(20000),
+      method:put?'PUT':'GET', agent:false, family:4, signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
       lookup:(_host,_opts,cb)=>cb(null,address,4),
       headers:{
         Authorization:'Basic '+Buffer.from(user+':'+pass).toString('base64'),
         'Cache-Control':'no-store',
+        ...(ifNoneMatch ? {'If-None-Match':ifNoneMatch} : {}),
         ...(bytes ? { 'Content-Type':'application/json','Content-Length':bytes.length,
           ...(etag===null ? {'If-None-Match':'*'} : {'If-Match':etag}) } : {}),
       },
     }, res=>{
       const status=res.statusCode;
+      if (status===304 && ifNoneMatch) {resolve({unchanged:true});res.destroy();return;}
       if (status===404 && !put) { resolve({missing:true,etag:null});res.destroy();return; }
       if (status===412) {reject(new AppError('service','云端版本已变化，请重新对比。'));res.destroy();return;}
       if (!status || !(put?[200,201,204]:[200]).includes(status)) {reject(failure);res.destroy();return;}

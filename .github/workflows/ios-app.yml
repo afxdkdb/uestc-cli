@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/ios/**'
+      - 'src/ui/mobileWidgets.ts'
+      - 'test/mobileWidgets.test.ts'
       - 'scripts/android/*.js'
       - 'scripts/android/main.mjs'
       - '.github/workflows/ios-app.yml'
