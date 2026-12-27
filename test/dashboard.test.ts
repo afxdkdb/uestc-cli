@@ -1081,7 +1081,7 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
         if(find('#agendaRows').dataset.start!=='2028-03-01')throw Error('drill down');
         click('今天');check('模拟作业');
         tab('grade');await wait();check('85.00');check('87.50');check('3.33');
-        tab('room');click('查当前或下一节');await wait();check('A102');check('B103');check('请现场核实');
+        tab('room');await wait();check('当前条件下没有匹配的教室');click('查看全部教室');click('查当前或下一节');await wait();check('A102');check('B103');check('请现场核实');
         if(root.querySelectorAll('.desk-room').length!==10||root.querySelector('.desk-room').textContent!=='未排课')
           throw Error('room status');
         const track=root.querySelector('.room-track');
@@ -1089,7 +1089,7 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
           throw Error('room timeline');
         for(const text of ['考试','借用','考区'])if(!track.textContent.includes(text))throw Error('slot '+text);
         click('标记占用');check('本机已标记');
-        if(root.querySelector('.desk-line strong')?.textContent==='A102')throw Error('room still visible');
+        if(root.querySelector('.rf-card-head strong')?.textContent==='A102')throw Error('room still visible');
         Array.from(root.querySelectorAll('button')).find(b=>b.textContent.includes('A102')&&b.textContent.includes('撤销')).click();
         check('A102');
         click('下一页');check('C208');
@@ -2309,6 +2309,55 @@ it('keeps the service directory, weekly preview and visible navigation in sync',
   `, width);
 });
 
+for (const width of [340, 390, 1440]) it('opens on the current or next period in 品 C, with explicit fallback and no stale results '+width, {skip:!browser},()=>{
+  exerciseWorkspace(`
+    const root=field('deskContent');
+    const names=()=>Array.from(root.querySelectorAll('.rf-card-head strong'),e=>e.textContent).join(',');
+    const room=()=>q('button[data-desk="room"]').click();
+    room();
+    await ready(()=>q('.rf-card'), '品 C not loaded');
+    expect(names()==='品学楼 C101,品Ｃ２０２,品学楼（C区）303','aliases '+names());
+    expect(roomRequests.length===1 && roomRequests[0]==='2026-12-23/1-1','default time');
+    expect(q('.rf-periods [aria-pressed=true]').firstChild.textContent==='1','period selection');
+    expect(q('.rf-strip').children.length===12,'compact strip');
+    await delay(420);
+    for(const e of [root,...root.querySelectorAll('.rf-fields,.rf-actions,.rf-filter,.rf-tabs,.rf-card,.rf-panel')])
+      expect(e.scrollWidth<=e.clientWidth+2, 'overflow '+e.className+' '+e.scrollWidth+'/'+e.clientWidth);
+    for(const el of root.querySelectorAll('.rf-fields .cselect-label'))
+      expect(el.scrollWidth<=el.clientWidth+1, 'truncated period '+el.textContent);
+    q('.rf-star').click();q('.rf-tabs [data-scope=fav]').click();
+    expect(names()==='品学楼 C101','favorite filter');
+    q('.rf-tabs [data-scope=all]').click();
+    expect(names().endsWith(',品学楼A101,立人楼C203'),'building order '+names());
+    const input=q('.rf-keyword input');
+    input.value='品C2';input.dispatchEvent(new Event('input'));
+    expect(names()==='品Ｃ２０２'&&roomRequests.length===1,'local filter');
+    q('.rf-tabs [data-scope=c]').click();
+    q('.rf-periods button:nth-child(6)').click();
+    await ready(()=>button('查看全部教室',root),'empty C');
+    expect(!names() && roomRequests[1]==='2026-12-23/6-6','incorrect scope fallback');
+    button('查看全部教室',root).click();
+    expect(names()==='立人楼C203','expand all');
+    Date.now=()=>RealClock.parse('2026-12-23T22:46:00+08:00');
+    room();
+    await ready(()=>q('.rf-card'), 'tomorrow missing');
+    expect(roomRequests[2]==='2026-12-24/1-1','day rollover');
+    q('select[aria-label=开始节次]').value='4';
+    q('select[aria-label=开始节次]').dispatchEvent(new Event('change'));
+    expect(!names() && q('select[aria-label=结束节次]').value==='4','stale results');
+  `,width,`
+    const originalFetch=window.fetch, roomRequests=[];
+    window.fetch=async(url,options)=>{
+      const u=new URL(url,'http://localhost/');
+      if(u.pathname!=='/api/campus/rooms')return originalFetch(url,options);
+      const span=u.searchParams.get('sections');
+      roomRequests.push(u.searchParams.get('date')+'/'+span);
+      const names=span==='6-6'?['立人楼C203']:['品学楼A101','品学楼 C101','品Ｃ２０２','品学楼（C区）303','立人楼C203'];
+      return ok({rooms:names.map(name=>({'教室名称':name,'校区':'清水河','状态':'未排课','有课节次':'3,4'}))});
+    };
+  `);
+});
+
 it('applies custom filters immediately and keeps keyboard navigation in the active dialog', {skip:!browser}, () => {
   exerciseWorkspace(`
     q('#mainNav [data-view="inbox"]').click();
@@ -2335,9 +2384,9 @@ it('applies custom filters immediately and keeps keyboard navigation in the acti
     const anchor = trigger.getBoundingClientRect(), list = menu.getBoundingClientRect();
     expect(list.width>0 && Math.abs(anchor.left-list.left)<6 && list.right<=innerWidth, 'misplaced room menu');
     key('ArrowDown');
-    expect(field(trigger.getAttribute('aria-activedescendant')).dataset.value==='3', 'missing active period');
+    expect(field(trigger.getAttribute('aria-activedescendant')).dataset.value==='2', 'missing active period');
     key('Enter');
-    expect(period.value==='3' && trigger.getAttribute('aria-expanded')==='false', 'keyboard selection');
+    expect(period.value==='2' && trigger.getAttribute('aria-expanded')==='false', 'keyboard selection');
     key('Enter');
     expect(!key('Escape') && field('campusDesk').open && trigger.getAttribute('aria-expanded')==='false',
       'escape should only dismiss the menu');

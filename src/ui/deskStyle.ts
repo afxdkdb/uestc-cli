@@ -1,4 +1,5 @@
 import { learningAdditionsStyle } from './learningAdditionsStyle.js';
+import { roomFinderStyle } from './roomFinderStyle.js';
 import { searchStyle } from './searchStyle.js';
 import { plannerStyle } from './plannerStyle.js';
 
@@ -1376,4 +1377,5 @@ html.private :is(#wallet, #energyReadout, .desk-sensitive, #kpiStrip .tile:nth-c
 ${plannerStyle}
 ${learningAdditionsStyle}
 ${searchStyle}
+${roomFinderStyle}
 `;
