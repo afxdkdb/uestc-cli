@@ -1,6 +1,6 @@
 # Windows 独立版安装与更新
 
-使用 GitHub 发布页的 `uestc-campus-2.2.0-windows-x64-setup.exe`。先保存网页内容，右键托盘退出正在运行的独立版。向导无需管理员权限。
+使用 GitHub 发布页的 `uestc-campus-2.2.1-windows-x64-setup.exe`。先保存网页内容，右键托盘退出正在运行的独立版。向导无需管理员权限。
 
 ## 选择程序和数据目录
 
