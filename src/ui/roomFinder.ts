@@ -248,6 +248,15 @@ export const roomFinder = String.raw`
     building.onkeydown=e=>{
       if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(!queried)load();}
     };
+    function loginPrompt(){
+      msg.replaceChildren();
+      const login=withIcon(btn('登录校园账号',()=>{
+        modal.close();
+        $('loginButton').click();
+      },'selected'),'person');
+      out.replaceChildren(box('rf-empty',icon('cap'),node('strong','登录后查看教室安排'),
+        help('需要教务系统确认排课。登录后再次打开自习室，即可查询品学楼 C 区。'),login));
+    }
     async function load(){
       if(search.disabled)return;
       if(!date.value || !first.value || !last.value || +last.value<+first.value){
@@ -255,6 +264,9 @@ export const roomFinder = String.raw`
       }
       const query={date:date.value,sections:first.value+'-'+last.value,campus:custom.value,building:buildingId.value};
       requested=query;page=1;queried=false;rooms=[];
+      if(!state.mode && (state.health==='signed-out' || state.health==='expired')){
+        render();loginPrompt();return;
+      }
       search.disabled=now.disabled=true;
       out.setAttribute('aria-busy','true');
       msg.textContent=buildingId.value?'正在按楼栋编号查询…':'正在核对'+(scope==='c'?'品学楼 C 区':'教室')+'排课…';
@@ -282,7 +294,15 @@ export const roomFinder = String.raw`
         render();
       }catch(e){
         if(requested!==query || account!==owner || !finder.isConnected)return;
-        msg.replaceChildren(document.createTextNode(e.message+' '),btn('重试',load,'selected'),el('a',{
+        if(!state.mode && e.kind==='unauthenticated'){
+          if(e.authScope==='webvpn'){
+            msg.textContent='查询教室前请先完成学校 WebVPN 验证。';
+            academicHelp(msg,e);
+          }else loginPrompt();
+          return;
+        }
+        const message=String(e.message || '未收到教室安排，请稍后重试。').replace(/https?:\/\/\S+/g,'学校页面');
+        msg.replaceChildren(document.createTextNode(message+' '),btn('重试',load,'selected'),el('a',{
           href:'https://eams.uestc.edu.cn/eams/home.action',target:'_blank',rel:'noopener noreferrer',text:'打开教务系统',className:'link',
         }));
       }finally{

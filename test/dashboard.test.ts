@@ -1095,6 +1095,11 @@ it('uses the campus tools for private schedules, spending, grades and classroom 
         click('下一页');check('C208');
         const campus=root.querySelector('select[aria-label="校区"]');campus.value='沙河';campus.dispatchEvent(new Event('change'));
         check('B103');if(root.textContent.includes('A102'))throw Error('campus mismatch');
+        const fetchOk=window.fetch;
+        window.fetch=async()=>({ok:false,json:async()=>({ok:false,error:{kind:'unauthenticated',message:'https://example.invalid/login'}})});
+        click('查询空教室');await wait();check('登录校园账号');
+        if(root.textContent.includes('example.invalid')||root.querySelector('.rf-card'))throw Error('stale unauthenticated rooms');
+        window.fetch=fetchOk;
         tab('bill');click('查询流水');await wait();
         if(!root.querySelector('.desk-stats').textContent.includes('15.20'))throw Error('expense mismatch');
         tab('settings');click('开启隐私模式');
