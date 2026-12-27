@@ -4,6 +4,11 @@ All notable changes to `uestc-cli` are documented in this file.
 
 ## [Unreleased]
 
+- WebDAV 可选自动同步、加密记住连接、冲突暂停和手动恢复。
+- iOS 新增 WidgetKit 小、中、大号组件和共享快照隐私控制。
+- 「约自习」支持 WebRTC 实时投票、共享清单、确定时间及添加个人日程。
+- 校园问答支持 DeepSeek 协调多项日程，预览确认后批量写入，可撤销并支持本地排期。
+
 ## [2.1.3] - 2026-12-27
 
 - 在今日总览开启考试周专注、查看调课与改考影响。可选择空闲时段生成空档码，与同学比对后查空教室。

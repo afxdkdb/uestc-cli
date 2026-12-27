@@ -38,7 +38,7 @@ async function bundle(input, globalName, minify = false) {
 }
 
 const bundled = await bundle(entry, '__uestcClient');
-const names = ['sessionGuard', 'degree', 'selection', 'campusExtensions', 'charger'];
+const names = ['sessionGuard', 'degree', 'selection', 'campusExtensions', 'charger', 'studyRoom'];
 const clientParts = Object.fromEntries(await Promise.all(names.map(async name => [
   name, await bundle(path.join(path.dirname(entry), name + '.ts'),
     name === 'sessionGuard' ? '__uestcClient' : '__campus_' + name, true)

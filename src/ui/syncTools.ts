@@ -437,6 +437,7 @@ export const syncTools = String.raw`
     const b = data.brief;
     const key = b.principal && crypto.subtle ? 'uestc-campus-v1-' + (await digest(String(b.principal))) : '';
     if (key !== owner) {
+      leaveStudyRoom();
       moduleErrors.clear();
       document.dispatchEvent(new Event('selection-reset'));
       helper.reset();
@@ -449,6 +450,7 @@ export const syncTools = String.raw`
       prefs = key ? read(owner, {}) : {};
       await loadProtected(key);
       if(key!==owner)return;
+      void resumeDeviceSync(key);
       stamps = {};
       bodies.clear();
       indexed.clear();

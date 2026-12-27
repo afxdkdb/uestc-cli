@@ -2,6 +2,7 @@
 set -euo pipefail
 app="$1"
 bundle=io.github.uestccli.campus
+python3 check-widget.py "$app"
 # Use a disposable phone so a developer's existing simulator is never touched.
 runtime=$(xcrun simctl list runtimes available -j | python3 -c '
 import json,sys
@@ -25,10 +26,10 @@ done
 sleep 4
 xcrun simctl io "$phone" screenshot build/launch.png
 if [[ ! -f "$dir/smoke" || "$(cat "$dir/smoke")" != ok ]]; then
-  echo "Failed: app launch, authenticated page, mobile UI, bridge or route"
+  echo "Failed: app launch, authenticated page, mobile UI, bridge, App Group or route"
   test ! -f "$dir/port" || echo "Node listening"
   test ! -f "$dir/ready" || echo "Waiting for native bootstrap"
   xcrun simctl spawn "$phone" log show --last 2m --style compact --predicate 'process == "Campus" AND (messageType == error OR messageType == fault)' | tail -25 || true
   exit 1
 fi
-echo "PASS: iPhone app started, embedded Node authenticated WKWebView, mobile UI loaded, native bridge rejected invalid input, Chinese export filenames and isolated school verification progress validated."
+echo "PASS: iPhone app started, embedded Node authenticated WKWebView, mobile UI loaded, native bridge rejected invalid input, Chinese export filenames isolated school verification progress and widget App Group write/read/clear validated."

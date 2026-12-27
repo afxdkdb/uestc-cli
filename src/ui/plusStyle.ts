@@ -1,5 +1,26 @@
 export const plusStyle = String.raw`
 
+
+.study-room .plus-group{padding:16px}
+.study-room .desk-btn,.room-choice{transition:background .16s ease,box-shadow .18s ease}
+.study-room textarea{overflow-wrap:anywhere;font-size:13px;word-break:break-all}
+.study-room .room-members,.room-choices,.room-tasks{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.room-members strong{color:var(--accent-text)}
+.room-members span{font-size:13px;padding:6px 10px;border-radius:20px;background:var(--accent-soft);color:var(--accent-text)}
+.room-choices>h3,.room-tasks>.desk-flex{width:100%}
+.room-choice{flex:1 1 300px;gap:12px;border-radius:16px;border:1px solid var(--border);padding:14px;min-width:0}
+.room-choice.agreed{background:var(--accent-soft)}
+.room-choice strong{flex:1 1 100%;font-variant-numeric:tabular-nums}
+.room-choice span,.room-tasks small{font-size:13px;color:var(--muted)}
+.study-room label{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.study-room input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;flex:none}
+.study-room .room-tasks label,.study-room form input{flex:1 1 200px}
+.study-room summary{cursor:pointer;color:var(--accent-text);font-weight:600}
+.room-entry{border-radius:18px;padding:16px;background:linear-gradient(118deg,var(--accent-soft),var(--surface));border:1px solid var(--border)}
+.room-entry .desk-help{margin:4px 0}
+.study-room [role=status]:empty{display:none}
+@media(prefers-reduced-motion:no-preference){.study-room .room-members span,.room-tasks>.desk-flex{animation:room-arrive .18s ease-out}}
+@keyframes room-arrive{from{opacity:.5;transform:translateY(3px)}}
 .plus-top,.plus-controls{display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 #plusHome{padding:16px 20px;margin:0 0 16px;background:linear-gradient(110deg,var(--accent-soft),var(--surface) 64%);border:1px solid var(--border);border-radius:20px}
 .plus-top small{display:block;margin-top:4px;color:var(--muted)}

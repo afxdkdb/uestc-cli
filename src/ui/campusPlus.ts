@@ -113,7 +113,7 @@ export const campusPlus = String.raw`
     if (near && prefs.examMode!=='off' || focus) actions.append(btn(focus?'退出专注':'进入考试周',()=>{
       prefs.focusWeekOn = !focus;save();renderIntelligence();
     },'primary'));
-    const tabs = [['availability','约自习'],['watch','生活预测'],['recap','年度报告']];
+    const tabs = [['availability',studyRoom?'自习协作中':'约自习'],['watch','生活预测'],['recap','年度报告']];
     for (const [k,v] of tabs) if (!focus || k==='availability') actions.append(btn(v,()=>open(k)));
     const note = focus ? (near ? near.name + ' · ' + near.date + ' ' + (near.from||'时间待定') : '请核对考表')
       : hour >=18 ? '明天有 '+index.filter(t=>t.date===dayShift(nowDay,1) && t.kind==='课程').length+' 节已知课程'
@@ -135,6 +135,53 @@ export const campusPlus = String.raw`
     mount.hidden = !!layout.private;
   }
 
+  // Keep a live room across navigation, but never across identities or privacy changes.
+  let studyRoom, roomGeneration=0;
+  function leaveStudyRoom() {
+    roomGeneration++;
+    if(!studyRoom)return;
+    studyRoom.close();
+    studyRoom=undefined;
+    if(view==='availability' && modal.open)open('availability');
+    if(nowDay && state.brief)renderIntelligence();
+  }
+  document.addEventListener('campus-signed-out',leaveStudyRoom);
+  window.addEventListener('pagehide',leaveStudyRoom);
+  async function startStudyRoom(slots) {
+    if(layout.private || studyRoom || view!=='availability') return;
+    if(typeof RTCPeerConnection!=='function') {notifyUI('当前环境不支持实时连接，请使用空档码。');return;}
+    const account=owner, generation=++roomGeneration;
+    const active=()=>owner===account && generation===roomGeneration && !layout.private;
+    const current=s=>freeSessions(s.date,(minute(s.to)-minute(s.from))/60).find(v=>v.from===s.from&&v.to===s.to);
+    try {
+      const {createStudyRoom}=await feature('studyRoom');
+      if(!active() || view!=='availability' || !modal.open)return;
+      if(slots && slots.some(s=>!current(s))) {notifyUI('空档已变化，请重新选择。');return;}
+      studyRoom=createStudyRoom({
+        slots,active,leave:leaveStudyRoom,free:s=>!!current(s),
+        rooms(s) {
+          if(!active())return;
+          const first=PERIODS.find(([,start])=>start===s.from);
+          const last=PERIODS.findLast(([,start])=>start<s.to);
+          if(first && last)open('room',{date:s.date,from:s.from,to:s.to,first:String(first[0]),last:String(last[0])});
+          else open('room');
+        },
+        add(s) {
+          if(!active() || !owner)return '请使用已登录的账号添加日程。';
+          const before=prefs.tasks || [];
+          if(before.some(r=>r.name==='共同自习' && r.date===s.date && r.from===s.from && r.to===s.to))return '这次自习已经在日程中。';
+          if(!current(s))return '这个时段已过或有冲突，请先核对日程。';
+          prefs.tasks=[...before,{id:crypto.randomUUID(),name:'共同自习',kind:'复习',date:s.date,from:s.from,to:s.to,done:false}];
+          if(!save()){prefs.tasks=before;return '保存失败，请检查本机存储。';}
+          makeIndex();todayStrip();
+          return '已加入我的日程。';
+        }
+      });
+      open('availability');
+      renderIntelligence();
+    } catch {if(active())notifyUI('无法开启协作，请刷新后重试或使用空档码。');}
+  }
+
   // Only dates and explicitly selected intervals leave the current device.
   function sharedSlots(own, codes) {
     const matches = [...own];
@@ -151,6 +198,7 @@ export const campusPlus = String.raw`
     return matches;
   }
   panels.availability = () => {
+    if(studyRoom){main.append(studyRoom.root);return;}
     const date = inp('date',nowDay,{min:nowDay,max:dayShift(nowDay,90)});
     const duration = select([['60','1 小时'],['90','90 分钟'],['120','2 小时'],['180','3 小时']],'90','连续时长');
     const slots = flex(), results = box('plus-results'), code = el('textarea',{readOnly:true,rows:2,'aria-label':'我的空档码'});
@@ -177,8 +225,11 @@ export const campusPlus = String.raw`
     slots.onchange=reset;
     others.oninput=()=>results.replaceChildren();
     draw();
+    const entry=box('room-entry plus-top',
+      box('',node('strong','实时约自习'),help('勾选时间后发起，或用同学的邀请加入。最多 8 人投票、共用清单。')),
+      flex(btn('发起协作',()=>{const mine=valid();if(mine.length)startStudyRoom(mine);},'primary'),btn('加入协作',()=>startStudyRoom())));
     main.append(box('desk-sensitive plus-results',
-      help('按教学节次推荐，勾选愿意分享的时段。空档码仅包含日期和时间，不含姓名、账号或课表。'),
+      entry,help('按教学节次推荐，勾选愿意分享的时段。空档码仅包含日期和时间，不含姓名、账号或课表。'),
       help(updatesQuality()),flex(label('自习日期',date),label('连续时长',duration)),slots,
       btn('生成我的空档码',()=>{
         const mine = valid();

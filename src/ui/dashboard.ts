@@ -1949,6 +1949,11 @@ ${bootstrapCode}
   }
   function sessionBanner(health) {
     if (state.isStatic || !health) return;
+    if (health === 'active') document.dispatchEvent(new Event('campus-session-active'));
+    if (health === 'signed-out') {
+      if ($('phoneLogin')) document.dispatchEvent(new Event('mobile-account-cleared'));
+      document.dispatchEvent(new Event('campus-signed-out'));
+    }
     if (state.mode) {
       $('loginBar').hidden = false;
       $('loginText').textContent = state.mode === 'demo'

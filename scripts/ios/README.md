@@ -19,9 +19,19 @@
 - 直连暂未返回完整数据（HTTP 202）时，可在首页点「用教务网页同步」。学校明确要求验证时，点「偏好 → 验证并开启自动同步」，在应用内完成同一学号的学校验证。验证有效时，前台每 6 小时更新本学期课表和考表，回到前台补同步。失效时需重新验证。可查看同步进度，点「停止同步」取消，在当前学校页面点「重新同步」重试。单步停滞 15 秒或整轮达到 48 秒会停止读取并保留原记录。保留手动读取和文件导入。
 - 导出时选择「文件」中的目标位置，支持 Excel、CSV、ICS、PNG、JSON，单次最多 8 MB。外部 HTTPS 链接交给系统打开。
 - 仅监听手机本机回环地址。Node 在应用进程内运行，数据写入私有的 Application Support 目录并排除系统备份。校方页面按账号使用独立的 WebKit 存储空间，不向网页提供原生消息接口。切到后台时遮挡应用预览。没有系统常驻后台任务。
-- 可在「偏好 → 手机提醒与隐私」开启系统定时提醒并允许通知。按北京时间预约未来 7 天内最早 60 个课程、考试和日程提醒时点，遵循提前量和免打扰设置，通知不含课名和地点。修改安排会更新计划，关闭时取消。建议每天打开应用补充计划。iOS 版暂不提供 Android 桌面小组件。
+- 可在「偏好 → 手机提醒与隐私」开启系统定时提醒并允许通知。按北京时间预约未来 7 天内最早 60 个课程、考试和日程提醒时点，遵循提前量和免打扰设置，通知不含课名和地点。修改安排会更新计划，关闭时取消。建议每天打开应用补充计划。
 
 应用内登录成功后会更换本地会话。发行构建关闭网页检查，使用与 Android 相同的压缩运行文件，不包含源码映射。签名仍需由使用者或发行者单独完成。
+
+## iPhone 桌面小组件
+
+1. 签名安装时保留 `CampusWidget.appex` 扩展，主应用和扩展都需要同一开发团队授权的 [App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups)。如果签名工具移除了扩展或没有配置共享容器，组件无法读取数据。没有可用的共享容器时，应用会提示检查签名，课程和考试的系统定时提醒仍可单独启用。
+2. 打开成电校园，登录并同步后，在「偏好 → 手机提醒与隐私」勾选「允许桌面小组件显示详情」。默认为关闭。
+3. 长按 iPhone 主屏幕空白处，进入添加小组件界面并搜索「成电校园」。小号显示下一节课、地点和倒计时，中号显示今日课次、待办数和最近考试，大号另有今日课表、余电和校园卡余额。
+
+共享容器只保存显示所需的本地快照，包含课程、考试和未完成待办的时间，课名与地点，课表和考表的更新时间，以及余电和余额。它不包含账号、密码、密钥、座位号或待办正文。组件依照北京时间展示最近同步的安排，不在后台登录学校。超过七天未更新的快照不再展示。
+
+关闭详情、切换账号、应用识别到退出登录或开启隐私模式后，应用会删除共享快照并请求 [WidgetKit 更新时间线](https://developer.apple.com/documentation/widgetkit/timeline)。主屏幕可能短暂保留系统缓存，分享屏幕前请确认详情已隐藏。
 
 ## 从源码构建
 
@@ -35,4 +45,12 @@ bash scripts/ios/build.sh
 
 构建脚本校验 [NodeMobile 24.22.1-0](https://github.com/fogtape/nodejs-mobile/releases/tag/v24.22.1-0) 社区预览运行库和许可证的 SHA-256，使用与 Android 相同的移动端入口及教务脚本。生成的未签名 IPA 位于 `scripts/ios/build/artifacts/`。默认还会在一次性 iPhone 模拟器上测试内置服务、页面和消息接口。模拟器测试不会登录真实账号。
 
-只生成工程可传入 `--project-only`。用 Xcode 打开 `scripts/ios/build/Campus/Campus.xcodeproj`，在 Signing & Capabilities 选择自己的 Team 和唯一的 Bundle Identifier，再选真机运行。详见 [Apple 个人设备测试说明](https://developer.apple.com/help/account/basics/about-your-developer-account)。生成目录会在下次构建时重建。请勿把个人签名材料加入仓库或上传为发布附件。
+## 签名与验证
+
+传入 `--project-only` 只生成工程。用 Xcode 打开 `scripts/ios/build/Campus/Campus.xcodeproj`，按照 [Apple 设备测试说明](https://developer.apple.com/help/account/basics/about-your-developer-account) 配置签名。
+
+- 在工程的 Build Settings 中设置唯一的 `CAMPUS_BUNDLE_ID`。主应用使用该 ID，扩展使用该 ID 加 `.widget`。
+- 将 `CAMPUS_APP_GROUP` 设置为团队已注册的组名，默认值是 `group.$(CAMPUS_BUNDLE_ID)`。在 Campus 和 CampusWidget 的 Signing & Capabilities 中选择同一 Team，并确保两个 App ID 均启用同一组权限。两个目标共用 `Campus.entitlements`。仅修改其中一个 Bundle Identifier 或只重签主应用无法完成配置。
+- 选择真机运行。若通过 Windows 重新签名 IPA，请确保工具能同时处理主应用、扩展及对应 App Group。未签名包本身没有 Apple 授权。请勿将签名材料放进仓库或公开发布。
+
+默认构建会运行 Swift 快照与隐私测试，检查打包后的 IPA 及模拟器应用中确实存在 ARM64 扩展，核对版本和组名，再通过独立模拟器验证容器写入、读取和清除。签名后还应在自己的 iPhone 上添加三种尺寸，验证更新、开关和隐私遮挡。生成目录会在下次构建时重建。

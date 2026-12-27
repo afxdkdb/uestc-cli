@@ -599,6 +599,10 @@ export async function startUiServer(
             try { draft = JSON.parse(postBody.toString()); }
             catch { throw new AppError('input', '无法解析方案'); }
             if (draft !== null) readPlans(draft);
+            const expected = req.headers['x-selection-base'];
+            if (expected && expected !== crypto.createHash('sha256')
+              .update(JSON.stringify(deps.auth.store.readSelection(principal) ?? null)).digest('base64'))
+              throw new AppError('input','本机草稿已变化，请重新对比');
             deps.auth.store.writeSelection(principal, draft);
             data = { owner };
           } else if (req.method === 'GET' && ['terms','plan','compare','courses'].includes(op ?? '')) {
@@ -625,7 +629,9 @@ export async function startUiServer(
       const principal = deps.auth.getPrincipal();
       if (!principal) throw new AppError('unauthenticated','请先登录校园账号');
       const owner = 'uestc-campus-v1-' + crypto.createHash('sha256').update(principal).digest('base64');
-      const data = await syncDav(postBody, owner);
+      const abort = new AbortController();
+      res.once('close', () => abort.abort());
+      const data = await syncDav(postBody, owner, abort.signal);
       if (principal !== deps.auth.getPrincipal()) throw new AppError('security','账号已切换');
       sendJson(res,200,{ok:true,data},extraSecrets());
       return;

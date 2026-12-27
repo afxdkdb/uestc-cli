@@ -3,6 +3,22 @@
 export const mobileWidgets = String.raw`
   let mobilePort, mobilePermission, mobileLast = '', mobileTimer, mobileGeneration = 0;
   const mobileIos = () => window.webkit?.messageHandlers?.campus;
+  let mobileWidgetLast = '';
+  function sendIphoneWidget(data) {
+    const {alarms, ...snapshot} = data;
+    const payload = snapshot.widget ? JSON.stringify(snapshot) : 'clear';
+    if (payload === mobileWidgetLast) return;
+    mobileWidgetLast = payload;
+    const failure = () => {
+      if (mobileWidgetLast !== payload) return;
+      mobileWidgetLast = '';
+      notifyUI(payload === 'clear' ? '小组件清理失败，请先移除桌面小组件。'
+        : '小组件更新失败，请确认签名包含扩展和相同的 App Group。');
+    };
+    try {
+      mobileIos().postMessage({topic:'campus-widget',payload}).then(ok => { if (!ok) failure(); },failure);
+    } catch { failure(); }
+  }
   function mobileOptions() {
     return owner && state.mode !== 'demo' && state.health !== 'signed-out'
       ? read(owner + '-phone-v1', {}) : {};
@@ -58,6 +74,7 @@ export const mobileWidgets = String.raw`
     if (!mobilePort && !mobileIos()) return;
     const options = clear ? {} : mobileOptions();
     const data = phoneSnapshot(options.notify || options.widget ? index : [], options, Date.now());
+    if (!mobilePort) sendIphoneWidget(data);
     const payload = JSON.stringify(mobilePort ? data : {alarms:data.alarms});
     if (payload === mobileLast) return;
     mobileLast = payload;
@@ -74,7 +91,8 @@ export const mobileWidgets = String.raw`
   function scheduleMobileWidgets() {
     if (!state.brief || !$('phoneLogin')) return;
     clearTimeout(mobileTimer);
-    mobileTimer = setTimeout(() => sendPhoneSnapshot(false), 0);
+    if (layout.private || !owner || state.health === 'signed-out') sendPhoneSnapshot(false);
+    else mobileTimer = setTimeout(() => sendPhoneSnapshot(false), 0);
   }
   if ($('phoneLogin')) {
     window.addEventListener('message', e => {
@@ -91,12 +109,14 @@ export const mobileWidgets = String.raw`
       mobileLast = '';
       scheduleMobileWidgets();
     });
-    document.addEventListener('selection-reset', () => {
+    const clearPhoneData = () => {
       clearTimeout(mobileTimer);
       mobileGeneration++;
       mobilePermission?.(false);
-      if (owner) sendPhoneSnapshot(true);
-    });
+      sendPhoneSnapshot(true);
+    };
+    document.addEventListener('selection-reset', clearPhoneData);
+    document.addEventListener('mobile-account-cleared', clearPhoneData);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) scheduleMobileWidgets();
     });
@@ -110,6 +130,17 @@ export const mobileWidgets = String.raw`
       toggle.checked = options[key] === true;
       toggle.disabled = !available;
       toggle.onchange = async () => {
+        if (toggle.checked && key === 'widget' && mobileIos()) {
+          toggle.disabled = true;
+          try {
+            if (!await mobileIos().postMessage({topic:'campus-widget',payload:'available'})) throw Error();
+          } catch {
+            toggle.checked = false;
+            if (account === owner && generation === mobileGeneration)
+              notifyUI('当前安装包未启用小组件共享，请为应用和扩展配置相同的 App Group。');
+            return;
+          } finally { toggle.disabled = false; }
+        }
         if (toggle.checked && key === 'notify') {
           toggle.disabled = true;
           try {
@@ -135,8 +166,9 @@ export const mobileWidgets = String.raw`
       return label(title,toggle);
     };
     if (!available) group.append(help('请先登录校园账号。'));
-    if (!mobileIos()) group.append(option('允许桌面小组件显示详情','widget'),
+    group.append(option('允许桌面小组件显示详情','widget'),
       help('在桌面添加成电校园小组件，可显示课表、考试、待办、电量和余额。开启隐私模式会清除组件详情。'));
+    if (mobileIos()) group.append(help('iPhone 需要保留小组件扩展并配置共享权限。系统可能延迟刷新。'));
     group.append(option('系统定时提醒','notify'),
       help('按北京时间安排未来 7 天内最早 60 条上课、考试和日程提醒，通知不显示个人详情。打开应用补充新安排，省电模式可能延迟通知。'),
       timesBox, quietBox, help('提前量以分钟计，填 0 停用。休息时段内不推送。'));

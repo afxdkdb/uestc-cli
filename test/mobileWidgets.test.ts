@@ -68,3 +68,39 @@ it('account reset clears widgets and native alarms immediately without forwardin
   assert.deepEqual(reset.alarms,[]);
   assert.doesNotMatch(messages[0]!, /test-owner/);
 });
+
+it('iPhone sends widgets separately from alarms and clears the shared snapshot on privacy, reset and sign-out', () => {
+  const messages: {topic:string;payload:string}[] = [];
+  const events: Record<string,()=>void> = {};
+  const addEventListener = (k:string,fn:()=>void) => { events[k] = fn; };
+  const bridge = { async postMessage(message:{topic:string;payload:string}) {
+    messages.push(message);
+    return true;
+  } };
+  const layout = { private:false };
+  const state = {brief:{power:{remainingEnergyKwh: 33}, ecard:{balanceCny:21}},health:'active'};
+  const context = {
+    $: () => ({}), window:{addEventListener,webkit:{messageHandlers:{campus:bridge}}}, document:{addEventListener},
+    owner:'test-owner', state,layout,prefs:{},setTimeout,clearTimeout,index:items,stamps:{schedule:123},
+    when:(day:string,time:string)=>Date.parse(day+'T'+time+':00+08:00'),
+    Date:class extends Date { static override now() { return now; } },
+    read:()=>({notify:true,widget:true}),
+  };
+  const controls = runInNewContext(mobileWidgets + '\n({sendPhoneSnapshot,scheduleMobileWidgets})',context);
+  controls.sendPhoneSnapshot(false);
+  const data=messages.find(m=>m.topic==='campus-widget')!.payload;
+  assert.match(data,/下一节课/);
+  assert.doesNotMatch(data,/test-owner|账号|教师姓名|个人任务|座位|alarms/);
+  assert.doesNotMatch(messages.find(m=>m.topic==='campus-reminders')!.payload,/balance|place|name|下一节课/);
+  layout.private=true;
+  controls.scheduleMobileWidgets();
+  assert.deepEqual(messages.filter(m=>m.topic==='campus-widget').map(m=>m.payload),[data,'clear']);
+  layout.private=false;
+  controls.sendPhoneSnapshot(false);
+  events['selection-reset']!();
+  controls.sendPhoneSnapshot(false);
+  state.health='signed-out';
+  events['mobile-account-cleared']!();
+  assert.deepEqual(messages.filter(m=>m.topic==='campus-widget').map(m=>m.payload),[data,'clear',data,'clear',data,'clear']);
+  assert.deepEqual(JSON.parse(messages.at(-1)!.payload),{alarms:[]});
+});

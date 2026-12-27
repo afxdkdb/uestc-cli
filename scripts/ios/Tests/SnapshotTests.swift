@@ -1,0 +1,30 @@
+import Foundation
+
+@main enum SnapshotTests {
+    static func main() throws {
+        let json = """
+        {"widget":true,"scheduleAt":123,"examsAt":456,"balance":"22.00","power":"36.1","account":"secret","events":[
+          {"start":1893513600000,"kind":"exam","name":"考试","place":"教室 座位 20"},
+          {"start":1893492000000,"kind":"class","name":"课程","teacher":"secret"},
+          {"start":1893492000000,"kind":"task","name":"secret","place":"secret"},
+          {"start":1893492000000,"kind":"class","name":"课程二"}
+        ]}
+        """
+        let snapshot = CampusSnapshot.decode(Data(json.utf8))!
+        let exported = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        precondition(!exported.contains("secret") && !exported.contains("座位"))
+        let now = Date(timeIntervalSince1970: 1893491000)
+        precondition(snapshot.next(.class, after: now)?.name == "课程")
+        precondition(snapshot.next(.class, after: Date(timeIntervalSince1970: 1893492000)) == nil)
+        precondition(snapshot.today(.task, on: now).count == 1)
+        let midnight = CampusSnapshot.calendar.startOfDay(for: now).addingTimeInterval(86400)
+        precondition(snapshot.today(.task, on: midnight).isEmpty)
+        let expiry = now.addingTimeInterval(2000)
+        precondition(snapshot.changes(after: now, until: expiry) == [now, Date(timeIntervalSince1970: 1893492000), expiry])
+        precondition(snapshot.changes(after: now, until: midnight.addingTimeInterval(60)).last == midnight)
+        precondition(CampusSnapshot.decode(Data(json.replacingOccurrences(of:"true", with:"false").utf8)) == nil)
+        precondition(CampusSnapshot.decode(Data(json.replacingOccurrences(of:"22.00", with:"nan").utf8)) == nil)
+        precondition(CampusSnapshot.decode(Data(repeating: 32, count: 65537)) == nil)
+        print("Widget privacy, timeline and expiry checks passed")
+    }
+}

@@ -12,11 +12,14 @@ printf '%s\n' '{"info":{"version":1,"author":"xcode"}}' > "$icons/Contents.json"
 xcrun swift icon.swift "$project/Resources/crest.png" "$icons/AppIcon.appiconset"
 (cd "$project" && xcodegen generate)
 if [[ ${1:-} == --project-only ]]; then exit 0; fi
+# Test the shared decoder and schedule without linking UIKit or WidgetKit.
+xcrun swiftc -parse-as-library Shared/CampusSnapshot.swift Tests/SnapshotTests.swift -o "$work/widget-check"
+"$work/widget-check"
 args=(-project "$project/Campus.xcodeproj" -scheme Campus -configuration Release
       -derivedDataPath "$work/Derived" -quiet)
 xcodebuild "${args[@]}" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 app="$work/Derived/Build/Products/Release-iphoneos/Campus.app"
-for item in Campus Frameworks/NodeMobile.framework/NodeMobile; do
+for item in Campus Frameworks/NodeMobile.framework/NodeMobile PlugIns/CampusWidget.appex/CampusWidget; do
   xcrun lipo "$app/$item" -verify_arch arm64
 done
 for file in Info.plist runtime/main.mjs runtime/package.json runtime/assets/uestc-light.png \
@@ -33,6 +36,7 @@ mkdir "$stage/Payload"
 ditto "$app" "$stage/Payload/Campus.app"
 (cd "$stage" && /usr/bin/zip -qry Campus-unsigned.ipa Payload)
 mv -f "$stage/Campus-unsigned.ipa" "$out/Campus-unsigned.ipa"
+python3 check-widget.py "$out/Campus-unsigned.ipa"
 (cd "$out" && shasum -a 256 Campus-unsigned.ipa > Campus-unsigned.ipa.sha256)
 echo "Unsigned ARM64 IPA available in $out"
 if [[ ${1:-} == --device-only ]]; then exit 0; fi
