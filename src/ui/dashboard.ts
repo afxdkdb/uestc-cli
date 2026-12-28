@@ -681,14 +681,14 @@ ${bootstrapCode}
         $('loginButton').click();
       }}));
     } else if (e.kind === 'captcha' || e.http202 === 'incomplete') {
-      const vpn = e.message.includes('WebVPN');
+      const vpn = e.message.includes('WebVPN') || (state.academic?.selected || state.academic?.mode) === 'webvpn';
       const incomplete = e.http202 === 'incomplete';
       // A pending response is not a request for verification. Never repeat it
       // or change the connection automatically. The user can opt into the
       // phone's existing, interactive school flow for the current term.
-      if (!vpn && box === $('problem') && state.brief?.principal && $('phoneLogin') &&
-          !state.academic?.fixed && state.academic?.mode !== 'webvpn' && !e.otherTerm &&
-          (schoolPort || syncPort || incomplete)) {
+      const localImport = incomplete && !schoolPort && !syncPort;
+      if (box === $('problem') && state.brief?.principal && $('phoneLogin') && !e.otherTerm &&
+          (localImport || (!vpn && !state.academic?.fixed && (schoolPort || syncPort)))) {
         const is202 = incomplete || e.message.includes('HTTP 202');
         const title = el('strong', { text:(incomplete ? '教务同步未完成' : '教务系统需要验证') +
           (is202 ? '（HTTP 202）' : '') });
@@ -696,10 +696,15 @@ ${bootstrapCode}
           ? '未更新的安排保留原记录。可稍后重试，也可从学校网页手动导入。'
           : '请在应用内完成学校验证，打开本学期的课表或考表，点右上角读取。' });
         const actions = el('div', { className:'desk-flex school-actions' });
-        if (incomplete && !schoolPort && !syncPort) {
-          message.textContent = '学校暂未返回完整数据，原记录已保留。可在同步设置中确认教务连接，或从学校网页手动导入。';
-          actions.append(el('button', {type:'button', className:'btn btn-primary', text:'同步设置',
-            onclick:() => desk.open('settings', {key:'academic'})}));
+        if (localImport) {
+          message.textContent = (vpn ? '学校 WebVPN' : '教务系统') +
+            ' 暂未返回完整数据。未更新的安排保留原记录，可稍后重试或手动导入。';
+          actions.append(
+            el('button', {type:'button', className:'btn btn-primary', text:'导入电脑备份',
+              onclick:() => desk.openAcademicImport('snapshot', vpn)}),
+            el('button', {type:'button', className:'btn', text:'同步设置',
+              onclick:() => desk.open('settings', {key:'academic'})})
+          );
         }
         if (syncPort) {
           message.textContent = (incomplete ? '学校暂未返回完整数据，未更新的安排保留原记录。' : '') +
@@ -711,14 +716,14 @@ ${bootstrapCode}
         actions.append(
           el('button', { type:'button', className:syncPort || !schoolPort ? 'btn' : 'btn btn-primary',
             text:!schoolPort ? '从教务网页导入' : syncPort || incomplete ? '手动读取课表' : '验证并读取课表',
-            onclick:() => desk.openAcademicImport('schedule', false, !!schoolPort) })
+            onclick:() => desk.openAcademicImport('schedule', vpn, !!schoolPort) })
         );
         if (schoolPort) actions.append(el('button', { type:'button', className:'btn',
           text:syncPort || incomplete ? '手动读取考表' : '读取考表',
           onclick:() => desk.openAcademicImport($('deskExamType').value === 'all' ? '1' : $('deskExamType').value) }));
         const hint = el('div', { className:'phone-academic-help' }, [title, message, actions]);
-        if (box.textContent.startsWith('教务同步未全部完成') || box.dataset.module) {
-          hint.append(el('details', {}, [el('summary',{text:'查看未更新的项目'}),el('span',{text:box.textContent})]));
+        if (localImport || box.textContent.startsWith('教务同步未全部完成') || box.dataset.module) {
+          hint.append(el('details', {}, [el('summary',{text:localImport ? '查看同步详情' : '查看未更新的项目'}),el('span',{text:box.textContent})]));
         }
         box.replaceChildren(hint);
         return;

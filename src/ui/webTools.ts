@@ -115,6 +115,8 @@ export const webTools = String.raw`
       bar.append(btn('从教务网页导入', () => openAcademicImport('schedule',vpn)));
     } else if (canUseWeb) {
       bar.append(btn('用教务网页同步', () => syncPhone(true), 'primary'));
+    } else if (info.http202 === 'incomplete' && owner && $('phoneLogin') && !schoolPort && !syncPort) {
+      bar.append(btn('导入电脑备份', () => openAcademicImport('snapshot', (info.selected || info.mode) === 'webvpn')));
     }
     bar.append(btn('同步设置', () => open('settings',{key:'academic'})), btn('收起', () => {
       dismissedSchool = notice;

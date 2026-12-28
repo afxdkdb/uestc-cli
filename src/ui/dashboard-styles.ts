@@ -507,7 +507,20 @@ h1 {
 #academicImport[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 #academicImport textarea { color: var(--text); border: 1px dashed var(--accent-text); background: var(--accent-soft); border-radius: 12px; padding: 16px; font: inherit; resize: none; }
 #academicImport textarea::placeholder { color: var(--accent-text); }
-#academicImport input { max-width: 100%; }
+#academicImport input { min-width: 0; max-width: 100%; }
+#academicImport input[type=password] { flex: 1 1 10em; }
+#academicImport .export-actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: 10px max(10px, env(safe-area-inset-bottom));
+  margin-block: -10px;
+  background: var(--surface);
+  z-index: 1;
+}
+@media (max-width: 600px) {
+  #academicImport .desk-scroll { max-height: 20dvh; }
+  #academicImport .export-actions .desk-btn { flex: 1; min-height: 44px; }
+}
 #academicImport details > * { width: 100%; margin-block: 5px; }
 #academicImport summary { cursor: pointer; color: var(--accent-text); }
 #academicImport .desk-scroll { max-height: 30vh; overflow: auto; }

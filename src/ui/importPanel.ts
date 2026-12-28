@@ -44,6 +44,7 @@ export const importPanel = String.raw`
         ['2', '期中考试'],
         ['3', '补考'],
         ['4', '缓考'],
+        ['snapshot', '电脑备份（课表和考表）'],
       ],
       initial,
       '导入内容'
@@ -65,6 +66,14 @@ export const importPanel = String.raw`
     const hint = help(''),
       message = el('p', { role: 'status' }),
       preview = box('desk-sensitive');
+    const backup = inp('file', '', { accept: '.json,application/json', 'aria-label': '选择教务备份' });
+    const code = inp('password', '', { placeholder: '32 位导入码', 'aria-label': '导入码', maxlength: 32,
+      autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    const inspect = btn('预览备份', previewBackup);
+    const backupFields = box('desk-sensitive', backup, flex(code, inspect));
+    const other = port ? el('details', {}, [
+      el('summary', { text: '其他方式导入' }), link, paste, file
+    ]) : null;
     const close = btn('取消', () => dialog.close());
     let action,
       version = 0;
@@ -72,39 +81,88 @@ export const importPanel = String.raw`
       '确认导入',
       async () => {
         if (!action || owner !== account) return;
-        school.disabled = saveButton.disabled = close.disabled = choice.disabled = file.disabled = paste.disabled = true;
+        school.disabled = saveButton.disabled = close.disabled = choice.disabled = file.disabled = paste.disabled =
+          backup.disabled = code.disabled = inspect.disabled = true;
         let saved = false;
         try {
-          const key = action.kind === 'schedule' ? 'schedule' : 'exams';
+          const pair = action.kind === 'snapshot';
+          const key = pair ? 'both' : action.kind === 'schedule' ? 'schedule' : 'exams';
           await partial(key, undefined, undefined, async () => {
             const result = await apiPost('/api/academic/import', action);
             if (!result.saved) throw Error('未能确认导入，请重新预览');
             saved = true;
           });
           dialog.close();
-          showToast('已导入本机，' + (key === 'schedule' ? '课表' : '考表') + '已更新');
+          if (pair) {
+            const bar = $('syncReport');
+            bar.replaceChildren(node('span', '已从电脑导入 · 课表 ' + fmt(stamps.schedule) + ' · 考表 ' + fmt(stamps.exams)),
+              btn('收起', () => { bar.hidden = true; }, 'quiet'));
+            bar.hidden = false;
+            showToast('已导入本机，保留原保存时间');
+          } else showToast('已导入本机，' + (key === 'schedule' ? '课表' : '考表') + '已更新');
         } catch (e) {
           message.textContent = saved ? '已保存到本机，请刷新页面查看。' : e.message;
           saveButton.disabled = saved;
         } finally {
-          school.disabled = close.disabled = choice.disabled = file.disabled = paste.disabled = false;
+          school.disabled = close.disabled = choice.disabled = file.disabled = paste.disabled =
+            backup.disabled = code.disabled = inspect.disabled = false;
         }
       },
       'primary'
     );
-    function reset() {
+    function invalidate() {
       version++;
       action = null;
       saveButton.disabled = true;
       message.textContent = '';
       preview.replaceChildren();
-      file.value = '';
+    }
+    function reset() {
+      invalidate();
+      file.value = backup.value = code.value = '';
+      const pair = choice.value === 'snapshot';
+      backupFields.hidden = !pair;
+      (port ? school : link).hidden = pair;
+      if (other) other.hidden = pair;
+      else paste.hidden = file.hidden = pair;
+      dialog.firstChild.textContent = pair ? '导入电脑备份' : '从教务网页导入';
+      if (pair) {
+        hint.textContent = '选择电脑导出的加密教务备份并输入导入码。只导入同一账号、本学期的课表和考表，保留原保存时间。';
+        return;
+      }
       hint.textContent =
         '在学校页面完成验证，进入「课程管理 → ' +
         (choice.value === 'schedule' ? '我的课表' : '我的考试') +
         '」，选择本学期' +
         (choice.value === 'schedule' ? '全部周次' : '对应考试类型') +
         (port ? '。点右上角读取后，在这里核对并保存。学校网页可能需要单独登录。' : '。复制完整表格，或选择另存的 HTML 文件。');
+    }
+    backup.onchange = code.oninput = invalidate;
+    async function previewBackup() {
+      if (choice.value !== 'snapshot' || owner !== account) return;
+      invalidate();
+      const attempt = version;
+      const source = backup.files[0];
+      if (!source || source.size > 480 * 1024 || !/^[a-f0-9]{32}$/.test(code.value)) {
+        message.textContent = '请选择 480 KB 以内的教务备份，填写 32 位导入码。';
+        return;
+      }
+      message.textContent = '正在本机核对备份…';
+      try {
+        const file = await source.text();
+        if (attempt !== version || owner !== account) return;
+        const request = { kind: 'snapshot', owner: account, file, code: code.value };
+        const data = await apiPost('/api/academic/import', request);
+        if (attempt !== version || owner !== account) return;
+        preview.append(table(['类型', '课程', '周次或时间', '地点'], data.rows));
+        message.textContent = data.semesterLabel + ' · 课表 ' + data.courses + ' 条（' + fmt(data.scheduleAt) +
+          '） · 考表 ' + data.exams + ' 场（' + fmt(data.examsAt) + '）。将替换本机 ' + data.previous + ' 条记录。';
+        action = { ...request, confirm: data.preview };
+        saveButton.disabled = false;
+        code.blur();
+      } catch (e) {
+        if (attempt === version) message.textContent = e.message;
+      }
     }
     function readSchool() {
       if (!port || reading || account !== owner || schoolPort !== port) return;
@@ -123,6 +181,7 @@ export const importPanel = String.raw`
       catch { finish(''); }
     }
     async function readTable(input) {
+      if (choice.value === 'snapshot') return;
       reset();
       const attempt = version;
       message.textContent = '正在本机识别…';
@@ -178,9 +237,8 @@ export const importPanel = String.raw`
       node('h2', '从教务网页导入'),
       flex(choice, port ? school : link),
       hint,
-      ...(port ? [el('details', {}, [
-        el('summary', { text: '其他方式导入' }), link, paste, file
-      ])] : [paste, file]),
+      ...(other ? [other] : [paste, file]),
+      backupFields,
       help('仅在本机处理，确认后写入当前账号的加密缓存。不会修改学校记录。'),
       message,
       preview,
@@ -190,9 +248,11 @@ export const importPanel = String.raw`
     document.body.append(dialog);
     reset();
     dialog.showModal();
-    if (port && launchReader) readSchool();
+    if (initial === 'snapshot') backup.focus();
+    else if (port && launchReader) readSchool();
     else (port ? school : paste).focus();
   }
-  $('importSchedule').onclick = () => openAcademicImport();
-  $('importExams').onclick = () => openAcademicImport(type.value === 'all' ? '1' : type.value);
+  const importViaVpn = () => (state.academic?.selected || state.academic?.mode) === 'webvpn';
+  $('importSchedule').onclick = () => openAcademicImport('schedule', importViaVpn());
+  $('importExams').onclick = () => openAcademicImport(type.value === 'all' ? '1' : type.value, importViaVpn());
 `;

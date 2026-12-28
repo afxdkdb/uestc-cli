@@ -3807,6 +3807,50 @@ it('offers settings for incomplete mobile sync without replay when there is no n
     'mobile settings passed',['--virtual-time-budget=4000']);
 });
 
+it('keeps WebVPN after a mobile 202 and offers a local backup without another school request', {skip: !browser}, () => {
+  const html = renderDashboardHtml({ nonce, mobile:true });
+  const mock = `<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let posts=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      const academic={mode:'auto',selected:'webvpn',autoSync:false};
+      if(opts?.method==='POST' && path!=='/api/mobile-vault') posts++;
+      if(path==='/api/eams/sync') return {ok:false,json:async()=>({ok:false,
+        error:{kind:'service',http202:'incomplete',message:'WebVPN 暂未返回完整数据（HTTP 202）'}})};
+      return {ok:true,json:async()=>({ok:true,data:{brief,health:'active',courses:[],exams:[],academic}})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const wait=()=>new Promise(done=>setTimeout(done,150));
+      const find=s=>document.querySelector(s);
+      try {
+        await wait();
+        find('#btnSync').click();
+        await wait();
+        const box=find('#problem');
+        const action=name=>[...box.querySelectorAll('button')].find(b=>b.textContent===name);
+        if(!action('同步设置') || !box.textContent.includes('WebVPN') || box.textContent.includes('重新登录'))
+          throw Error('missing recovery');
+        action('从教务网页导入').click();
+        const dialog=find('#academicImport');
+        if(!dialog.open || dialog.querySelector('a').href!=='https://webvpn.uestc.edu.cn/')
+          throw Error('wrong link');
+        dialog.close();await wait();
+        action('导入电脑备份').click();
+        const local=find('#academicImport');
+        if(!local.open || local.querySelector('select').value!=='snapshot' ||
+           !local.querySelector('.primary').disabled || !local.querySelector('input[type=password]').offsetWidth ||
+           local.querySelector('textarea').offsetWidth || posts!==1) throw Error('backup controls');
+        document.body.textContent='WebVPN local recovery passed';
+      } catch(e) { document.body.textContent=e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'WebVPN local recovery passed',['--virtual-time-budget=4000']);
+});
+
 it('mobile 202 respects WebVPN and offers direct-route recovery when the native port arrives late', {skip: !browser}, () => {
   const html = renderDashboardHtml({ nonce, mobile:true });
   const mock = `<script nonce="${nonce}">

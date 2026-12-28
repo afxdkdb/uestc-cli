@@ -213,7 +213,9 @@ export const syncTools = String.raw`
   }
   async function partial(key, requestedType = type.value, semesterId, saveImport) {
     if (busy || pendingMessageReads.size || $('loginDialog').open) throw Error('请等待当前操作完成');
+    const restoringPair = key === 'both' && !!saveImport;
     if (
+      !restoringPair &&
       key !== 'schedule' &&
       key !== 'exams' &&
       __uestcClient.isAuthModule(key) &&
@@ -223,7 +225,7 @@ export const syncTools = String.raw`
     }
     setBusy(true);
     try {
-      if (key !== 'schedule' && key !== 'exams') return await moduleLoad(key, true);
+      if (!restoringPair && key !== 'schedule' && key !== 'exams') return await moduleLoad(key, true);
       if (!saveImport && !semesterId && phoneConnected()) {
         setBusy(false);
         await syncPhone(!!schoolPause()?.verify);
@@ -278,7 +280,7 @@ export const syncTools = String.raw`
       ];
       state.currentWeek = b.term?.currentWeek;
       resetExamCheck(data.examScope);
-      if (key === 'both' && examsUpdated && previous?.length && prefs.watchExams) {
+      if (!saveImport && key === 'both' && examsUpdated && previous?.length && prefs.watchExams) {
         examCheck.changes = examDiff(previous.map(toExam), state.exams.map(toExam));
         examCheck.checked = Date.now();
         examCheck.applied = true;
@@ -298,7 +300,7 @@ export const syncTools = String.raw`
       stamps.schedule = b.cacheStatus?.scheduleSyncedAt;
       stamps.exams = b.cacheStatus?.examsSyncedAt;
       if (saveImport && !$('problem').hidden && $('problem').textContent.includes('HTTP 202')) {
-        if ($('problem').querySelector('.phone-academic-help')) $('problem').hidden = true;
+        if (key === 'both' || $('problem').querySelector('.phone-academic-help')) $('problem').hidden = true;
         else $('problem').textContent = '在线同步未完成。' + (key === 'schedule' ? '课表' : '考表') + '已从教务网页导入。';
       }
       showUpdates();

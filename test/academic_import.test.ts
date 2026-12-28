@@ -7,6 +7,7 @@ import { AppError } from '../src/core/errors.js';
 import { SafeHttpClient } from '../src/core/http.js';
 import { toWebVpnUrl } from '../src/core/webvpn.js';
 import { currentAcademic } from '../src/modules/terms.js';
+import { exportAcademicSnapshot } from '../src/ui/academicSnapshot.js';
 import { importAcademic } from '../src/ui/academicImport.js';
 import { startUiServer, type UiServerDeps } from '../src/ui/server.js';
 
@@ -104,6 +105,67 @@ function local() {
     importAcademic(deps, Buffer.from(JSON.stringify({ owner: user, html: source, kind, confirm })));
   return { run, deps, current: () => cache };
 }
+
+function pairFixture() {
+  const { run, current } = local();
+  run('schedule', html, run('schedule', html).preview);
+  run('1', exam, run('1', exam).preview);
+  const source = current();
+  source.exams!.examType = 'all';
+  source.schedule!.syncedAt = 1000;
+  source.exams!.syncedAt = 2000;
+  source.academicSync = { route: 'direct', enabled: true };
+  return source;
+}
+
+it('imports an encrypted schedule and exams together only after preview, keeping original dates and destination settings', () => {
+  const source = pairFixture();
+  const { deps, current } = local();
+  const dest = current();
+  dest.academicSync = { route: 'webvpn', enabled: false };
+  const snapshot = exportAcademicSnapshot(source);
+  assert.doesNotMatch(snapshot.file, /fixture|示例教室|课程乙/);
+  const submit = (confirm?: string) =>
+    importAcademic(deps, Buffer.from(JSON.stringify({ kind: 'snapshot', owner, ...snapshot, confirm })));
+  const preview = submit();
+  assert.equal(preview.rows?.length, 2);
+  assert.equal(preview.previous, 0);
+  assert.equal(current(), dest);
+  dest.academicSync.enabled = true;
+  assert.throws(() => submit(preview.preview), /变动/);
+  assert.equal(current(), dest);
+  assert.equal(submit(submit().preview).saved, true);
+  assert.deepEqual(current().schedule, source.schedule);
+  assert.deepEqual(current().exams, source.exams);
+  assert.deepEqual(current().academicSync, dest.academicSync);
+  assert.ok(!JSON.stringify(current()).includes(snapshot.code));
+});
+
+it('rejects wrong codes, other accounts or terms, invalid rows and outdated backups without writing either table', () => {
+  const source = pairFixture();
+  const { deps, current } = local();
+  const dest = current();
+  const submit = (pair: { file: string; code: string }) =>
+    importAcademic(deps, Buffer.from(JSON.stringify({ kind: 'snapshot', owner, ...pair })));
+  const pack = exportAcademicSnapshot(source);
+  assert.throws(() => submit({ ...pack, code: 'not-a-code' }), /导入码/);
+  assert.throws(() => submit({ ...pack, file: pack.file.slice(1) }), /无法打开/);
+  assert.throws(() => submit({ ...pack, code: exportAcademicSnapshot(source).code }), /无法打开/);
+  assert.throws(() => submit(exportAcademicSnapshot({ ...source, principal: 'different' })), /账号/);
+  const schedule = source.schedule!;
+  assert.throws(() => submit(exportAcademicSnapshot({ ...source, schedule: {
+    ...schedule, semesterLabel: '2026-2027-2',
+  } })), /学期/);
+  const exams = source.exams!;
+  assert.throws(() => exportAcademicSnapshot({ ...source, exams: { ...exams, examType: '1' } }), /完整/);
+  assert.throws(() => exportAcademicSnapshot({ ...source, exams: { ...exams, exams: [] } }), /完整/);
+  exams.exams[0]!.date = '2024-01-01';
+  assert.throws(() => submit(exportAcademicSnapshot(source)), /未写入/);
+  dest.schedule!.syncedAt = schedule.syncedAt + 1;
+  assert.throws(() => submit(pack), /更新记录/);
+  assert.equal(current(), dest);
+  assert.equal(current().exams, undefined);
+});
 
 it('preserves disjoint weeks from the rendered timetable on a phone', () => {
   const { run, current } = local();

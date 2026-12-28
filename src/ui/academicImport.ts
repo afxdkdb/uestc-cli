@@ -5,6 +5,7 @@ import { parseIsoDate } from '../core/ics.js';
 import { parseEamsExams, parseEamsSchedule, updateAcademic } from '../modules/eams.js';
 import { examDay } from '../modules/examData.js';
 import { labelOf } from '../modules/terms.js';
+import { readAcademicSnapshot } from './academicSnapshot.js';
 import type { UiServerDeps } from './server.js';
 
 export const IMPORT_LIMIT = 512 * 1024;
@@ -41,8 +42,9 @@ export function importAcademic(deps: UiServerDeps, body: Buffer) {
   } catch {
     throw new AppError('input', '无法读取导入内容');
   }
-  const { kind, html, owner, confirm } = input ?? {};
-  if (typeof html !== 'string' || !html || typeof kind !== 'string' || !/^(schedule|[1-4])$/.test(kind))
+  const { kind, owner, confirm } = input ?? {};
+  const source = kind === 'snapshot' ? input.file : input?.html;
+  if (typeof source !== 'string' || !source || typeof kind !== 'string' || !/^(schedule|snapshot|[1-4])$/.test(kind))
     throw new AppError('input', '请选择课表或一种考试类型，粘贴表格或选择 HTML 文件。');
   const principal = deps.auth.getPrincipal();
   if (!principal || owner !== 'uestc-campus-v1-' + createHash('sha256').update(principal).digest('base64'))
@@ -64,9 +66,18 @@ export function importAcademic(deps: UiServerDeps, body: Buffer) {
   let previous = 0,
     retained = 0;
   let rows: string[][];
-  if (kind === 'schedule') {
-    const courses = parseEamsSchedule(html);
-    const activities = html.match(/activity\s*=\s*new\s+TaskActivity\s*\(/g)?.length ?? 0;
+  if (kind === 'snapshot') {
+    const pair = readAcademicSnapshot(source, input.code, principal, semesterLabel, term, knownId || undefined, cache);
+    previous = pair.previous;
+    patch.schedule = pair.schedule;
+    patch.exams = pair.exams;
+    rows = [
+      ...pair.schedule.courses.map(c => ['课表', c.courseName, c.weeksText, c.room]),
+      ...pair.exams.exams.map(e => ['考表', e.courseName, e.date + ' ' + e.timeRange, e.address]),
+    ];
+  } else if (kind === 'schedule') {
+    const courses = parseEamsSchedule(source);
+    const activities = source.match(/activity\s*=\s*new\s+TaskActivity\s*\(/g)?.length ?? 0;
     if (
       !courses.length ||
       (activities > 0 && activities !== courses.length) ||
@@ -87,7 +98,7 @@ export function importAcademic(deps: UiServerDeps, body: Buffer) {
       c.room,
     ]);
   } else {
-    const exams = examRows(html, Number(kind), term.startDate, term.totalWeeks);
+    const exams = examRows(source, Number(kind), term.startDate, term.totalWeeks);
     const prior = [cache.exams, ...(cache.papers || [])].find(
       (e) => e && (e.semesterId === semesterId || e.semesterId === semesterLabel)
     );
@@ -104,9 +115,18 @@ export function importAcademic(deps: UiServerDeps, body: Buffer) {
     rows = exams.map((e) => [e.courseName, e.date, e.timeRange, [e.address, e.seat].filter(Boolean).join(' · ')]);
   }
   const preview = createHash('sha256')
-    .update(JSON.stringify([principal, semesterId, semesterLabel, cache, kind, html]))
+    .update(JSON.stringify([principal, semesterId, semesterLabel, cache, kind, source]))
     .digest('hex');
-  if (confirm === undefined) return { preview, semesterLabel, previous, retained, rows };
+  if (confirm === undefined) {
+    const pair = kind === 'snapshot';
+    return {
+      preview, semesterLabel, previous, retained, rows,
+      courses: pair ? patch.schedule?.courses.length : undefined,
+      exams: pair ? patch.exams?.exams.length : undefined,
+      scheduleAt: pair ? patch.schedule?.syncedAt : undefined,
+      examsAt: pair ? patch.exams?.syncedAt : undefined,
+    };
+  }
   if (confirm !== preview) throw new AppError('input', '账号、内容或本地数据已变动，请重新预览。');
   deps.auth.store.saveAcademicCache(updateAcademic(cache, patch));
   return { saved: true, count: rows.length };
