@@ -213,17 +213,19 @@ it('applies a tray revision atomically and reloads each web snapshot only on a n
   };
   const state = {
     hasTray: true, windowTag: ' [demo]', academic: { autoSync: true },
-    currentWeek: 15, selectedWeek: 15, brief, courses: [old], exams: [],
+    currentWeek: 15, selectedWeek: 15, brief, courses: [old], exams: [], scheduleTerms: [] as { label: string }[],
   };
   const route = { autoSync: true, completedAt: 0, scheduleAt: 20, examsAt: 0 };
   const data = () => ({
     brief: { ...brief, term, dayOfWeek: 4, tomorrowWeek: 16, todayClasses: [fresh], tomorrowClasses: [],
       cacheStatus: { semesterId: '42', scheduleSyncedAt: route.scheduleAt, examsSyncedAt: route.examsAt } },
     courses: [fresh], exams: [{ status: '作废' }], academic: route,
+    scheduleTerms: [{ label: '2024-2025-2', id: '41', courses: [old] }],
   });
   let reads = 0;
   const noop = () => {};
   const context = {
+    termHelp: { hidden: false },
     state, __uestcClient: examData, busy: false, prefs: {}, pendingMessageReads: new Set(), stamps: { schedule: 10, exams: 0 },
     document: { hidden: false, querySelector: () => null }, $: () => ({ open: false }), modal: { open: false },
     desktopTimer: 0, desktopSeq: 0, seenRevision: 0, lastMinute: '', clearTimeout: noop, setTimeout: noop,
@@ -242,6 +244,8 @@ it('applies a tray revision atomically and reloads each web snapshot only on a n
   await api.desktopPoll();
   assert.equal(context.seenRevision, 1);
   assert.equal(state.courses[0]?.courseName, '调课后');
+  assert.equal(state.scheduleTerms[0]?.label, '2024-2025-2');
+  assert.equal(context.termHelp.hidden, true);
   assert.equal(brief.todayClasses[0]?.courseName, '调课后');
   assert.equal(brief.tomorrowClasses.length, 0);
   assert.equal(brief.tomorrowWeek, 16);

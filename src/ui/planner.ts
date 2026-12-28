@@ -4,27 +4,38 @@ export const planner = String.raw`
   ${taskActions}
   const when = (day, time) => Date.parse(day + 'T' + time + ':00+08:00');
   const periodStart = (i) => PERIODS[i - 1]?.[1];
+  // The agenda spans every known term. Other features (reminders, assistant,
+  // today's cards) retain their current-term scope.
+  let agendaIndex = [];
+  function addTermEvents(out, term) {
+    const start = term.calendar?.startDate;
+    if (!start) return;
+    const seen = new Set();
+    for (const c of term.courses || []) {
+      for (const w of c.weeks || []) {
+        if (!Number.isInteger(w) || w < 1 || w > (term.calendar.totalWeeks || 30)) continue;
+        for (const s of c.slots || []) {
+          if (!periodStart(s.startSection) || !periodStart(s.endSection) ||
+              !Number.isInteger(s.dayOfWeek) || s.dayOfWeek < 1 || s.dayOfWeek > 7) continue;
+          const key = JSON.stringify([occurrence(c, w, s), c.courseName, c.room, c.teacher]);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push({
+            kind: '课程', termKey:term.key, week:w,
+            name: c.courseName, place:c.room, teacher:c.teacher,
+            date: dayShift(start, 7 * (w - 1) + s.dayOfWeek - 1),
+            from: periodStart(s.startSection),
+            to: clock(minute(periodStart(s.endSection)) + 45),
+          });
+        }
+      }
+    }
+  }
   function makeIndex() {
     if (typeof renderExamTrack === 'function') renderExamTrack();
-    const start = state.brief.term?.startDate;
+    rebuildBooks();
     index = [];
-    if (start)
-      for (const c of state.courses) {
-        for (const w of c.weeks || [])
-          for (const s of c.slots || []) {
-            if (!periodStart(s.startSection) || !periodStart(s.endSection)) continue;
-            index.push({
-              kind: '课程',
-              name: c.courseName,
-              place: c.room,
-              teacher: c.teacher,
-              date: dayShift(start, 7 * (w - 1) + s.dayOfWeek - 1),
-              from: periodStart(s.startSection),
-              to: clock(minute(periodStart(s.endSection)) + 45),
-              week: w,
-            });
-          }
-      }
+    for (const t of books) if (t.current) addTermEvents(index, t);
     for (const e of state.exams) {
       const row = termExam(e, nowDay, nowTime);
       if (row.day)
@@ -39,9 +50,13 @@ export const planner = String.raw`
         });
     }
     index.push(...(prefs.tasks || []));
-    index.sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from));
+    const byTime = (a, b) => (a.date + a.from).localeCompare(b.date + b.from);
+    index.sort(byTime);
+    agendaIndex = index.slice();
+    for (const t of books) if (!t.current && t.saved) addTermEvents(agendaIndex, t);
+    agendaIndex.sort(byTime);
     const active = [];
-    for (const e of index) {
+    for (const e of agendaIndex) {
       e.conflict = false;
       if (e.done || !e.from || !e.to) continue;
       for (let i = active.length - 1; i >= 0; i--) {
@@ -203,7 +218,7 @@ export const planner = String.raw`
     const first = anchor.slice(0, 7) + '-01';
     const next = dayShift(first, 32).slice(0, 7) + '-01';
     const byDay = new Map();
-    for (const e of index) {
+    for (const e of agendaIndex) {
       if (e.date < first || e.date >= next) continue;
       if (!byDay.has(e.date)) byDay.set(e.date, []);
       byDay.get(e.date).push(e);
@@ -262,7 +277,7 @@ export const planner = String.raw`
   function agendaEmpty(end, choose) {
     const empty = box('agenda-empty');
     const art = $('agendaArt').content.cloneNode(true);
-    const next = index.find(e => !e.done && e.date >= end);
+    const next = agendaIndex.find(e => !e.done && e.date >= end);
     empty.append(art, node('strong', {day:'这一天还没有安排',week:'这一周还没有安排',month:'这个月还没有安排'}[period]),
       node('span', '可以添加一条日程，或换个日期看看。'));
     if (next) {
@@ -278,7 +293,7 @@ export const planner = String.raw`
     anchor = anchor || nowDay;
     const start = period === 'day' ? anchor : period === 'week' ? dayShift(anchor, -weekDay(anchor)) : anchor.slice(0, 7) + '-01';
     const end = period === 'month' ? dayShift(start, 32).slice(0, 7) + '-01' : dayShift(start, period === 'day' ? 1 : 7);
-    const rows = index.filter(e => e.date >= start && e.date < end);
+    const rows = agendaIndex.filter(e => e.date >= start && e.date < end);
     const choose = (date, mode, selector) => {
       const previous = period;
       anchor = date;
@@ -316,7 +331,7 @@ export const planner = String.raw`
     const heading = main.querySelector('h2');
     const add = btn('＋ 添加日程', () => editTask(), 'primary agenda-add');
     const head = box('agenda-head', heading, download, add);
-    const tasks = index.filter(e => e.id && e.date === nowDay);
+    const tasks = agendaIndex.filter(e => e.id && e.date === nowDay);
     const done = tasks.filter(e => e.done).length;
     const todo = planButton('待办中心', 'tasks', () => open('todos'), 'agenda-todos');
     todo.append(node('span', tasks.length ? '今日完成 ' + done + ' / ' + tasks.length : '今日暂无待办'), icon('right'));
@@ -333,7 +348,7 @@ export const planner = String.raw`
     const tools = box('agenda-tools', nav, today, modes);
     const section = box('agenda-board');
     body.append(box('agenda-aside', calendar, todo), tools, section);
-    main.append(head, body);
+    main.append(head, agendaTerms(choose), body);
     if (!state.brief.term?.startDate && state.courses.length) section.append(help('缺少学期起始日期，暂不排列课程。'));
     if (period === 'week') {
       const strip = box('agenda-week');
@@ -374,6 +389,7 @@ export const planner = String.raw`
         );
       const info = box('agenda-copy', node('strong', e.name));
       const meta = box('agenda-meta', node('span', e.kind, 'agenda-type'));
+      if (e.termKey && e.termKey !== state.calendarLabel) meta.append(node('span', termTitle(e.termKey) + ' · 第 ' + e.week + ' 周'));
       if (e.place) meta.append(box('agenda-place', icon('pin'), e.place));
       if (e.done) meta.append(node('span', '已完成', 'agenda-done'));
       if(e.priority==='high')meta.append(node('span','重要','desk-warn'));
@@ -392,7 +408,7 @@ export const planner = String.raw`
       list.append(row);
     }
     if (period === 'day' && rows.length > 0 && rows.length <= 2) {
-      const next = index.find(e => !e.done && e.date >= end);
+      const next = agendaIndex.find(e => !e.done && e.date >= end);
       if (next) {
         const jump = planButton('下一项', 'calendar', () => choose(next.date, 'day'), 'agenda-next');
         jump.append(node('span', shortDay(next.date) + ' ' + (next.from || '')), node('strong', next.name), icon('right'));

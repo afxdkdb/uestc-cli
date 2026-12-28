@@ -7,7 +7,7 @@ export const timetableView = `
     wrap.style.setProperty('--tt-top', top + 'px');
   }
   const timetableObserver = new ResizeObserver(fitTimetable);
-  for (const node of document.querySelectorAll('.topbar, .hero, #loginBar, #problem, #dayChanged, .weekbar, .plan-actions, #courseDrawer')) {
+  for (const node of document.querySelectorAll('.topbar, .hero, #loginBar, #problem, #dayChanged, .weekbar, .term-toolbar, .term-help, .plan-actions, #courseDrawer')) {
     timetableObserver.observe(node);
   }
   window.addEventListener('resize', fitTimetable);
@@ -24,7 +24,7 @@ export const timetableView = `
     $('btnNextWeek').disabled = week >= (desk?.weekLimit() || state.maxWeek);
     $('btnThisWeek').disabled = !!archive || !state.currentWeek || week === state.currentWeek;
     const isCurWeek = !archive && state.currentWeek !== null && week === state.currentWeek;
-    document.getElementById('weekIndicator').textContent = (archive ? archive.label + ' · ' : '') + '第 ' + week + ' 周' + (isCurWeek ? '（本周）' : '');
+    document.getElementById('weekIndicator').textContent = '第 ' + week + ' 周' + (isCurWeek ? '（本周）' : '');
     const wrap = document.getElementById('ttContainer');
     clear(wrap);
     if(desk?.alternateTable(courses,week))return;

@@ -1,3 +1,5 @@
+import { termPicker } from './termPicker.js';
+
 export const coursePlan = String.raw`
   let original = [],
     archive = null,
@@ -10,19 +12,22 @@ export const coursePlan = String.raw`
   const additions = () => prefs.lessons?.[currentTerm()] || [];
   const occurrence = (c, w, s) =>
     [c.courseId || c.courseName, w, s.dayOfWeek, s.startSection, s.endSection].join('|');
-  function applyLessons(courses) {
-    if (courses) original = courses;
-    archive = null;
-    const changes = additions();
-    state.courses = original
+  function withAdjustments(raw, changes) {
+    if (!changes.length) return raw;
+    return raw
       .flatMap((c) => {
-        if (!changes.length) return [c];
         return c.slots.flatMap((s) => {
           const weeks = c.weeks.filter((w) => !changes.some((ch) => ch.remove === occurrence(c, w, s)));
           return weeks.length ? [{ ...c, weeks, weeksText: weeks.join(','), slots: [s] }] : [];
         });
       })
       .concat(changes.filter((c) => c.slots));
+  }
+  function applyLessons(courses) {
+    if (courses) original = courses;
+    archive = null;
+    const changes = additions();
+    state.courses = withAdjustments(original, changes);
     const b = state.brief;
     if (changes.length || !courses) {
       const rows = (w, d) =>
@@ -204,7 +209,7 @@ export const coursePlan = String.raw`
     );
     if (!archive && currentTerm()) main.append(editLesson(current));
     else if (!archive) main.append(help('请先设置校历或同步学期课表。'));
-    for (const [i, r] of additions().entries()) {
+    for (const [i, r] of (archive ? [] : additions()).entries()) {
       main.append(
         line(
           r.courseName || '停课',
@@ -240,38 +245,14 @@ export const coursePlan = String.raw`
           })
         )
       );
-    main.append(node('h3', '查看其他学期'), help('只切换周课表，今天的日程和提醒保持当前学期。'));
-    const list = select([['', '本学期']], '', '课表学期');
-    const viewTerm = btn('查看课表', async () => {
-      const seq = fetchId;
-      try {
-        const term = list.value;
-        const rows = term ? await get('week', { term }) : null;
-        if (seq !== fetchId) return;
-        archive = rows ? { ...rows, label: list.selectedOptions[0].text } : null;
-        state.selectedWeek = archive ? 1 : state.currentWeek || 1;
-        modal.close();
-        navigate('schedule');
-        renderTimetable();
-      } catch (e) {
-        notifyUI(e.message);
-      }
-    });
-    main.append(flex(list, viewTerm));
-    const account = owner;
-    Promise.resolve(termList.length ? termList : get('terms'))
-      .then((rows) => {
-        if (!list.isConnected || owner !== account || !Array.isArray(rows)) return;
-        termList = rows;
-        for (const t of rows)
-          if (t.id !== currentTerm()) list.append(el('option', { value: t.id, text: termTitle(t.label) }));
-      })
-      .catch(() => list.after(help('暂时无法读取学期列表')));
+    main.append(help('在课表顶部选择学期，各学期按校历排入日程。'));
   };
+  ${termPicker}
   function scheduleView() {
+    paintTerm();
     return archive;
   }
-  const weekLimit = () => (archive ? Math.max(20, ...archive.courses.flatMap((c) => c.weeks)) : state.maxWeek);
+  const weekLimit = () => archive ? archive.calendar?.totalWeeks || Math.max(20, ...archive.courses.flatMap(c => c.weeks)) : state.maxWeek;
 
   function pngWeek() {
     const courses = archive?.courses || state.courses;
@@ -288,7 +269,7 @@ export const coursePlan = String.raw`
       ctx.fillText(s, x, y, width);
     }
     draw(70, 120, '成电校园    /    第 ' + week + ' 周', 67, '#363377', 1400);
-    draw(1760, 120, archive?.label || termTitle(state.calendarLabel || '本学期'), 41, '#545174', 680);
+    draw(1760, 120, archive ? termName(archive) : termTitle(state.calendarLabel || '本学期'), 41, '#545174', 680);
     const x0 = 185,
       y0 = 275,
       w = 326,
@@ -353,11 +334,7 @@ export const coursePlan = String.raw`
   }
   $('btnCoursePlan').onclick = () => open('lessons');
   $('btnWeekPng').onclick = pngWeek;
-  $('backCurrent').onclick = () => {
-    archive = null;
-    state.selectedWeek = state.currentWeek || 1;
-    renderTimetable();
-  };
+  $('backCurrent').onclick = () => viewTable(books.find(t => t.current));
   function adjustButton(drawer, c, day, startSection, endSection) {
     drawer.append(btn('课程档案', () => open('dossier', c)));
     if (!archive && currentTerm() && !String(c.courseId).startsWith('local-'))
