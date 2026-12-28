@@ -201,6 +201,31 @@ export const roomFinder = String.raw`
         out.append(empty);
         return;
       }
+      const floors=new Map();
+      for(const row of list){
+        if(availability(row))continue;
+        const m=clean(row.name).match(/^(.*?)([1-9]\d?)\d{2}[A-Z]?$/);
+        if(!m || !m[1])continue;
+        const label=m[1]+' · '+m[2]+' 楼';
+        if(!floors.has(label))floors.set(label,[]);
+        floors.get(label).push(row);
+      }
+      if(floors.size>1){
+        const group=box('room-floors');
+        const info=el('details',{className:'rf-floor-summary'},[node('summary','按楼层查看 · '+floors.size+' 个楼层'),group,
+          help('按教室编号推测楼层，仅统计当前结果中未标为占用或待核实的教室，实际开放请现场确认。')]);
+        const names=node('p','','desk-help');
+        const sorted=[...floors].sort((a,b)=>b[1].length-a[1].length);
+        for(const [k,values] of sorted){
+          const b=btn(k+' · '+values.length+' 间',()=>{
+            for(const child of group.children)child.setAttribute('aria-pressed',String(child===b));
+            names.textContent=values.map(v=>v.name).join('、');
+          });
+          group.append(b);
+        }
+        info.append(names);
+        out.append(info);
+      }
       const pages = Math.ceil(list.length/pageSize);
       page = Math.min(page,pages);
       if(pages>1){

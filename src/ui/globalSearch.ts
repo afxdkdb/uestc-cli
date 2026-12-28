@@ -10,18 +10,22 @@ export const globalSearch = String.raw`
       groups.get(kind).push(item);
     }
     const includes = (...values)=>match(values.join(' '),query);
-    for (const c of state.courses) {
-      if (!includes(c.courseName,c.courseId,c.courseCode,c.teacher,c.room)) continue;
-      const {week} = findLesson(c);
-      const note = ['课表 · 第 '+week+' 周',c.teacher,c.room,c.weeksText].filter(Boolean).join(' · ');
-      add('课程',{title:c.courseName,note,glyph:'book',tone:'blue',go:()=>locateLesson(c)});
+    const seen = new Set();
+    for (const term of books) for (const c of term.courses || []) {
+      if (!includes(c.courseName,c.courseId,c.courseCode,c.teacher,c.room,term.key,termName(term))) continue;
+      const identity = JSON.stringify([term.key,c.courseId,c.courseName,c.room,c.teacher,c.slots,c.weeks]);
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+      const {week} = findLesson(c,term);
+      const note = [termName(term),'第 '+week+' 周',c.teacher,c.room,c.weeksText].filter(Boolean).join(' · ');
+      add('课程',{title:c.courseName,note,glyph:'book',tone:'blue',go:()=>locateLesson(c,term)});
     }
     for (const r of gradeStatus) {
       if (!includes(r.courseName,r.courseCode)) continue;
       const note = '成绩 · '+r.semester+' · '+(layout.private?'已隐藏':mark(r));
       add('成绩',{title:r.courseName,note,glyph:'cap',tone:'purple',go:()=>open('grade',r.courseName)});
     }
-    for (const e of index) {
+    for (const e of planningRows()) {
       if (e.kind==='课程' && !match(e.date,query)) continue;
       if (!includes(e.name,e.place,e.teacher,e.date)) continue;
       const note = [e.kind,e.date,e.from,e.place].filter(Boolean).join(' · ');

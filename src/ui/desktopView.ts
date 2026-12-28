@@ -165,6 +165,56 @@ export const desktopView = String.raw`
       row
     );
   }
+  // This device only. Never copy the privacy flag, personal information or
+  // authentication options into a workspace layout.
+  const smallScreen=matchMedia('(max-width: 720px)');
+  const screenSlot=()=>smallScreen.matches?'phone':'desktop';
+  const viewFields=['sections','fold','full','order','hidden','sizes','side','density','columns','foldHero','quick','hide','pinned','phoneTabs'];
+  const shelfKey='uestc-view-profiles-v1';
+  function viewSettings(source){
+    return JSON.parse(JSON.stringify(Object.fromEntries(viewFields.filter(k=>source?.[k]!==undefined).map(k=>[k,source[k]]))));
+  }
+  function keepView(){
+    const saved=read(shelfKey,{});
+    if(saved?.auto===true)store(shelfKey,{...saved,[screenSlot()]:{...viewSettings(layout),sections:sectionOrder().slice()}});
+  }
+  function restoreView(slot,initial=false){
+    const saved=read(shelfKey,{});
+    if(initial && !saved?.auto)return;
+    const selected=saved?.[slot];
+    if(!selected || !Array.isArray(selected.sections) || selected.sections.length!==4 ||
+      new Set(selected.sections).size!==4 || !selected.sections.every(n=>[0,1,2,3].includes(n)))return;
+    for(const key of viewFields)delete layout[key];
+    Object.assign(layout,viewSettings(selected));
+  }
+  restoreView(screenSlot(),true);
+  smallScreen.addEventListener('change',()=>{
+    if(!read(shelfKey,{})?.auto)return;
+    restoreView(screenSlot());
+    saveAppearance();
+    if(view==='settings')redraw();
+  });
+  function viewControls(){
+    const initial=read(shelfKey,{});
+    const check=inp('checkbox','');
+    check.checked=initial?.auto===true;
+    const snapshot=()=>({...viewSettings(layout),sections:sectionOrder().slice()});
+    check.onchange=()=>{
+      const old=read(shelfKey,{});
+      const data={phone:snapshot(),desktop:snapshot(),...old,auto:check.checked,[screenSlot()]:snapshot()};
+      if(!store(shelfKey,data))check.checked=!check.checked;
+    };
+    const pick=select([['first','方案一'],['second','方案二'],['third','方案三']],'first','自定义布局槽位');
+    const note=el('small',{role:'status'});
+    return box('workspace-profiles',node('strong','我的工作台'),
+      label('在本机分别记住窄屏和宽屏布局',check),
+      flex(pick,btn('保存当前布局',()=>{
+        if(store(shelfKey,{...read(shelfKey,{}),[pick.value]:snapshot()}))note.textContent='已保存到'+pick.selectedOptions[0].text;
+      }),btn('应用布局',()=>{
+        if(!read(shelfKey,{})[pick.value]){note.textContent='这里还没有保存的布局。';return;}
+        restoreView(pick.value);saveAppearance();redraw();notifyUI('已应用工作台布局');
+      })),note,help('包含首页卡片、快捷入口和导航。隐私模式与账号设置不受影响。'));
+  }
   function templateControls() {
     const side = select(
       [
@@ -188,16 +238,24 @@ export const desktopView = String.raw`
       layout.density = kind === 'compact' ? 'compact' : 'regular';
       layout.foldHero = kind === 'compact';
       layout.columns = kind === 'compact' ? 3 : 2;
+      layout.hidden=[];
+      if(kind==='learn'){layout.full=[0];layout.fold=[2];layout.order=[2,3,0,1];}
+      if(kind==='life'){layout.sections=[2,3,0,1];layout.full=[2];layout.order=[1,0,3,2];}
+      if(kind==='minimal'){layout.fold=[1,2,3];layout.full=[0];layout.hidden=[0,1,3];layout.foldHero=true;}
       saveAppearance();
       redraw();
     };
     return box(
       'desk-box',
+      viewControls(),
       node('strong', '工作区预设'),
       flex(
         btn('日常', () => preset('daily')),
         btn('考试周', () => preset('exam')),
         btn('通勤', () => preset('travel')),
+        btn('学习',()=>preset('learn')),
+        btn('生活',()=>preset('life')),
+        btn('极简',()=>preset('minimal')),
         btn('三列紧凑', () => preset('compact')),
         label('宽屏导航', side)
       ),

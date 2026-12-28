@@ -59,7 +59,7 @@ export const campusPlus = String.raw`
   }
   function nextTravel(row) {
     const campus = place => /清水河/.test(place) ? 'sh-qsh' : /沙河/.test(place) ? 'qsh-sh' : prefs.destinations?.['r:'+place];
-    const before = index.filter(t => t !== row && !t.done && t.date === row.date && t.to && t.from &&
+    const before = planningRows().filter(t => t !== row && !t.done && t.date === row.date && t.to && t.from &&
       t.from < row.from && ['课程','考试'].includes(t.kind)).at(-1);
     const origin = before ? campus(before.place) : prefs.fromCampus;
     const dest = campus(row.place);
@@ -83,14 +83,14 @@ export const campusPlus = String.raw`
     panel.append(help('对照最近两周的变化和当前课表，班车按内置时刻估算。'+updatesQuality()));
     if (!changes.length) panel.append(help('暂无未读的课表或考表变化。'));
     for (const change of changes) {
-      const row = index.find(r => r.name === change.title && r.kind === (change.kind === '考表' ? '考试':'课程') &&
+      const row = planningRows().find(r => r.name === change.title && r.kind === (change.kind === '考表' ? '考试':'课程') &&
         r.date+(r.from || '23:59') >= nowDay+nowTime);
       const block = box('plus-group',node('strong',change.title),help(fmt(change.at)+' · '+change.note));
       if (!row?.from || !row.to || /未列出|已移除/.test(change.note)) {
         block.append(help('请核对原安排及相关提醒。'),btn('查看日程',()=>open('plan')));
       } else {
-        const clash = index.filter(t=>t!==row && t.date===row.date && !t.done && t.from && t.from<row.to && t.to>row.from);
-        const late = row.examId ? index.filter(t=>t.exam===row.examId && !t.done && t.date+t.to>row.date+row.from) : [];
+        const clash = planningRows().filter(t=>t!==row && t.date===row.date && !t.done && t.from && t.from<row.to && t.to>row.from);
+        const late = row.examId ? planningRows().filter(t=>t.exam===row.examId && !t.done && t.date+t.to>row.date+row.from) : [];
         block.append(line(row.date+' '+row.from+'–'+row.to+' · '+(row.place || '地点待定'), nextTravel(row)));
         for (const t of new Set([...clash,...late])) block.append(line(t.name, late.includes(t)?'复习晚于考试时间':'时间冲突 · '+t.from+'–'+t.to,
           t.id ? btn('编辑安排',()=>open('reviewTask',t)) : btn('查看日程',()=>open('plan'))));
@@ -110,10 +110,10 @@ export const campusPlus = String.raw`
     if (!mount) return;
     const focus = !!prefs.focusWeekOn && !layout.private;
     home.classList.toggle('plus-exam',focus);
-    const near = index.find(t=>t.kind==='考试' && t.date+(t.to || '23:59')>=nowDay+nowTime && t.date<=dayShift(nowDay,14));
+    const near = planningRows().find(t=>t.kind==='考试' && t.date+(t.to || '23:59')>=nowDay+nowTime && t.date<=dayShift(nowDay,14));
     const changed = impacts().length;
     const hour = +nowTime.slice(0,2);
-    const next = index.find(t=>!t.done && t.date===nowDay && t.from>nowTime && ['课程','考试'].includes(t.kind));
+    const next = planningRows().find(t=>!t.done && t.date===nowDay && t.from>nowTime && ['课程','考试'].includes(t.kind));
     const title = focus ? '考试周专注' : near && prefs.examMode!=='off' ? '考试临近' : hour<12 ? '今天的安排' : hour<18 ? '接下来的安排' : '今晚与明天';
     const actions = flex();
     if (changed) actions.append(btn('查看 '+changed+' 项变化',()=>open('impact'),'primary'));
@@ -123,11 +123,11 @@ export const campusPlus = String.raw`
     const tabs = [['availability',studyRoom?'自习协作中':'约自习'],['watch','生活预测'],['recap','年度报告']];
     for (const [k,v] of tabs) if (!focus || k==='availability') actions.append(btn(v,()=>open(k)));
     const note = focus ? (near ? near.name + ' · ' + near.date + ' ' + (near.from||'时间待定') : '请核对考表')
-      : hour >=18 ? '明天有 '+index.filter(t=>t.date===dayShift(nowDay,1) && t.kind==='课程').length+' 节已知课程'
+      : hour >=18 ? '明天有 '+planningRows().filter(t=>t.date===dayShift(nowDay,1) && t.kind==='课程').length+' 节已知课程'
       : next ? next.from+' · '+next.name : todoSummary();
     mount.replaceChildren(box('plus-top',box('',node('strong',title),node('small',note)),actions));
     if (focus) {
-      const tasks = index.filter(t=>t.kind==='复习' && t.date===nowDay);
+      const tasks = planningRows().filter(t=>t.kind==='复习' && t.date===nowDay);
       const done = tasks.filter(t=>t.done).length;
       const tick = btn('',()=>{open('revision');});
       function paintTimer() {

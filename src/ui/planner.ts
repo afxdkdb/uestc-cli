@@ -4,8 +4,7 @@ export const planner = String.raw`
   ${taskActions}
   const when = (day, time) => Date.parse(day + 'T' + time + ':00+08:00');
   const periodStart = (i) => PERIODS[i - 1]?.[1];
-  // The agenda spans every known term. Other features (reminders, assistant,
-  // today's cards) retain their current-term scope.
+  // Keep the active timetable separate from the all-term planning index.
   let agendaIndex = [];
   function addTermEvents(out, term) {
     const start = term.calendar?.startDate;
@@ -53,7 +52,20 @@ export const planner = String.raw`
     const byTime = (a, b) => (a.date + a.from).localeCompare(b.date + b.from);
     index.sort(byTime);
     agendaIndex = index.slice();
-    for (const t of books) if (!t.current && t.saved) addTermEvents(agendaIndex, t);
+    const knownPapers = new Set(state.exams.map(e=>oldExamKey(termExam(e,nowDay,nowTime))));
+    for (const t of books) {
+      if (t.current) continue;
+      if (t.saved) addTermEvents(agendaIndex,t);
+      for (const ex of t.papers || []) {
+        const row = termExam(ex, nowDay, nowTime);
+        if (!row.day || knownPapers.has(oldExamKey(row))) continue;
+        knownPapers.add(oldExamKey(row));
+        const id = JSON.stringify([t.key,examBase(row),oldExamKey(row)]);
+        agendaIndex.push({kind:'考试', termKey:t.key, name:ex.courseName,
+          examId:id,date:row.day,from:row.start,to:row.end,
+          place:[ex.address,ex.seat && '座位 '+ex.seat].filter(Boolean).join(' ')});
+      }
+    }
     agendaIndex.sort(byTime);
     const active = [];
     for (const e of agendaIndex) {
@@ -389,7 +401,7 @@ export const planner = String.raw`
         );
       const info = box('agenda-copy', node('strong', e.name));
       const meta = box('agenda-meta', node('span', e.kind, 'agenda-type'));
-      if (e.termKey && e.termKey !== state.calendarLabel) meta.append(node('span', termTitle(e.termKey) + ' · 第 ' + e.week + ' 周'));
+      if (e.termKey && e.termKey !== state.calendarLabel) meta.append(node('span', termTitle(e.termKey) + (e.week ? ' · 第 ' + e.week + ' 周' : '')));
       if (e.place) meta.append(box('agenda-place', icon('pin'), e.place));
       if (e.done) meta.append(node('span', '已完成', 'agenda-done'));
       if(e.priority==='high')meta.append(node('span','重要','desk-warn'));
@@ -446,7 +458,7 @@ export const planner = String.raw`
           { duration: 210, easing:'ease-out' });
     }
     dates.forEach((day, i) => {
-      const events = index.filter(e => e.date === day && !e.done && (!layout.private || !e.id));
+      const events = planningRows().filter(e => e.date === day && !e.done && (!layout.private || !e.id));
       const kind = events.some(e => e.kind === '考试') ? 'exam' : events.length ? 'lesson' : '';
       let control = rail.children[i];
       if (!control) {
@@ -465,7 +477,7 @@ export const planner = String.raw`
       preview.replaceChildren(first, btn('周课表', () => navigate('schedule')));
       return;
     }
-    const rows = index.filter(e => e.date === previewDay && !e.done && (!layout.private || !e.id));
+    const rows = planningRows().filter(e => e.date === previewDay && !e.done && (!layout.private || !e.id));
     preview.replaceChildren();
     if (!rows.length) preview.append(help('这一天暂无已记录的安排'));
     for (const e of rows) {
@@ -479,10 +491,10 @@ export const planner = String.raw`
     if (calendarView && termToday) renderTermExams();
     const strip = $('nowStrip'),
       t = state.brief.term;
-    const current = index.find(
+    const current = planningRows().find(
       (e) => e.kind === '课程' && e.date === nowDay && e.from <= nowTime && e.to > nowTime
     );
-    const next = index.find((e) => e.kind === '课程' && e.date + e.from > nowDay + nowTime);
+    const next = planningRows().find((e) => e.kind === '课程' && e.date + e.from > nowDay + nowTime);
     const left = index.filter((e) => e.kind === '课程' && e.date + e.to > nowDay + nowTime).length;
     const task = index.find((e) => e.id && !e.done && e.date + e.from >= nowDay + nowTime);
     const now = current ? current.name + ' · 上课中' : next ? '下一节 · ' + next.name : '暂无待上课程';

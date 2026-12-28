@@ -19,7 +19,7 @@ const hash = /^[A-Za-z0-9+/]{43}=$/;
 function check(ok: unknown): asserts ok {
   if (!ok) throw new AppError('input', '课程资料格式无效，请核实后重试。');
 }
-function material(item: Material) {
+export function material(item: Material) {
   check(typeof item?.name === 'string' && item.name.length > 0 && item.name.length <= 300 &&
     Array.isArray(item.passages) && item.passages.length && item.passages.length <= 6000);
   const passages: Passage[] = [];
@@ -48,8 +48,8 @@ function grades(book: Book, updates?: Book['marks']) {
   }
 }
 
-// Authenticated by desktopChannel.vault. The library has no preference snapshots,
-// migration payloads, external URLs or assistant context. Each write uses a revision
+// Authenticated by desktopChannel.vault. The library is separate from preferences
+// and only included in an explicitly selected device archive. Each write uses a revision
 // and sends one file or one quiz delta, independent of the size of other courses.
 export function courseLibrary(store: ConfigStore, principal: string, req: Change, deviceKey?: string) {
   const purpose = deviceKey ? 'courseVault' : 'courseLibrary';

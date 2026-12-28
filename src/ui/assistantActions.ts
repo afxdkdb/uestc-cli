@@ -48,10 +48,13 @@ ${assistantPlan}
       if(!slots.length)group.append(jump('自习室查询','room'));
     }
     if(/班车|校车/.test(q)) {
-      const next=index.find(t=>t.kind==='课程' && t.date+t.from>nowDay+nowTime && t.date>=date);
+      const next=planningRows().find(t=>t.kind==='课程' && t.date+t.from>nowDay+nowTime && t.date>=date);
       if(next)group.append(help(next.name+' · '+nextTravel(next)));
       group.append(btn('班车与通勤',()=>{if(active()){hide();navigate('bus','tripPlan');}}));
     }
+    if(/毕业|学分|培养方案/.test(q))group.append(jump('查看毕业要求','degree'));
+    if(/资料|错题|组卷|学习计划|知识库/.test(q))group.append(jump('课程知识库','knowledge'),jump('安排复习','revision'));
+    if(/电费|用电|消费|预算|充电/.test(q))group.append(jump('查看生活预测','watch'),jump('分析流水','bill'));
     if(/绩点|成绩/.test(q))group.append(jump('成绩与绩点','grade'),jump('学业规划','degree'));
     if(/通知|公告/.test(q)&&/截止|待办|加入|日程/.test(q)) {
       const detected=pendingNotices();

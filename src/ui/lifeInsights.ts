@@ -73,7 +73,7 @@ export const lifeInsights = String.raw`
     function refresh(submitted = false) {
       if (submitted) dirty = false;
       if (dirty || !prefs.fromCampus || (!submitted && results.contains(document.activeElement))) return;
-      const bookings = index.filter(
+      const bookings = planningRows().filter(
         r => r.kind === '课程' && r.date + r.from > nowDay + nowTime && r.date <= dayShift(nowDay,7)
       );
       const expanded = new Map([...results.children].map(day => [day.dataset.day, day.open]));

@@ -1,0 +1,10 @@
+{
+  "string": [
+    { "name": "shortcut_plan", "value": "校园日程" },
+    { "name": "shortcut_revision", "value": "考试安排" },
+    { "name": "shortcut_room", "value": "自习室查询" },
+    { "name": "agenda_name", "value": "下一项安排" },
+    { "name": "agenda_description", "value": "查看下一节课、下场考试和今日待办。请先在成电校园的手机提醒与隐私中允许显示详情。" },
+    { "name": "calendar_access", "value": "根据你的确认更新或清理本应用添加的课程和考试安排。" }
+  ]
+}

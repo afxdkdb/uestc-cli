@@ -1,3 +1,5 @@
+import { SHUTTLE_DEPARTURES } from './shuttleSchedule.js';
+export { SHUTTLE_DEPARTURES };
 import type { UestcAuth } from '../auth/idas.js';
 import { assertNotAntiBotChallenge, looksUnauthenticated, SUBSYSTEM_REGISTRY, type SubsystemManager, type SubsystemName } from '../auth/subsystem.js';
 import { CookieJar } from '../core/cookies.js';
@@ -195,17 +197,6 @@ function portalEntryUrl(raw: unknown): string | undefined {
       return url;
   }
 }
-
-export const SHUTTLE_DEPARTURES: Record<'qsh-sh' | 'sh-qsh', { weekday: string[]; weekend: string[] }> = {
-  'qsh-sh': {
-    weekday: ['07:10', '07:20', '07:30', '07:45', '08:00', '08:30', '10:20', '12:15', '13:30', '16:40', '17:40', '18:30', '20:30', '21:30'],
-    weekend: ['08:00', '09:30', '12:30', '16:30', '18:30', '21:00'],
-  },
-  'sh-qsh': {
-    weekday: ['07:10', '07:20', '07:30', '07:45', '09:30', '12:30', '13:30', '15:30', '17:30', '18:30', '20:00', '21:00'],
-    weekend: ['08:00', '10:00', '13:00', '17:00', '19:00', '21:00'],
-  },
-};
 
 export interface CampusCalendarTerm {
   academicYear: string;

@@ -7,7 +7,7 @@ export const timetableView = `
     wrap.style.setProperty('--tt-top', top + 'px');
   }
   const timetableObserver = new ResizeObserver(fitTimetable);
-  for (const node of document.querySelectorAll('.topbar, .hero, #loginBar, #problem, #dayChanged, .weekbar, .term-toolbar, .term-help, .plan-actions, #courseDrawer')) {
+  for (const node of document.querySelectorAll('.topbar, .hero, #loginBar, #problem, #dayChanged, .weekbar, .term-toolbar, .term-help, .term-library, .plan-actions, #courseDrawer')) {
     timetableObserver.observe(node);
   }
   window.addEventListener('resize', fitTimetable);

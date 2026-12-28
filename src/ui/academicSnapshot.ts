@@ -29,39 +29,48 @@ function tables({ schedule: s, exams: e }: Partial<Pair>, weeks: number): Pair {
   check(s && e && typeof s.semesterLabel === 'string' && /^\d{4}-\d{4}-[12]$/.test(s.semesterLabel));
   check(typeof s.semesterId === 'string' && s.semesterId === e.semesterId &&
     (/^\d{1,10}$/.test(s.semesterId) || s.semesterId === s.semesterLabel));
-  check(Array.isArray(s.courses) && s.courses.length && s.courses.length <= 250);
-  check(e.examType === 'all' && Array.isArray(e.exams) && e.exams.length && e.exams.length <= 600);
+  check(e.examType === 'all');
   const semesterId = s.semesterId;
   return {
     schedule: {
       semesterId, semesterLabel: s.semesterLabel, syncedAt: index(s.syncedAt, Date.now() + 300000),
-      courses: s.courses.map(c => {
-        check(c && Array.isArray(c.weeks) && c.weeks.length && c.weeks.length <= weeks);
-        check(Array.isArray(c.slots) && c.slots.length && c.slots.length <= 112);
-        return {
-          courseId: text(c.courseId), courseName: text(c.courseName, true), teacher: text(c.teacher),
-          room: text(c.room), weeksText: text(c.weeksText), weeks: c.weeks.map(w => index(w, weeks)),
-          slots: c.slots.map(slot => {
-            check(slot && slot.startSection <= slot.endSection);
-            return { dayOfWeek: index(slot.dayOfWeek, 7), startSection: index(slot.startSection, 16),
-              endSection: index(slot.endSection, 16) };
-          }),
-        };
-      }),
+      courses: pickCourses(s, weeks),
     },
     exams: {
       semesterId, examType: 'all', syncedAt: index(e.syncedAt, Date.now() + 300000),
-      exams: e.exams.map(x => {
-        check(x);
-        return {
-          ...(x.courseCode !== undefined ? { courseCode: text(x.courseCode) } : {}),
-          courseName: text(x.courseName, true), examType: index(x.examType, 4), examTypeName: text(x.examTypeName),
-          date: text(x.date, true), timeRange: text(x.timeRange), address: text(x.address),
-          seat: text(x.seat), status: text(x.status),
-        };
-      }),
+      exams: pickExams(e),
     },
   };
+}
+
+export function pickCourses(s: Schedule, weeks: number) {
+  check(Array.isArray(s.courses) && s.courses.length && s.courses.length <= 250);
+  return s.courses.map(c => {
+    check(c && Array.isArray(c.weeks) && c.weeks.length && c.weeks.length <= weeks);
+    check(Array.isArray(c.slots) && c.slots.length && c.slots.length <= 112);
+    return {
+      courseId: text(c.courseId), courseName: text(c.courseName, true), teacher: text(c.teacher),
+      room: text(c.room), weeksText: text(c.weeksText), weeks: c.weeks.map(w => index(w, weeks)),
+      slots: c.slots.map(slot => {
+        check(slot && slot.startSection <= slot.endSection);
+        return { dayOfWeek: index(slot.dayOfWeek, 7), startSection: index(slot.startSection, 16),
+          endSection: index(slot.endSection, 16) };
+      }),
+    };
+  });
+}
+
+export function pickExams(e: Exams) {
+  check(Array.isArray(e.exams) && e.exams.length && e.exams.length <= 600);
+  return e.exams.map(x => {
+    check(x);
+    return {
+      ...(x.courseCode !== undefined ? { courseCode: text(x.courseCode) } : {}),
+      courseName: text(x.courseName, true), examType: index(x.examType, 4), examTypeName: text(x.examTypeName),
+      date: text(x.date, true), timeRange: text(x.timeRange), address: text(x.address),
+      seat: text(x.seat), status: text(x.status),
+    };
+  });
 }
 
 export function exportAcademicSnapshot(cache: AcademicCacheStore) {

@@ -75,3 +75,15 @@ it('does not save unknown, empty, mismatched or cross-account semester reads', a
   await assert.rejects(pending,/切换/);
   assert.equal(f.cache(),before);
 });
+
+it('uses the latest all-type exam archive for its own semester only',()=>{
+  const paper={semesterId:'101',syncedAt:51,examType:'all',exams:[]};
+  const entries=scheduleLibrary({v:1,exams:paper,papers:[
+    {...paper,syncedAt:58,examType:'final'}, {...paper,syncedAt:55},
+    {...paper,semesterId:'39',syncedAt:60},
+  ]},terms);
+  assert.equal(entries.length,2);
+  assert.equal(entries[0]?.paperTime,undefined);
+  assert.equal(entries[1]?.paperTime,55);
+  assert.deepEqual(entries[1]?.papers,[]);
+});

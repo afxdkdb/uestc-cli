@@ -1,6 +1,14 @@
 export const knowledgeStyle=String.raw`
 .learn-page,.learn-list,.learn-rows,.learn-block {display:grid;align-content:start;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .learn-page{gap:18px}
+.learn-page label,.learn-tools label,.dossier-card label,.gd-goals label{min-width:0;max-width:100%}
+.learn-page label select,.gd-goals label select{min-width:0;flex:1 1 auto;text-overflow:ellipsis}
+.learn-block>label>select{width:0}
+.learn-page .learn-tools textarea{margin-block:10px}
+.dossier-card progress{width:100%;accent-color:var(--accent);height:8px}
+.dossier-card input[type=number]{width:90px}
+.dossier-card .desk-flex:has(input[type=number]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px}
+.dossier-card label:has(input[type=number]){display:flex;justify-content:space-between;align-items:center;gap:6px}
 .learn-page :is(p,summary,b,strong,small),.learn-list,.learn-block{overflow-wrap:anywhere;line-height:1.65}
 .learn-page .desk-help,.learn-page .learn-tools p,.learn-tools>p{white-space:pre-line;margin:0}
 .learn-page>div[hidden],.learn-page details[hidden]{display:none}

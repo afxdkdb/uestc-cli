@@ -253,4 +253,6 @@ export function graduationRoute(courses:PlanCourse[],options:RouteOptions){
   return {nodes,baseline,result,shifted};
 }
 
+export { estimateFinal, retakeImpact, auditGroups } from '../../modules/academicTools.js';
+export { reviewChapters, studySummary, answerEvidence, reviewLines, reviewMarkdown, reviewWord } from '../../modules/reviewStudio.js';
 export { readLearningFile, studyCards, markStudyCard } from '../../modules/learning.js';

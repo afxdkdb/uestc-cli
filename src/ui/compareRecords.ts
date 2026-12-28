@@ -4,7 +4,7 @@ export const compareRecords = String.raw`
     subjects:'学科',creditPlan:'学分规划',kinds:'分类',merchantRules:'商户规则',payments:'缴费记录',rooms:'自习室',
     destinations:'目的地',tags:'标签',requiredCredits:'要求学分',earnedCredits:'已获学分',budget:'预算',travel:'通勤时间',
     awayFrom:'离校日期',awayTo:'返校日期',awayLimit:'假期阈值',fromCampus:'出发校区',holiday:'假日',transit:'路程',
-    powerDays:'用电天数',feedStars:'消息星标',feedArchived:'归档标记',words:'订阅词',appearance:'外观',draft:'选课草稿'
+    powerDays:'用电天数',feedStars:'消息星标',feedArchived:'归档标记',words:'订阅词',appearance:'外观',draft:'选课草稿',goals:'成绩目标与学业自查'
   };
   function archiveValue(key,value) {
     if(key!=='tasks' || !Array.isArray(value))return value;

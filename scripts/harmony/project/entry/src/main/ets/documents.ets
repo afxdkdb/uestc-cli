@@ -18,6 +18,10 @@ export async function saveFile(data: string, context: common.UIAbilityContext): 
   if (bytes.byteLength > 8 * 1024 * 1024) return false;
   const options = new picker.DocumentSaveOptions();
   options.newFileNames = [filename];
+  // ArkUI DocumentSaveOptions uses suffixes, not MIME filters. The content
+  // is the original FileReader bytes for text/markdown or the Office archive.
+  if (filename === 'uestc-review.md') options.fileSuffixChoices = ['Markdown|.md'];
+  if (filename === 'uestc-review.docx') options.fileSuffixChoices = ['Word|.docx'];
   const files = await new picker.DocumentViewPicker(context).save(options);
   if (!files.length) return false;
   try {

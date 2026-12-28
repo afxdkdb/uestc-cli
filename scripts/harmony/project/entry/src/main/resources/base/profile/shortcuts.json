@@ -1,0 +1,49 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "plan",
+      "label": "$string:shortcut_plan",
+      "icon": "$media:campus",
+      "wants": [
+        {
+          "bundleName": "io.github.uestccli.campus",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "campusTarget": "plan"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "revision",
+      "label": "$string:shortcut_revision",
+      "icon": "$media:campus",
+      "wants": [
+        {
+          "bundleName": "io.github.uestccli.campus",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "campusTarget": "revision"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "room",
+      "label": "$string:shortcut_room",
+      "icon": "$media:campus",
+      "wants": [
+        {
+          "bundleName": "io.github.uestccli.campus",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "campusTarget": "room"
+          }
+        }
+      ]
+    }
+  ]
+}

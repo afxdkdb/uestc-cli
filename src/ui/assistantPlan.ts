@@ -44,7 +44,7 @@ export const assistantPlan = String.raw`
     const add=/(?:新增|新建|创建|添加|增加|记录|记下|安排|加入)(?:一个|一项|一条)?(?:个人)?(?:日程|待办|任务|提醒|作业)/;
     const action=rename.test(text)?'改名':done.test(text)?'完成':move.test(text)?'改期':
       add.test(text)||(/添加|新建|新增|创建/.test(text)&&/日程|待办|任务|提醒|作业/.test(text))?'新增':
-      /复习|备考/.test(q)&&/安排|排期|制定|规划|生成|抽出/.test(q)?'复习':null;
+      /复习|备考|学习计划|学习安排/.test(q)&&/安排|排期|制定|规划|生成|抽出/.test(q)?'复习':null;
     if(!action)return null;
     if(action==='新增'||action==='复习') {
       const afterVerb=q.split(add)[1] ?? q.split(/(?:个人)?(?:日程|待办|任务|提醒|作业)/)[1];
@@ -78,7 +78,7 @@ export const assistantPlan = String.raw`
       if(r.action!=='改名')ignore.add(id);
     }
     const jobs=[];
-    const occupied=index.filter(t=>!ignore.has(t.id));
+    const occupied=planningRows().filter(t=>!ignore.has(t.id));
     for(const r of requests) {
       const {target,action,name,time}=r;
       const job=(options)=>jobs.push({action,target,options});
@@ -93,13 +93,15 @@ export const assistantPlan = String.raw`
         (!review && from!==until) || (review && until>dayShift(from,6)))
         return {error:'请指定未来 180 天内的确切日期和有效时间，复习可一次安排 1 到 7 天。'+planExample};
 
-      const minutes=time.minutes ?? (review?50:target?minute(target.to)-minute(target.from):r.kind==='作业'?0:60);
+      const minutes=time.minutes ?? (review?(rememberedStudy().minutes||50):target?minute(target.to)-minute(target.from):r.kind==='作业'?0:60);
       const windows=prefs.studyWindows || studyDefaults;
       const slots=studyBlocks({day:until,start:'23:59'},windows,ignore,0);
-      const named=review && index.find(t=>['课程','考试'].includes(t.kind) && t.name && r.text.includes(t.name));
+      const named=review && planningRows().find(t=>['课程','考试'].includes(t.kind) && t.name && r.text.includes(t.name));
       const topic=r.text?.match(/复习([^，。？]{2,22})$/)?.[1];
       const subject=review && (name || named?.name || (topic && !/计划|时间|分钟|小时|每天|今天|明天|后天|未来/.test(topic)?topic:''));
-      const exams=index.filter(e=>e.kind==='考试' && e.from && when(e.date,e.from)>Date.now() &&
+      const generalStudy=review && /学习计划|学习安排/.test(r.text) && !/复习|备考/.test(r.text);
+      const exams=planningRows().filter(e=>e.kind==='考试' && e.from && when(e.date,e.from)>Date.now() &&
+        (!generalStudy || e.date>=from) &&
         (review ? !subject || subject===e.name : target?.exam && target.exam===e.examId));
       let count=0;
       for(let date=from;date<=until;date=dayShift(date,1)){
@@ -119,7 +121,7 @@ export const assistantPlan = String.raw`
           const slot={date,from:clock(start),to:clock(start+minutes)};
           if(occupied.some(t=>planOverlap(slot,t)))continue;
           const eligible=exams.filter(e=>when(date,slot.to)+(prefs.travel??30)*60000<=when(e.date,e.from));
-          if(exams.length&&!eligible.length)continue;
+          if(exams.length&&!eligible.length&&!generalStudy)continue;
           if(review){
             const preferred=eligible.length ? [eligible[count%eligible.length]] : [null];
             if(eligible.length>1)preferred.push(eligible[(count+1)%eligible.length]);
@@ -181,12 +183,12 @@ export const assistantPlan = String.raw`
     if(batch.account!==owner || !owner || batch.before!==taskStamp(prefs.tasks))return null;
     const tasks=[...(prefs.tasks||[])];
     const changed=new Set(selected.filter(s=>s.job.action!=='改名').map(s=>s.job.target?.id).filter(Boolean));
-    const busy=index.filter(t=>!changed.has(t.id));
+    const busy=planningRows().filter(t=>!changed.has(t.id));
     for(const {job,task} of selected){
       if(job.action!=='改名' && !task.done){
         if(when(task.date,task.from)<=Date.now() || busy.some(t=>planOverlap(t,task)))return null;
         if(task.exam){
-          const exam=index.find(t=>t.kind==='考试'&&t.examId===task.exam);
+          const exam=planningRows().find(t=>t.kind==='考试'&&t.examId===task.exam);
           if(!exam?.from || when(task.date,task.to)+(prefs.travel??30)*60000>when(exam.date,exam.from))return null;
         }
         busy.push(task);
@@ -237,9 +239,12 @@ export const assistantPlan = String.raw`
       makeIndex();todayStrip();redraw();scheduleTray();scheduleDeviceChange();
       if(valid())onSaved();
     }
+    const subset=new Set(chosen);
     const confirm=btn((adding?'确认添加 ':'确认应用 ')+chosen.length+' 项',()=>{
       if(!valid() || busy)return;
-      const rows=applyPlan(batch,chosen);
+      const picks=chosen.filter(t=>subset.has(t));
+      if(!picks.length)return;
+      const rows=applyPlan(batch,picks);
       if(!rows)return stale();
       const original=(prefs.tasks||[]).map(t=>({...t}));
       const after=taskStamp(rows);
@@ -258,8 +263,18 @@ export const assistantPlan = String.raw`
     confirm.disabled=!owner;
     const cancel=btn('取消',()=>{if(!busy)card.replaceChildren(help('已取消，没有更改记录。'));});
     card.append(node('strong','本机预览 · '+chosen.length+' 项'),
-      ...chosen.map(({job,task},i)=>help((i+1)+'. '+job.action+' · '+
-        (job.target && job.action!=='完成'?title(job.target)+'\n→ ':'')+title(task))),
+      ...chosen.map((entry,i)=>{
+        const {job,task}=entry;
+        const text=(i+1)+'. '+job.action+' · '+(job.target && job.action!=='完成'?title(job.target)+'\n→ ':'')+title(task);
+        if(chosen.length===1)return help(text);
+        const check=inp('checkbox','',{checked:true,'aria-label':text});
+        check.onchange=()=>{
+          if(check.checked)subset.add(entry);else subset.delete(entry);
+          confirm.disabled=!owner||!subset.size;
+          confirm.textContent=(adding?'确认添加 ':'确认应用 ')+subset.size+' 项';
+        };
+        return el('label',{className:'preview-step'},[check,text]);
+      }),
       help('按已加载的课表和考表核对，只修改本机个人日程。'+updatesQuality()),flex(confirm,cancel));
   }
 `;

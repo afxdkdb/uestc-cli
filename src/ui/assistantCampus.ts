@@ -238,13 +238,13 @@ export const assistantCampus = String.raw`
         q
       );
     if (courses || tasks || exams || overview || schedule || agenda) {
-      const id = otherTerm ? await termId() : '';
-      const courseRows = !otherTerm
-        ? state.courses
-        : (id && (courses || schedule) ? (await query('week', { term: id }))?.courses : null) || [];
+      const cached = otherTerm && typeof books !== 'undefined' && books.find(t=>t.key===term && t.saved);
+      const id = otherTerm && (!cached || (exams && !cached.papers)) ? await termId() : '';
+      const courseRows = !otherTerm ? state.courses : cached ? cached.courses :
+        (id && (courses || schedule) ? (await query('week', { term: id }))?.courses : null) || [];
       const examRows = !otherTerm
         ? state.exams
-        : ((id && exams ? (await query('exam-check', { term: id, type: 'all' }))?.exams : null) || []).filter(__uestcClient.isActiveExam);
+        : cached?.papers || ((id && exams ? (await query('exam-check', { term: id, type: 'all' }))?.exams : null) || []).filter(__uestcClient.isActiveExam);
       const filterSubject = namedCourse || courseRows.some(subject) || examRows.some(subject);
       const dateMatch = (e) => !range || (e.date >= range.from && e.date <= range.to);
       const period = (e) =>
@@ -279,7 +279,8 @@ export const assistantCampus = String.raw`
           .join(' ');
       const timed = (title, kind) => {
         const named = kind && filterSubject;
-        let rows = index.filter(
+        const events = range && !term && typeof planningRows === 'function' ? planningRows() : index;
+        let rows = events.filter(
           (e) =>
             (kind ? e.kind === kind : !['考试', '课程'].includes(e.kind)) &&
             (!named || subject(e)) &&

@@ -11,7 +11,10 @@ type Term = { id: string; label: string };
 // numeric ID. Show one entry for that term, even after the ID becomes known.
 export function scheduleLibrary(cache: AcademicCacheStore, terms: Term[] = []) {
   const labels = new Map(terms.map(t => [t.id, t.label]));
-  const entries = new Map<string, Term & { courses?: Schedule['courses']; syncedAt?: number }>();
+  const entries = new Map<string, Term & {
+    courses?: Schedule['courses']; syncedAt?: number;
+    papers?: NonNullable<AcademicCacheStore['exams']>['exams']; paperTime?: number;
+  }>();
   for (const { id, label } of terms) {
     if (/^\d{1,10}$/.test(id) && label && !entries.has(label)) entries.set(label, { id, label });
   }
@@ -23,6 +26,18 @@ export function scheduleLibrary(cache: AcademicCacheStore, terms: Term[] = []) {
     entries.set(label, {
       id: existing?.id || table.semesterId, label, courses: table.courses, syncedAt: table.syncedAt,
     });
+  }
+  // Only associate papers with a term when the table, the school's catalog,
+  // or a manually labelled import identifies it. Prefer the all-types snapshot.
+  for (const row of [cache.schedule, ...(cache.schedules || [])]) {
+    if (row?.semesterLabel) labels.set(row.semesterId, row.semesterLabel);
+  }
+  const papers = [cache.exams, ...(cache.papers || [])].filter((r): r is NonNullable<typeof r> => !!r);
+  for (const paper of papers.sort((a,b) => b.syncedAt - a.syncedAt)) {
+    const entry = entries.get(labels.get(paper.semesterId) || paper.semesterId);
+    if (!entry || paper.examType !== 'all' || entry.paperTime !== undefined) continue;
+    entry.papers = paper.exams;
+    entry.paperTime = paper.syncedAt;
   }
   return [...entries.values()].sort((a, b) => b.label.localeCompare(a.label));
 }

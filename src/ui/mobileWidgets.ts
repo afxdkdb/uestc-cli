@@ -3,7 +3,8 @@ import { mobileControls } from './mobileControls.js';
 // Runs in the local dashboard only. Native reminders never contain a student's
 // name, account, course title, classroom, balance, or notification contents.
 export const mobileWidgets = String.raw`
-  let mobilePort, mobilePermission, mobileLast = '', mobileTimer, mobileGeneration = 0;
+  let mobilePort, harmonyDevice = false, mobilePermission, mobileLast = '', mobileTimer, mobileGeneration = 0;
+  const phoneAgenda = () => typeof agendaIndex !== 'undefined' && agendaIndex.length ? agendaIndex : index;
   const mobileIos = () => window.webkit?.messageHandlers?.campus;
   ${mobileControls}
   let mobileWidgetLast = '';
@@ -81,9 +82,11 @@ export const mobileWidgets = String.raw`
   function sendPhoneSnapshot(clear) {
     if (!mobilePort && !mobileIos()) return;
     const options = clear ? {} : mobileOptions();
-    const data = phoneSnapshot(options.notify || options.widget ? index : [], options, Date.now());
+    const data = phoneSnapshot(options.notify || options.widget ? phoneAgenda() : [], options, Date.now());
     if (!mobilePort) sendIphoneWidget(data);
-    const payload = JSON.stringify(mobilePort ? data : {alarms:data.alarms,reserve:data.reserve});
+    const {widget,events,alarms,reserve} = data;
+    const payload = JSON.stringify(harmonyDevice ? {widget,events,alarms,reserve}
+      : mobilePort ? data : {alarms,reserve});
     if (payload === mobileLast) return;
     mobileLast = payload;
     const failure = () => {
@@ -106,13 +109,20 @@ export const mobileWidgets = String.raw`
   if ($('phoneLogin')) {
     document.addEventListener('campus-launch', e => phoneLaunch(e.detail));
     window.addEventListener('message', e => {
-      if (e.data !== 'campus-reminders' || !e.ports?.[0] || e.source ||
+      if (!['campus-reminders','campus-harmony'].includes(e.data) ||
+          e.ports?.length !== 1 || !e.ports[0] || e.source ||
           (e.origin && e.origin !== 'null' && e.origin !== location.origin)) return;
       mobilePort?.close();
+      harmonyDevice = e.data === 'campus-harmony';
       mobilePort = e.ports[0];
       mobilePort.onmessage = msg => {
         mobileReply(msg.data);
-        if (msg.data === 'failed') {
+        if (msg.data === 'timers-failed' || msg.data === 'cards-failed') {
+          mobileLast = '';
+          notifyUI(msg.data === 'timers-failed'
+            ? '系统未完成定时提醒更新。请检查通知与代理提醒权限，或改用系统日历。'
+            : '桌面卡片更新失败，请先移除卡片再重新添加。');
+        } else if (msg.data === 'failed') {
           mobileLast = '';
           notifyUI('手机桌面或提醒更新失败，请稍后重试');
         } else if (msg.data === 'granted' || msg.data === 'denied') mobilePermission?.(msg.data === 'granted');
@@ -186,12 +196,14 @@ export const mobileWidgets = String.raw`
     };
     if (!available) group.append(help('请先登录校园账号。'));
     group.append(option('允许桌面小组件显示详情','widget'),
-      help('在桌面添加成电校园小组件，可显示课表、考试、待办、电量和余额。开启隐私模式会清除组件详情。'));
+      help(harmonyDevice ? '在鸿蒙桌面添加「下一项安排」卡片，可显示下一节课或考试和今日待办数。隐私模式会清除卡片详情。'
+        : '在桌面添加成电校园小组件，可显示课表、考试、待办、电量和余额。开启隐私模式会清除组件详情。'));
     if (mobileIos()) group.append(help('iPhone 需要保留小组件扩展并配置共享权限。锁屏小组件显示时间，系统可能延迟刷新。'),
       option('允许课程和考试实时活动','live'),
       help('需先启用桌面小组件。在应用中更新时，为未来 2 小时内最近的课程或考试开启倒计时。'));
     group.append(option('系统定时提醒','notify'),
-      help('按北京时间安排未来 7 天内最早 60 条上课、考试和日程提醒，通知不显示个人详情。打开应用补充新安排，省电模式可能延迟通知。'),
+      help(harmonyDevice ? '按北京时间安排未来 7 天内最早 30 条提醒，不显示个人详情。需系统支持代理提醒，省电模式可能延迟送达。'
+        : '按北京时间安排未来 7 天内最早 60 条上课、考试和日程提醒，通知不显示个人详情。打开应用补充新安排，省电模式可能延迟通知。'),
       option('后台补充本地提醒','extend'),
       help('需开启系统定时提醒。最多准备未来 30 天的 360 条提醒，仅保留时间和类型。系统允许时自动补充未来 7 天的提醒，不会后台登录学校。'),
       timesBox, quietBox, help('提前量以分钟计，填 0 停用。休息时段内不推送。'));

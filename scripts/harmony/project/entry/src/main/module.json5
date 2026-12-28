@@ -12,13 +12,42 @@
       "srcEntry": "./ets/entryability/EntryAbility.ets",
       "exported": true,
       "launchType": "singleton",
+      "supportWindowMode": ["fullscreen", "split", "floating"],
       "startWindowIcon": "$media:campus",
       "startWindowBackground": "$color:splash",
+      "metadata": [{"name": "ohos.ability.shortcuts", "resource": "$profile:shortcuts"}],
       "skills": [{
         "entities": ["entity.system.home"],
         "actions": ["ohos.want.action.home"]
       }]
     }],
-    "requestPermissions": [{"name":"ohos.permission.INTERNET"}]
+    "extensionAbilities": [{
+      "name": "AgendaProvider",
+      "srcEntry": "./ets/widget/AgendaProvider.ets",
+      "type": "form",
+      "exported": true,
+      "metadata": [{"name": "ohos.extension.form", "resource": "$profile:campus_cards"}]
+    }, {
+      "name": "AgendaWork",
+      "srcEntry": "./ets/native/AgendaWork.ets",
+      "type": "workScheduler",
+      "exported": false
+    }],
+    "requestPermissions": [
+      { "name": "ohos.permission.INTERNET" },
+      { "name": "ohos.permission.PUBLISH_AGENT_REMINDER" },
+      { "name": "ohos.permission.ACCESS_BIOMETRIC" },
+      { "name": "ohos.permission.PRIVACY_WINDOW" },
+      {
+        "name": "ohos.permission.READ_CALENDAR",
+        "reason": "$string:calendar_access",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.WRITE_CALENDAR",
+        "reason": "$string:calendar_access",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      }
+    ]
   }
 }
