@@ -465,7 +465,7 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, url.pathname === '/api/devices' ? davLimit : url.pathname === '/api/desktop/vault' || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, ['/api/devices','/api/device-archive'].includes(url.pathname) ? davLimit : url.pathname === '/api/desktop/vault' || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     try {
@@ -638,6 +638,13 @@ export async function startUiServer(
       }
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/device-archive' && postBody && !options.mode) {
+      if (syncInFlight || backgroundBusy) throw new AppError('service','教务同步中，请完成后再对比档案');
+      const data = device.deviceArchive(deps.auth.store, deps.auth.getPrincipal() || '', postBody,
+        deps.auth.getCachedSemesters(Infinity)?.items || []);
+      sendJson(res,200,{ok:true,data},extraSecrets());
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/devices' && postBody) {
       const principal = deps.auth.getPrincipal();
       if (!principal) throw new AppError('unauthenticated','请先登录校园账号');

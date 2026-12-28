@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { AppError } from '../core/errors.js';
 import type { ConfigStore } from '../core/config.js';
+import { deviceArchive } from './deviceArchive.js';
 import { courseLibrary } from './courseLibrary.js';
 import { CLI_VERSION } from '../cli/help.js';
 import type { SavedAssistant } from './assistant.js';
@@ -83,6 +84,9 @@ export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'harmon
         save: (record: SavedAssistant) => access(record),
         forget: () => access(null),
       };
+    },
+    deviceArchive(store: ConfigStore, principal:string, body: Buffer, known: {id:string;label:string}[]) {
+      return deviceArchive(store,principal,body,known,native,native?key:undefined);
     },
     vault(store: ConfigStore, principal: string, body: Buffer) {
       // Narrow the IPC surface to one account. Never send keys or paths to the browser.

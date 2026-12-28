@@ -146,6 +146,7 @@ it('refuses ambiguous, invalid, overlapping or unsupported requests and solves s
 
 it('applies preview only after confirmation, rolls back on failure and refuses stale undo',()=>{
   check(`
+    const inputs=[];const inp=()=>{const field={checked:true};inputs.push(field);return field;};const el=()=>card;
     const callbacks=new Map();
     const card={isConnected:true,append(){},replaceChildren(){}};
     const box=()=>card, node=()=>'', help=()=>'', updatesQuality=()=>'', flex=()=>'', $=()=>null;
@@ -182,7 +183,12 @@ it('applies preview only after confirmation, rolls back on failure and refuses s
     assert.equal(writes,3);
     assert.equal(prefs.tasks[1].done,false);
     assert.equal(prefs.tasks[0].from,'09:00');
-    show();confirm();
+    show();
+    inputs.at(-1).checked=false;
+    inputs.at(-1).onchange();
+    confirm();
+    assert.equal(prefs.tasks[1].done,false);
+    assert.equal(prefs.tasks[0].from,'14:00');
     prefs.tasks[0].name='编辑过';
     undo();
     assert.equal(writes,4);
@@ -191,5 +197,24 @@ it('applies preview only after confirmation, rolls back on failure and refuses s
     disk.tasks[0].done=true;
     callbacks.get('确认添加 1 项')();
     assert.equal(writes,4);
+  `);
+});
+
+it('respects study preferences, archived lessons and conflicts discovered after preview',()=>{
+  check(`
+    prefs.studyMemory={late:true,weekdays:true,minutes:45};
+    agendaIndex=[...index,{kind:'课程',date:'2026-12-28',from:'10:00',to:'12:00',name:'跨学期课程'}];
+    const batch=taskPlan('安排下周学习计划');
+    assert.ok(batch.jobs,batch.error);
+    assert.equal(batch.jobs.length,5);
+    const picked=choosePlan(batch.jobs);
+    for(const {task} of picked){
+      assert.ok(task.from>='10:00');
+      assert.equal(minute(task.to)-minute(task.from),45);
+      if(task.date==='2026-12-28')assert.ok(task.from>='12:00');
+    }
+    assert.equal(applyPlan(batch,picked).length,prefs.tasks.length+5);
+    agendaIndex.push({...picked[0].task,kind:'课程'});
+    assert.equal(applyPlan(batch,picked),null);
   `);
 });

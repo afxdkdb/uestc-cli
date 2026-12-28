@@ -77,11 +77,12 @@ export const workspaceState = String.raw`
     const offset = today.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
     wrap.scrollLeft += offset - (wrap.clientWidth - today.offsetWidth - 80) / 2;
   }
-  function findLesson(course) {
+  function findLesson(course, semester) {
     const weeks = [...(course.weeks || [])].sort((a,b) => a-b);
     const current = state.currentWeek || state.selectedWeek;
     let week = weeks.find(w => w >= current) ?? weeks.at(-1) ?? current;
     const slots = [...(course.slots || [])].sort((a,b) => a.dayOfWeek - b.dayOfWeek || a.startSection - b.startSection);
+    if (semester && !semester.current) return {week:weeks[0] || 1, slot:slots[0]};
     const today = state.brief.dayOfWeek;
     const upcoming = week === state.currentWeek && slots.find(s => s.dayOfWeek > today ||
       s.dayOfWeek === today && minute(periodStart(s.endSection)) + 45 > minute(nowTime));
@@ -89,10 +90,10 @@ export const workspaceState = String.raw`
     if (week === state.currentWeek) week = weeks.find(w => w > current) ?? week;
     return {week, slot: week <= state.currentWeek ? slots.at(-1) : slots[0]};
   }
-  function locateLesson(c) {
+  function locateLesson(c, semester) {
     if (modal.open) modal.close();
-    const {week, slot} = findLesson(c);
-    archive = null;
+    const {week, slot} = findLesson(c, semester);
+    archive = semester && !semester.current ? semester : null;
     if (slot) singleDay.value = String(slot.dayOfWeek);
     if (tableMode === 'pair') tableChoice.value = tableMode = 'week';
     navigate('schedule');

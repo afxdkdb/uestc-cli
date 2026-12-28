@@ -26,13 +26,36 @@ def verify(path, abi):
         require(app["versionName"] == version and app["versionCode"] == major*10000 + minor*100 + patch,
                 "Version mismatch")
         require(app["targetAPIVersion"] == 260000026 and app["compileSdkType"] == "HarmonyOS", "SDK mismatch")
-        require(module["type"] == "entry" and "phone" in module["deviceTypes"], "Not a phone entry")
+        require(module["type"] == "entry" and {"phone", "tablet"} <= set(module["deviceTypes"]),
+                "Missing phone or tablet entry")
         ability, = module["abilities"]
         require(ability["exported"] and ability["name"] == module["mainElement"] and any(
             "entity.system.home" in s["entities"] and "ohos.want.action.home" in s["actions"]
             for s in ability["skills"]), "No home launcher")
-        require([p["name"] for p in module["requestPermissions"]] == ["ohos.permission.INTERNET"],
-                "Unexpected device permissions")
+        require(any(m.get("name") == "ohos.ability.shortcuts" and m.get("resource") == "$profile:shortcuts"
+                    for m in ability.get("metadata", [])), "Missing launcher shortcuts")
+        shortcuts = json.loads(pkg.read("resources/base/profile/shortcuts.json"))["shortcuts"]
+        require(sorted(s["shortcutId"] for s in shortcuts) == ["plan", "revision", "room"],
+                "Unexpected launcher shortcuts")
+        for item in shortcuts:
+            require(item["wants"] == [{"bundleName": app["bundleName"], "moduleName": "entry",
+                    "abilityName": ability["name"], "parameters": {"campusTarget": item["shortcutId"]}}],
+                    "Unexpected shortcut target")
+        permitted = {"INTERNET", "PUBLISH_AGENT_REMINDER", "ACCESS_BIOMETRIC", "PRIVACY_WINDOW",
+                     "READ_CALENDAR", "WRITE_CALENDAR"}
+        require(sorted(p["name"] for p in module["requestPermissions"]) ==
+                sorted("ohos.permission." + name for name in permitted), "Unexpected device permissions")
+        for permission in module["requestPermissions"]:
+            if permission["name"].endswith("_CALENDAR"):
+                require(permission.get("usedScene") == {"abilities": ["EntryAbility"], "when": "inuse"}
+                        and permission.get("reason"), "Missing foreground calendar consent")
+        extensions = module["extensionAbilities"]
+        require(sorted((e["name"], e["type"], e["exported"]) for e in extensions) ==
+                [("AgendaProvider", "form", True), ("AgendaWork", "workScheduler", False)],
+                "Unexpected native extensions")
+        card, = json.loads(pkg.read("resources/base/profile/campus_cards.json"))["forms"]
+        require(card["name"] == "CampusAgenda" and card["updateEnabled"] and card["isDynamic"]
+                and set(card["supportDimensions"]) == {"2*2", "2*4"}, "Missing agenda card")
         require("ets/modules.abc" in names and "resources/base/media/campus.png" in names, "Missing UI")
         expected = set(MACHINES) if abi == "universal" else {abi}
         require({n.split("/")[1] for n in names if n.startswith("libs/")} == expected, "Missing ABI")
@@ -47,7 +70,7 @@ def verify(path, abi):
             "runtime/main.mjs", "runtime/package.json", "runtime/assets/uestc-light.png",
             "runtime/assets/uestc-dark.png", "LICENSE.txt", "NODE-LICENSE.txt"}, "Unexpected runtime payload")
         code = pkg.read(raw + "runtime/main.mjs").decode().lower()
-        for label in ("HarmonyOS 应用", "外观与显示", "首页布局", "教务与校历", "提醒与通知", "数据更新", "个人数据中心"):
+        for label in ("campus-harmony", "HarmonyOS 应用", "外观与显示", "首页布局", "教务与校历", "提醒与通知", "数据更新", "个人数据中心"):
             text = label.lower()
             require(text in code or text.encode("unicode_escape").decode() in code, "Missing " + label)
     with path.open("rb") as f:

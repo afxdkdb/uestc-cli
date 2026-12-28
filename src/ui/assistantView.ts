@@ -286,7 +286,7 @@ export const assistantView = String.raw`
     displayMode.onchange=()=>setDisplay(displayMode.value,true);
     const memorySwitch=inp('checkbox','');
     const localModel=inp('text','',{maxlength:79,placeholder:'例如 qwen3:4b','aria-label':'Ollama 本机模型'});
-    const localSwitch=inp('checkbox','');
+    const localSwitch=inp('checkbox','',{'aria-label':'优先使用本机 Ollama'});
     const auditList=box('chat-ledger');
     const savedList=box('chat-ledger');
     const savedQuery=inp('search','',{placeholder:'搜索本机对话',maxlength:80,'aria-label':'搜索本机对话'});
@@ -355,9 +355,51 @@ export const assistantView = String.raw`
     }
     let historyVersionForView=0;
     savedQuery.oninput=showSaved;
+    const policyBox=el('details',{className:'helper-policy'});
+    const costReason='已达到本机本月 DeepSeek 预估预算';
+    function modelSpend(){
+      const month=bj().slice(0,7);
+      const past=prefs.cloudSpend?.month===month?prefs.cloudSpend:{};
+      const cents=n=>Number.isSafeInteger(n)&&n>0?n:0;
+      const used=cents(past.used),unit=cents(prefs.cloudRates?.unit),limit=cents(prefs.cloudRates?.limit);
+      return {month,used,count:cents(past.count),unit,limit,blocked:!!limit && (!unit || used+unit>limit)};
+    }
+    function editPolicy(enabled){
+      policyBox.hidden=!enabled;
+      policyBox.replaceChildren();
+      if(!enabled)return;
+      const memory=rememberedStudy();
+      const duration=select([['','不记忆'],...[25,45,50,60,90].map(n=>[String(n),n+' 分钟'])],String(memory.minutes||''),'默认学习时长');
+      const late=inp('checkbox',''),week=inp('checkbox','');
+      late.checked=!!memory.late;
+      week.checked=!!memory.weekdays;
+      const {used,count,unit,limit}=modelSpend();
+      const amount=c=>inp('number',c?String(c/100):'',{min:0,max:100000,step:0.01,placeholder:'未设置'});
+      const price=amount(unit),cap=amount(limit);
+      const lock=()=>late.disabled=week.disabled=!duration.value;
+      duration.onchange=lock;lock();
+      const log=node('small','本月已发起 '+count+' 次 · 预估 ¥'+(used/100).toFixed(2)+(limit?' / ¥'+(limit/100).toFixed(2):''));
+      const persist=btn('保存学习偏好与预算',()=>{
+        if(!owner||layout.private||state.mode)return;
+        if(!price.validity.valid||!cap.validity.valid||(+cap.value>0&&!(+price.value>0)))return notifyUI('请填写单次费用，金额最多两位小数。');
+        if(duration.value)prefs.studyMemory={late:late.checked,weekdays:week.checked,minutes:+duration.value};
+        else delete prefs.studyMemory;
+        prefs.cloudRates={unit:Math.round(+price.value*100),limit:Math.round(+cap.value*100)};
+        if(save())notifyUI('已保存，下一次自动排期生效。');
+        editPolicy(true);
+      });
+      policyBox.append(node('summary','学习偏好与云端预算'),label('默认学习时长',duration),label('自动排期避开上午十点前',late),
+        label('仅在周一到周五自动排期',week),help('偏好只在本机用于选择候选时段。选择不记忆并保存即可清除。'),
+        label('每次预估（元）',price),label('每月上限（元）',cap),log,
+        help('按自填单价估算，发起请求即计入。超过上限时使用本地回答。留空上限表示不限，实际费用以平台账单为准。'),persist);
+    }
     function audit(provider,summary){
       if(!owner||state.mode||layout.private)return;
       const row={when:Date.now(),provider,size:(summary?.context||'').length};
+      if(provider.startsWith('DeepSeek')){
+        const {month,count,used,unit}=modelSpend();
+        prefs.cloudSpend={month,count:count+1,used:used+unit};
+      }
       prefs.modelCalls=[row,...(Array.isArray(prefs.modelCalls)?prefs.modelCalls:[])].slice(0,30);
       save();
     }
@@ -376,6 +418,7 @@ export const assistantView = String.raw`
     };
     function loadExtras(){
       const enabled=!!owner&&!layout.private&&!state.mode;
+      editPolicy(enabled);
       memorySwitch.disabled=!enabled||!window.indexedDB||!crypto.subtle;
       memorySwitch.checked=enabled&&!!prefs.chatRemember;
       lifetime.value=String(prefs.chatDays??30);lifetime.disabled=!memorySwitch.checked;expireHistory();
@@ -387,7 +430,7 @@ export const assistantView = String.raw`
       if(enabled)for(const item of (prefs.modelCalls||[]))auditList.append(node('small',fmt(item.when)+' · '+item.provider+' · 相关摘要 '+item.size+' 字'));
     }
     const extras=box('helper-options helper-extras',label('问答窗口',displayMode),
-      toggleRow('加密保存历史','本设备保留最近 60 条消息。关闭时删除历史。',memorySwitch),label('历史保留期限',lifetime),memoryState,archivePanel,auditPanel,
+      toggleRow('加密保存历史','本设备保留最近 60 条消息。关闭时删除历史。',memorySwitch),label('历史保留期限',lifetime),memoryState,archivePanel,policyBox,auditPanel,
       toggleRow('优先使用本机 Ollama','仅普通问答，失败后使用内置回答。请使用已下载的本地模型。',localSwitch),localModel,
       help('本机服务使用 127.0.0.1:11434。校园摘要仍需开启数据授权。云端规划由 DeepSeek 开关单独控制。'));
     function openWorkspace(){
@@ -803,7 +846,7 @@ export const assistantView = String.raw`
       const now = nowDay + nowTime;
       const format = (e) =>
         [e.date, (e.from || '') + (e.to ? '–' + e.to : ''), e.name, e.place].filter(Boolean).join(' ');
-      const list = index.filter((e) => !e.done && e.date + (e.to || e.from || '23:59') >= now);
+      const list = planningRows().filter((e) => !e.done && e.date + (e.to || e.from || '23:59') >= now);
       if (/复习|备考|学习计划/.test(q)) {
         const next = list.find((e) => e.kind === '考试');
         return (
@@ -863,7 +906,8 @@ export const assistantView = String.raw`
           if(batch.error)return say('本地问答',batch.error);
           const share=planSummary(batch.jobs,q);
           let proposal;
-          if(share && forceLocal!==true && remote && use.checked && analyze.checked && remoteAllowed() && configAtSend===configSeq){
+          if(share && forceLocal!==true && remote && use.checked && analyze.checked && modelSpend().blocked)reason=costReason;
+          if(!reason && share && forceLocal!==true && remote && use.checked && analyze.checked && remoteAllowed() && configAtSend===configSeq){
             pending.lastElementChild.textContent='DeepSeek 正在协调 '+batch.jobs.length+' 项安排…';
             try{
               audit('DeepSeek · 任务排期',share);
@@ -909,8 +953,9 @@ export const assistantView = String.raw`
           }catch{reason='本机模型暂不可用';}
           if(!active())return;
         }
+        if(!localFirst && forceLocal!==true && remote && use.checked && (general||share?.context) && modelSpend().blocked)reason=costReason;
         if (
-          !localFirst && forceLocal !== true &&
+          !reason && !localFirst && forceLocal !== true &&
           remote &&
           use.checked &&
           remoteAllowed() &&
@@ -990,7 +1035,8 @@ export const assistantView = String.raw`
       generation++;historyVersionForView++;
       if(!close&&prefs.chatRemember)void forgetHistory(owner);
       savedList.replaceChildren();auditList.replaceChildren();savedQuery.value=localModel.value='';
-      archivePanel.open=auditPanel.open=false;
+      archivePanel.open=auditPanel.open=policyBox.open=false;
+      policyBox.replaceChildren();
       memoryState.textContent='';
       reading?.abort();
       scope.restore('auto');
@@ -1035,6 +1081,7 @@ export const assistantView = String.raw`
       }
       const safe = assistantSummary(parts, question);
       if (!safe.context || !safe.question) return {reason: '可分享的摘要不足'};
+      if(modelSpend().blocked)return {reason:costReason};
       onSend();
       audit('DeepSeek · 学习与规划',safe);
       const result = await apiPost('/api/assistant', {op: 'ask', owner: account, ...safe});

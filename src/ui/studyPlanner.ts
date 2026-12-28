@@ -1,5 +1,13 @@
 export const studyPlanner = String.raw`
   const studyDefaults = ['08:00', '12:00', '14:00', '17:30', '19:00', '22:00'];
+  // The agenda includes real dates from every saved timetable. Keep current-term
+  // widgets and reminders on their existing index.
+  const planningRows = () => typeof agendaIndex !== 'undefined' && agendaIndex.length ? agendaIndex : index;
+  function rememberedStudy() {
+    const m=prefs.studyMemory;
+    if(!m || (typeof layout!=='undefined' && layout.private)) return {};
+    return {late:m.late===true, weekdays:m.weekdays===true, minutes:[25,45,50,60,90].includes(m.minutes)?m.minutes:50};
+  }
   function studyBlocks(
     e,
     windows = prefs.studyWindows || studyDefaults,
@@ -10,13 +18,21 @@ export const studyPlanner = String.raw`
     const blocks = [];
     const now = Date.now();
     const limit = dayShift(nowDay, 180);
+    const memory=rememberedStudy();
+    const bookings = new Map();
+    for (const row of planningRows()) {
+      if (row.done || row.date < nowDay || row.date > e.day || ignore.has(row.id)) continue;
+      if (!bookings.has(row.date)) bookings.set(row.date, []);
+      bookings.get(row.date).push(row);
+    }
     for (let date = nowDay; date <= e.day && date <= limit; date = dayShift(date, 1)) {
+      if (memory.weekdays && [0,6].includes(new Date(date+'T00:00:00Z').getUTCDay())) continue;
       const midnight = when(date, '00:00');
-      const busy = index.filter((r) => !r.done && r.date === date && !ignore.has(r.id));
+      const busy = bookings.get(date) || [];
       // A paper without a time range blocks the whole date until the timetable is confirmed.
       if (busy.some((r) => r.kind === '考试' && (!r.from || !r.to))) continue;
       for (let i = 0; i < windows.length; i += 2) {
-        let cursor = Math.max(minute(windows[i]), Math.floor((now - midnight) / 60000) + 1);
+        let cursor = Math.max(memory.late?600:0,minute(windows[i]), Math.floor((now - midnight) / 60000) + 1);
         const end = Math.min(minute(windows[i + 1]), Math.floor((until - midnight) / 60000));
         if (cursor >= end) continue;
         for (const r of busy) {
@@ -171,13 +187,13 @@ export const studyPlanner = String.raw`
           date === nowDay ? '今天' : date === dayShift(nowDay, 1) ? '明天' : '周' + '一二三四五六日'[weekDay(date)];
         preview.append(box('study-day', node('b', date.slice(5) + ' · ' + day), box('', ...ranges)));
       }
-      const source = index;
+      const source = planningRows();
       preview.append(
         btn(
           '确认加入日程',
           () => {
             if (
-              source !== index ||
+              source !== planningRows() ||
               !state.exams.map(toExam).some((r) => examKey(r) === id && r.day === e.day && r.start === e.start) ||
               when(slots[0].date, slots[0].from) <= Date.now()
             ) {

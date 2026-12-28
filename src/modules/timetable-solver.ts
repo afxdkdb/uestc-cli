@@ -1,3 +1,4 @@
+import { commuteCheck } from './academicTools.js';
 import { planCourses, type PlannerInput } from './course-planner.js';
 import { planMetrics, type Preference } from './semester-plans.js';
 
@@ -9,6 +10,11 @@ type Criteria = {
   skipEarly?: boolean;
   teacher?: string;
   campus?: string;
+  fridayFree?: boolean;
+  maxPeriods?: number;
+  strictBus?: boolean;
+  journey?: number;
+  walk?: number;
 };
 const code = (id:string)=>id.split('.')[0]!;
 const clash = (a:Lesson,b:Lesson) => !!(a.exam && b.exam && a.exam[0]<b.exam[1] && b.exam[0]<a.exam[1]) ||
@@ -41,7 +47,7 @@ export function solveTimetables(draft:PlannerInput, extra:Section[], criteria:Cr
       }
     }
     const viable=options.filter(o=>o.slots.length && !o.partialSchedule &&
-      !o.slots.some(s=>s.day===criteria.dayOff || criteria.skipEarly && s.start===1));
+      !o.slots.some(s=>s.day===criteria.dayOff || (criteria.fridayFree && s.day===5 && s.end>=5) || criteria.skipEarly && s.start===1));
     if(!viable.length)throw Error(c.name+' 暂无符合条件的完整排课时间，请补全备选班或放宽限制。');
     viable.forEach(o=>o.slots.forEach(s=>{weeks=Math.max(weeks,...s.weeks);}));
     return {index,viable};
@@ -53,7 +59,7 @@ export function solveTimetables(draft:PlannerInput, extra:Section[], criteria:Cr
   for(const g of groups)g.viable.sort((a,b)=>priority(a)-priority(b));
 
   const picks:Lesson[]=[];
-  const outcomes:{plan:PlannerInput; metrics:ReturnType<typeof planMetrics>; score:number; gaps:number; changes:number}[]=[];
+  const outcomes:{plan:PlannerInput; metrics:ReturnType<typeof planMetrics>; score:number; gaps:number; changes:number; commute:ReturnType<typeof commuteCheck>}[]=[];
   let visited=0,solutions=0,limited=false;
   function search(i:number){
     if(i===groups.length){
@@ -63,14 +69,17 @@ export function solveTimetables(draft:PlannerInput, extra:Section[], criteria:Cr
       const metrics=planMetrics(plan,weeks);
       const report=planCourses(plan);
       if(metrics.unknown||metrics.overLimit||metrics.conflicts)return;
+      const commute=commuteCheck(plan,criteria.journey,criteria.walk);
+      if(criteria.maxPeriods && commute.longest>criteria.maxPeriods)return;
+      if(criteria.strictBus && (commute.missed || commute.unknown))return;
       const gaps=report.gapSections/weeks;
       const changes=ordered.filter((c,k)=>c.id!==draft.courses[k]!.id).length;
       const travel=metrics.trips+(metrics.unknownCampus?1:0);
       const focus=criteria.preference==='集中上课'?7-metrics.free:
         criteria.preference==='减少跨校区'?travel:criteria.preference==='毕业优先'?changes:metrics.early;
-      const score=focus*5+gaps*0.25+metrics.early+travel+ordered.reduce((v,c)=>v+priority(c),0);
+      const score=focus*5+commute.missed/weeks*5+gaps*0.25+metrics.early+travel+ordered.reduce((v,c)=>v+priority(c),0);
       solutions++;
-      outcomes.push({plan,metrics,score,gaps,changes});
+      outcomes.push({plan,metrics,score,gaps,changes,commute});
       outcomes.sort((a,b)=>a.score-b.score || a.changes-b.changes);
       if(outcomes.length>4)outcomes.pop();
       return;

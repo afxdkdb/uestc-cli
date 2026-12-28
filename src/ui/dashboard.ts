@@ -657,7 +657,7 @@ ${bootstrapCode}
   }
 
   let beginVpn;
-  function academicHelp(box, e) {
+  function academicHelp(box, e, resume) {
     if (state.mode || state.isStatic) return;
     if (e.kind === 'unauthenticated' && e.authScope === 'webvpn') {
       const canVerify = e.requiresMfa === true && !!beginVpn;
@@ -666,10 +666,10 @@ ${bootstrapCode}
         : '请在学校 WebVPN 页面核实访问权限或完成额外验证。';
       box.replaceChildren(el('div', {className:'phone-academic-help webvpn-help'}, [
         el('strong', {text:box.textContent}),
-        el('span', {text:canVerify ? '请在应用内完成学校的 WebVPN 二次验证。验证通过后将同步课表和考表。'
+        el('span', {text:canVerify ? (resume?'完成学校 WebVPN 二次验证后继续获取课表。':'请在应用内完成学校的 WebVPN 二次验证。验证通过后将同步课表和考表。')
           : message + '网页和应用的登录状态相互独立。'}),
         el('div', {className:'desk-flex school-actions'}, [
-          ...(canVerify ? [el('button', {type:'button', className:'btn btn-primary', text:'验证 WebVPN 并同步', onclick:beginVpn})] : []),
+          ...(canVerify ? [el('button', {type:'button', className:'btn btn-primary', text:'验证 WebVPN 并同步', onclick:()=>beginVpn(resume)})] : []),
           el('a', {className:'btn', href:'https://webvpn.uestc.edu.cn/', text:'打开学校 WebVPN',
             target:'_blank', rel:'noopener noreferrer'}),
           el('button', {type:'button', className:'btn', text:'同步设置', onclick:() => desk.open('settings',{key:'academic'})})
@@ -2100,12 +2100,12 @@ ${bootstrapCode}
       };
       $('phonePassword').onkeydown = e => { if (e.key === 'Enter') $('phoneSubmit').click(); };
     }
-    if (phone) beginVpn = () => {
+    if (phone) beginVpn = resume => {
       if ($('campusDesk').open) $('campusDesk').close();
-      void begin(undefined, true);
+      void begin(undefined, true, resume);
     };
     const cancelVpn = id => apiPost('/api/login/cancel-vpn', {}, id).catch(() => {});
-    async function begin(account, webvpn = false) {
+    async function begin(account, webvpn = false, resume) {
       if (busy || pendingMessageReads.size) return showToast('请等待当前操作完成');
       if (webvpn && vpnId) vpnId = ''; // A new service attempt supersedes the previous one.
       clearLogin();
@@ -2174,7 +2174,8 @@ ${bootstrapCode}
               vpnId = '';
               clearLogin();
               dialog.close();
-              await refresh('sync');
+              if(resume) await resume();
+              else await refresh('sync');
               return;
             }
             canvas.hidden = true;

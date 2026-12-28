@@ -42,6 +42,24 @@ export function autoSchedule(input:Selection){
   early.type='checkbox';
   const avoid=make('label','不排早八');
   avoid.prepend(early);
+  const friday=make('input'),strict=make('input');
+  friday.type=strict.type='checkbox';
+  const fridayLabel=make('label','周五下午及晚上留空'),strictLabel=make('label','仅保留班车可达且衔接校区明确的方案');
+  fridayLabel.prepend(friday);
+  strictLabel.prepend(strict);
+  const maximum=make('select');
+  maximum.setAttribute('aria-label','连续节次限制');
+  maximum.add(new Option('不限连续节次','0'));
+  for(const n of [2,3,4,5,6,8])maximum.add(new Option('最多连续 '+n+' 节',String(n)));
+  function duration(name:string,initial:number,min:number,max:number){
+    const n=make('input');
+    n.type='number';n.value=String(initial);n.min=String(min);n.max=String(max);n.step='1';
+    n.setAttribute('aria-label',name);
+    const label=make('label',name);
+    label.append(n);
+    return {n,label};
+  }
+  const walk=duration('到站步行（分）',10,0,90),journey=duration('乘车至教室（分）',60,1,240);
   const status=make('p');
   status.setAttribute('role','status');
   const list=make('div');
@@ -62,13 +80,17 @@ export function autoSchedule(input:Selection){
     status.textContent=text;
     list.replaceChildren();
   }
-  for(const field of [teacher,campus,day,early])field.oninput=()=>reset();
-  root.ontoggle=()=>{if(!root.open)reset();};
-  tools.append(teacher,campus,day,avoid,solve,more,cancel);
-  root.append(heading,make('p','将意向课程加入草稿，自动组合备选班次。保留所有课程和预排课，排除未排完整的班次。按上方比较偏好排序，毕业优先时尽量保留原班。'),tools,status,list);
+  for(const field of [teacher,campus,day,early,friday,maximum,strict,walk.n,journey.n])field.oninput=()=>reset();
+  root.ontoggle=()=>{
+    if(root.open)status.before(tools);
+    else{reset();tools.remove();}
+  };
+  tools.append(teacher,campus,day,avoid,fridayLabel,maximum,walk.label,journey.label,strictLabel,solve,more,cancel);
+  root.append(heading,make('p','将意向课程加入草稿，自动组合备选班次。保留所有课程和预排课，排除未排完整的班次。按上方比较偏好排序，毕业优先时尽量保留原班。连续节次按节号计算，跨午休也计入。班车按周内及周末参考时刻估算，节假日和临时调整请另行核实。'),status,list);
   async function run(online:boolean){
     reset();
     if(online&&!term){status.textContent='请先选择本方案的学期。';return;}
+    if([walk.n,journey.n].some(n=>!n.value||!n.validity.valid)){status.textContent='到站步行需为 0–90 分钟，乘车至教室需为 1–240 分钟。';return;}
     solve.disabled=more.disabled=true;
     cancel.hidden=false;
     const task=controller=new AbortController();
@@ -92,20 +114,29 @@ export function autoSchedule(input:Selection){
         }
       }
       const result=solveTimetables(draft,extra,{preference,dayOff:+day.value,campus:campus.value,
-        skipEarly:early.checked,teacher:teacher.value});
+        skipEarly:early.checked,teacher:teacher.value,fridayFree:friday.checked,maxPeriods:+maximum.value,
+        strictBus:strict.checked,walk:walk.n.valueAsNumber,journey:journey.n.valueAsNumber});
       if(!live())return;
       const {solutions,outcomes,weeks,limited}=result;
       status.textContent=(limited?'已达到搜索上限，当前':'')+(solutions?
         '找到 '+solutions+' 套已知时段无冲突的课表，展示前 '+outcomes.length+' 套。按 '+weeks+' 周计算，未知考试、校区通勤及选课资格需另核对。':
-        '暂无满足条件的组合。可增加备选，或调整留空日和早八限制。');
+        '暂无满足条件的组合。可增加备选，或调整留空日、连续节次和班车限制。');
       if(!solutions)return;
       const descriptions:string[]=[];
-      outcomes.forEach(({plan,metrics,gaps,changes},i)=>{
+      outcomes.forEach(({plan,metrics,gaps,changes,commute},i)=>{
         const row=make('section');
         const title='方案 '+(i+1)+' · 换 '+changes+' 个班';
         const meta='周均早八 '+metrics.early.toFixed(1)+' 次 · 空闲 '+metrics.free.toFixed(1)+' 天 · 跨校区 '+
           (metrics.unknownCampus?'待核对':metrics.trips.toFixed(1)+' 次')+' · 空档 '+gaps.toFixed(1)+' 节';
-        descriptions.push(title+' '+meta);
+        const summary='最长连续 '+commute.longest+' 节 · 无可达班车 '+commute.missed+' 次 · 待核实衔接 '+commute.unknown+' 次';
+        descriptions.push(title+' '+meta+' · '+summary);
+        const timetable=make('details');
+        timetable.append(make('summary','核对班车 · '+summary));
+        for(const ride of commute.transfers){
+          timetable.append(make('p','周'+'一二三四五六日'[ride.day-1]+' 第 '+ride.after+' → '+ride.before+' 节 · '+
+            ride.origin+' → '+ride.dest+' · '+(ride.bus?'最晚乘 '+ride.bus:'无可达班车')+' · 第 '+ride.weeks.join('、')+' 周'));
+        }
+        if(!commute.transfers.length)timetable.append(make('p','已知时段未发现跨校区衔接。未标校区的地点请手动核实。'));
         const courses=make('details');
         courses.append(make('summary','查看班次 · '+plan.courses.length+' 门'));
         for(const c of plan.courses)courses.append(make('p',c.name+' · '+c.id+' · '+(c.teacher||'待核实')+
@@ -116,7 +147,7 @@ export function autoSchedule(input:Selection){
         use.disabled=!changes || input.saved.length+1>=maxScenarios;
         if(!changes)use.textContent='当前班次';
         else if(use.disabled)use.textContent='对比方案已满';
-        row.append(make('b',title),make('p',meta),courses,use);
+        row.append(make('b',title),make('p',meta),timetable,courses,use);
         list.append(row);
       });
       if(!offline){

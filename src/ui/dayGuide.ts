@@ -26,7 +26,7 @@ export const dayGuide = String.raw`
     const day = state.classDay === 'today' ? nowDay : dayShift(nowDay, 1);
     area.replaceChildren();
     if (!hasSched() || !state.brief.term?.startDate) return;
-    const agenda = index.filter(e => e.date === day && !e.done);
+    const agenda = planningRows().filter(e => e.date === day && !e.done);
     const courses = agenda.filter(e => e.kind === '课程');
     const until = day === nowDay ? nowTime : '00:00';
     const left = courses.filter(e => e.to > until);

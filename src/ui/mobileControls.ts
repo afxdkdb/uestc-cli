@@ -134,7 +134,7 @@ export const mobileControls = String.raw`
       if (!current() || !available || (!clear && layout.private)) return;
       sync.disabled = erase.disabled = true;
       try {
-        const data = await phoneCalendar(index,account,clear,Date.now());
+        const data = await phoneCalendar(phoneAgenda(),account,clear,Date.now());
         if (!current() || (!clear && layout.private)) return;
         const n = data.events.length;
         if (!clear && !n) { notifyUI('未找到时间完整的课程或考试，已保留原日历。'); return; }

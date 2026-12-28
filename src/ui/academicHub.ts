@@ -177,6 +177,44 @@ export const academicHub = String.raw`
     panel.addEventListener('toggle', populate);
     return panel;
   }
+  function reviewForecast(rows){
+    const result=box('learn-list');
+    const wrapper=el('details',{className:'gd-goals desk-sensitive'},[
+      node('summary','重修影响与奖学金目标'),
+      help('使用当前筛选内有绩点和学分的记录，重复修读分别计入。目标由你设置，未核验评奖资格或学校重修政策。'),
+      result,btn('按课程测算期末分数',()=>open('dossier'))]);
+    const valid=rows.filter(r=>numeric(r.gpa)!==null&&numeric(r.gpa)<=10&&numeric(r.credit)>0);
+    if(!valid.length){
+      result.append(help('暂无可用于估算的成绩。'));
+      return wrapper;
+    }
+    const scores=valid.map(r=>({credit:+r.credit,gpa:+r.gpa}));
+    const pick=select(valid.map((r,i)=>[i,r.courseName+' · '+r.semester+' · 原绩点 '+r.gpa]),0,'模拟重修课程');
+    const expected=inp('number',4,{min:0,max:10,step:0.01});
+    const minimum=inp('number',3.5,{min:0,max:10,step:0.01});
+    const status=box('learn-list');
+    wrapper.ontoggle=async()=>{
+      if(!wrapper.open||result.childElementCount)return;
+      try{
+        const module=await feature('degree');
+        if(!wrapper.isConnected||layout.private||result.childElementCount)return;
+        const compare=()=>{
+          const impact=module.retakeImpact(scores,+pick.value,expected.valueAsNumber);
+          if(!impact||!minimum.value||!minimum.validity.valid||!expected.validity.valid)
+            return status.replaceChildren(help('请输入有效绩点（0–10）。'));
+          const goal=minimum.valueAsNumber;
+          const gap=n=>n+1e-9>=goal?'已达到':'还差 '+(goal-n).toFixed(3);
+          status.replaceChildren(stats([['当前估算',impact.before.toFixed(3)],['替换原成绩',impact.replace.toFixed(3)],['两次都计入',impact.includeBoth.toFixed(3)]]),
+            help('目标 '+goal+' · 当前'+gap(impact.before)+' · 替换后'+gap(impact.replace)+' · 两次计入'+gap(impact.includeBoth)+
+              '。仅比较绩点门槛，课程达标、排名等条件需另行核对。'));
+        };
+        result.append(flex(label('重修课程',pick),label('预期绩点',expected),label('目标绩点',minimum)),status);
+        pick.onchange=expected.oninput=minimum.oninput=compare;
+        compare();
+      }catch{result.append(help('暂时无法加载测算模块。'));}
+    };
+    return wrapper;
+  }
   function setupGradeAnalysis(panel, rows, summary) {
     const group = (list) => avg(list, mark, (r) => r.credit);
     const sum = (list) => list.reduce((n, r) => n + (numeric(r.credit) || 0), 0);
@@ -299,7 +337,7 @@ export const academicHub = String.raw`
         box('gd-section',gradeChartTitle('目标均分反推','sliders'),
           box('gd-choices',label('目标总均分',target),label('待修学分',future)),answer)
       ),
-      creditsPanel,report
+      reviewForecast(rows),creditsPanel,report
     );
   }
   panels.grad = () => {
@@ -371,7 +409,7 @@ export const academicHub = String.raw`
   }
   function freeSessions(day, hours) {
     const result = [];
-    const scheduled = index.filter((r) => r.date === day && !r.done);
+    const scheduled = planningRows().filter((r) => r.date === day && !r.done);
     for (const [i, t] of PERIODS) {
       if (day < nowDay || (day === nowDay && t < nowTime)) continue;
       const end = minute(t) + hours * 60;

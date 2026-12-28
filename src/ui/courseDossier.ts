@@ -27,10 +27,11 @@ export const courseDossier = String.raw`
     for (const c of matching) meetings.append(line([c.teacher, c.room].filter(Boolean).join(' · ') || '教师与教室待定',
       c.slots?.map(s => DAYS[s.dayOfWeek-1] + ' 第 ' + s.startSection + '–' + s.endSection + ' 节').join('、') +
       ' · 第 ' + (c.weeksText || c.weeks?.join(',') || '待定') + ' 周'));
-    const left = new Set(), start = !archive && state.brief.term?.startDate;
+    const left = new Set(), lessons=new Set(), start = archive ? archive.calendar?.startDate : state.brief.term?.startDate;
     if (start) for (const c of matching) for (const w of c.weeks || []) for (const s of c.slots || []) {
       const date = dayShift(start, 7 * (w - 1) + s.dayOfWeek - 1);
       const time = periodStart(s.endSection);
+      if (time) lessons.add([date,s.startSection,s.endSection].join("/"));
       if (time && when(date, time) + 45 * 60000 > Date.now()) left.add([date,s.startSection,s.endSection].join('/'));
     }
     const courseCode = gradeText(course.courseCode || course.courseId).split('.')[0];
@@ -39,8 +40,55 @@ export const courseDossier = String.raw`
       return code && courseCode && !courseCode.startsWith('local-') ? code === courseCode :
         gradeText(r.courseName) === gradeText(course.courseName);
     };
+    if(lessons.size){
+      meetings.append(help('按课表已过 '+(lessons.size-left.size)+' / '+lessons.size+' 次 · 余 '+left.size+' 次'),
+        el('progress',{max:lessons.size,value:lessons.size-left.size,'aria-label':'课表时间进度'}));
+    }
+    const key=JSON.stringify([termId||term,keyOf(course)]);
+    const prior=prefs.courseTargets?.[key]||{};
+    const targetResult=help(''),actual=help('');
+    const targetPanel=box('desk-box dossier-card',targetResult,actual);
     const grades = card('最终成绩与绩点'), gradeResult = box('');
+    feature('degree').then(module=>{
+      if(!live())return;
+      const fields=flex(),values={};
+      for(const [id,title,fallback] of [['target','目标总评',85],['usualWeight','平时占比 %',30],['usual','平时分',''],
+        ['midWeight','期中占比 %',0],['mid','期中分','']]){
+        const field=values[id]=inp('number',prior[id]??fallback,{min:0,max:100,step:0.01});
+        field.oninput=calculate;
+        fields.append(label(title,field));
+      }
+      function calculate(){
+        const input=Object.fromEntries(Object.entries(values).map(([id,field])=>[id,field.value===''?NaN:Number(field.value)]));
+        if(input.usualWeight===0)input.usual=0;
+        if(input.midWeight===0)input.mid=0;
+        const result=module.estimateFinal(input);
+        targetResult.textContent=!result?'请填入已有成绩和百分比，期末权重须大于零。':
+          '已获得 '+result.secured.toFixed(2)+' 分 · 期末占 '+result.finalWeight.toFixed(2)+'% · '+
+          (result.required>100?'即使满分最多得 '+result.maximum.toFixed(2)+' 分':'期末至少需要 '+result.required.toFixed(2)+' 分');
+        const matched=gradeStatus.filter(r=>term&&termKey(r.semester)===term&&same(r));
+        const score=matched.length===1?numeric(matched[0].overall)??numeric(matched[0].finalScore):null;
+        actual.textContent=score===null||!result?'':('已公布 '+score+' 分 · '+
+          (score>=input.target?'达到目标':'差 '+(input.target-score).toFixed(2)+' 分'));
+        return result?input:null;
+      }
+      const saveTarget=btn('保存目标',()=>{
+        const input=calculate();
+        if(!input||!live()||!account||!(termId||term))return notifyUI('请先核对成绩、账号和学期。');
+        const old=prefs.courseTargets;
+        if(key.length>1024||(!old?.[key]&&Object.keys(old||{}).length>=1000))return notifyUI('课程标识过长或课程目标超过 1000 条，未保存。');
+        prefs.courseTargets={...old,[key]:input};
+        if(save())notifyUI('已保存该学期课程目标');
+        else prefs.courseTargets=old;
+      },'primary');
+      targetPanel.prepend(node('h3','课程成绩目标'),help('按百分制和自填比例估算，未设期中考试可将占比设为 0。'),fields);
+      targetPanel.append(saveTarget);
+      updateTarget=calculate;
+      calculate();
+    }).catch(()=>{if(live())targetResult.textContent='暂时无法加载成绩测算。';});
+    let updateTarget=()=>{};
     function showGrades() {
+      updateTarget();
       const matches = gradeStatus.filter(r => term && termKey(r.semester) === term && same(r));
       gradeResult.replaceChildren(...matches.map(r => line(r.courseName,
         '最终成绩 ' + ([r.finalScore,r.overall].find(v => v && !['--','—'].includes(v)) || '待公布') +
@@ -69,7 +117,7 @@ export const courseDossier = String.raw`
       gradeStatus = data.items.filter(r => mark(r));
       showGrades();
     }));
-    page.append(meetings,grades);
+    page.append(meetings,grades,targetPanel);
     const taskButton = (title,name,deadline) => btn(title, () => {
       const parts = /^(\d{4}-\d\d-\d\d)(?:[ T]([01]\d|2[0-3]):([0-5]\d))?/.exec(deadline || '');
       const from = parts?.[2] && parts[2]+':'+parts[3];
@@ -106,7 +154,18 @@ export const courseDossier = String.raw`
       head.append(stats([['剩余课次',start?left.size:'待核对'],['待办',tasks.filter(t=>!t.done).length],
         ['复习完成',done+' / '+review.length]]));
       page.append(planned,tests,mooc);
-    } else page.append(help('历史课表仅关联对应学期的成绩和笔记。'));
+    } else {
+      const papers = (archive.papers || []).filter(same);
+      const whenStart = archive.calendar?.startDate;
+      const whenEnd = whenStart && dayShift(whenStart,7 * archive.calendar.totalWeeks);
+      const tasks = (prefs.tasks || []).filter(t => whenStart && t.date>=whenStart && t.date<whenEnd &&
+        gradeText(t.name).includes(gradeText(course.courseName)));
+      const records = card('学期记录',help('按学期、课程和实际日期匹配，仅显示本机已保存的内容。'));
+      for (const p of papers) records.append(line(p.examTypeName || '考试',[p.date,p.timeRange,p.address].filter(Boolean).join(' · ')));
+      for (const t of tasks) records.append(line(t.name,t.date+' · '+(t.done?'已完成':'未完成')));
+      if (!papers.length && !tasks.length) records.append(help('未匹配到该课的考试或任务记录。'));
+      page.append(records);
+    }
     const noteKey = JSON.stringify([termId || term,keyOf(course)]);
     const saved = prefs.courseNotes?.[noteKey];
     const notes = el('textarea', {rows:5,maxlength:5000,placeholder:'课堂重点、阅读清单或复习笔记', 'aria-label':'课程笔记'});

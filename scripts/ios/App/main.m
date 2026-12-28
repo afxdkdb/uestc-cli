@@ -21,7 +21,7 @@ static void runNode(NSString *entry, NSString *root) {
 }
 
 static BOOL validExportName(NSString *name) {
-    return name.length <= 128 && campusMatches(name, @"[\\p{L}0-9_-]+[.](ics|json|csv|png|xlsx|pdf)");
+    return name.length <= 128 && campusMatches(name, @"[\\p{L}0-9_-]+[.](ics|json|csv|png|xlsx|pdf|md|docx)");
 }
 
 @interface Campus : UIViewController <WKNavigationDelegate, WKUIDelegate,
@@ -296,7 +296,7 @@ static BOOL validExportName(NSString *name) {
         "document.getElementById('btnSync') && window.__uestcState && window.__campusPorts?.length===3)";
     [self.web callAsyncJavaScript:probe arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
         completionHandler:^(id result,NSError *error){
-            BOOL exports = validExportName(@"成电校园-周课表.png") && validExportName(@"uestc-exams.xlsx") && validExportName(@"campus-report.pdf") &&
+            BOOL exports = validExportName(@"成电校园-周课表.png") && validExportName(@"uestc-exams.xlsx") && validExportName(@"campus-report.pdf") && validExportName(@"uestc-review.md") && validExportName(@"uestc-review.docx") &&
                 !validExportName(@"../plan.json") && !validExportName(@"file.js");
             NSString *test = [School syncScript:@"async (term,report,signal) => {report(4); throw Error('verify')}"];
             [self.web callAsyncJavaScript:test arguments:@{@"term":@"test"} inFrame:nil

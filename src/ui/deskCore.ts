@@ -149,6 +149,7 @@ const desk = (() => {
     }
   }
   function saveAppearance() {
+    keepView();
     store(shared, layout);
     scheduleDeviceChange();
     appearance();

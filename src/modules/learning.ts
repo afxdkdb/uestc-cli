@@ -13,6 +13,39 @@ function xmlText(raw:string){
     return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"} as Record<string,string>)[entity]||'';
   });
 }
+// Keep inline formulas legible as text. Do not evaluate fields, macros, linked files or expressions.
+export function officeText(xml:string,slides:boolean){
+  const prefix=slides?'a':'w';
+  const end='</'+prefix+':p>';
+  const row=/<(?:w|a):tr(?:\s[^>]*)?>([\s\S]*?)<\/(?:w|a):tr>/g;
+  const cell=/<(?:w|a):tc(?:\s[^>]*)?>([\s\S]*?)<\/(?:w|a):tc>/g;
+  const prepared=xml.replace(row,(_,body:string)=>{
+    const cells=Array.from(body.matchAll(cell),m=>m[1]!.replaceAll(end,'<w:t> </w:t>').trim());
+    return cells.length?cells.join('<w:t> | </w:t>')+end:body;
+  }).replace(/<(?:w:tab|w:br|a:br)[^>]*\/>/g,'<w:t> </w:t>')
+    .replace(/<m:num(?:\s[^>]*)?>/g,'<m:t>(</m:t>').replaceAll('</m:num>','<m:t>)/</m:t>')
+    .replace(/<m:den(?:\s[^>]*)?>/g,'<m:t>(</m:t>').replaceAll('</m:den>','<m:t>)</m:t>')
+    .replace(/<m:sup(?:\s[^>]*)?>/g,'<m:t>^(</m:t>').replaceAll('</m:sup>','<m:t>)</m:t>')
+    .replace(/<m:sub(?:\s[^>]*)?>/g,'<m:t>_(</m:t>').replaceAll('</m:sub>','<m:t>)</m:t>');
+  return prepared.split(end).map(p=>Array.from(
+    p.matchAll(/<(?:a|w|m):t(?:\s[^>]*)?>([\s\S]*?)<\/(?:a|w|m):t>/g),m=>xmlText(m[1]||'')).join('').trim());
+}
+
+async function detectText(buffer:ArrayBuffer):Promise<Passage[]>{
+  type Picture={width:number;height:number;close():void};
+  const host=globalThis as unknown as {
+    TextDetector?:new()=>{detect(image:Picture):Promise<{rawValue:string}[]>};
+    createImageBitmap?:(blob:Blob)=>Promise<Picture>;
+  };
+  if(!host.TextDetector || !host.createImageBitmap)throw Error('此设备不提供图片文字识别，请使用系统提取文字后粘贴。');
+  const picture=await host.createImageBitmap(new Blob([buffer]));
+  try{
+    if(picture.width*picture.height>12000000)throw Error('图片过大，请分块导入。');
+    const lines=await new host.TextDetector().detect(picture);
+    return lines.map((row,i)=>({ref:'图片识别 '+(i+1),text:row.rawValue}));
+  }finally{picture.close();}
+}
+
 type Expand = (bytes:Uint8Array,raw:boolean)=>Promise<Uint8Array>;
 async function office(bytes:Uint8Array,slides:boolean,expand:Expand){
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
@@ -38,8 +71,7 @@ async function office(bytes:Uint8Array,slides:boolean,expand:Expand){
       const chunk=bytes.subarray(start,start+length);
       const xml=u16(offset+10)===0?chunk:u16(offset+10)===8?await expand(chunk,true):null;
       if(!xml || xml.length!==actual)throw Error('文档压缩格式暂不支持。');
-      const lines=decoder.decode(xml).split(slides?'</a:p>':'</w:p>').map(p=>
-        Array.from(p.matchAll(/<(?:a|w):t(?:\s[^>]*)?>([\s\S]*?)<\/(?:a|w):t>/g),m=>xmlText(m[1]||'')).join('').trim());
+      const lines=officeText(decoder.decode(xml),slides);
       if(slide){
         if(lines.some(Boolean))pages.push({ref:'幻灯片 '+slide[1],text:lines.filter(Boolean).join('\n')});
       }else lines.forEach((text,i)=>{if(text)pages.push({ref:'段落 '+(i+1),text});});
@@ -76,6 +108,7 @@ export async function readLearningFile(name:string,buffer:ArrayBuffer) {
   let pages:Passage[];
   if(ext==='pdf')pages=await pdfText(bytes,expand);
   else if(ext==='pptx'||ext==='docx')pages=await office(bytes,ext==='pptx',expand);
+  else if(ext && ['png','jpeg','jpg','webp'].includes(ext))pages=await detectText(buffer);
   else if(ext==='txt'||ext==='md'){
     if(bytes.length>2e6)throw Error('纯文本较大，请分段导入。');
     pages=new TextDecoder('utf-8',{fatal:true}).decode(bytes).split(/\r?\n/).map((text,i)=>({text,ref:'行 '+(i+1)}));

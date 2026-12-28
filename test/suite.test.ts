@@ -84,6 +84,7 @@ function client(expression: string, additions: Record<string, unknown> = {}) {
   const code = [
     deskCore.slice(deskCore.indexOf('const two ='), deskCore.indexOf('const fmt =')),
     study.slice(0, study.indexOf('const digest =')),
+    'function planningRows(){return index}',
     academicHub,
     lifeInsights,
     dataTools,

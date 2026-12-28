@@ -3472,6 +3472,10 @@ it('switches terms independently and puts all cached schedules on their actual a
         find('[data-view="schedule"]').click();
         await wait();
         expect(find('#scheduleTerm').value==='2026-2027-1','initial');
+        find('.term-library summary').click();await wait();
+        expect(document.querySelectorAll('.term-card').length===6 && find('.term-card.selected').textContent.includes('本学期'),'semester manager');
+        expect(find('.term-library').textContent.includes('待补校历') && !school,'library offline');
+        find('.term-library summary').click();
         pick('#scheduleTerm','2025-2026-2');
         await wait();
         expect(find('#ttContainer').textContent.includes('课程 历史') && find('#weekIndicator').textContent.includes('2'),'historic week');
@@ -4558,7 +4562,18 @@ it('switches settings categories, themes and timed controls without losing the a
     expect(q('.pref-quick button').getAttribute('aria-label')===title && current()==='home' &&
       q('.pref-search input').value==='首页快捷入口','pin reset settings');
     search('');
-    for (const key of ['reminders','academic','updates','data','display']) {
+    choose('home');
+    const profiles=()=>q('.workspace-profiles');
+    const saved=()=>JSON.parse(localStorage.getItem('uestc-view-profiles-v1'));
+    expect(!q('input[type=checkbox]',profiles()).checked,'view profiles opt in');
+    q('input[type=checkbox]',profiles()).click();
+    button('保存当前布局',profiles()).click();
+    expect(saved().auto && saved().first && !('private' in saved().first),'bad profile snapshot');
+    button('极简',field('pref-home')).click();
+    expect(field('kpiStrip').querySelectorAll(':scope > [hidden]').length===3,'minimal layout');
+    button('应用布局',profiles()).click();
+    expect(!field('kpiStrip').querySelector(':scope > [hidden]'),'restore layout');
+    for (const key of ['home','reminders','academic','updates','data','display']) {
       choose(key);
       expect(current()===key && !field('pref-'+key).hidden &&
         document.querySelectorAll('.plus-settings .plus-group:not([hidden])').length===1,'category '+key);
@@ -4846,11 +4861,19 @@ it('keeps local model answers and encrypted history on the device', {skip:!brows
     const panel=field('campusAssistant');
     q('.helper-bubble').click();
     button('设置',panel).click();
+    const policy=q('.helper-policy',panel);
+    policy.open=true;
+    const duration=q('select',policy);
+    duration.value='45';duration.onchange();
+    const [price,cap]=policy.querySelectorAll('input[type=number]');
+    price.value='0.02';cap.value='0.01';
+    button('保存学习偏好与预算',policy).click();
+    expect(q('select',policy).value==='45' && +q('input[type=number]',policy).value===0.02,'policy save');
     const history=q('.helper-extras input[type=checkbox]',panel);
     history.click();
     const model=q('[aria-label="Ollama 本机模型"]',panel);
     model.value='test';model.onchange();
-    [...panel.querySelectorAll('.helper-extras input[type=checkbox]')][1].click();
+    q('[aria-label="优先使用本机 Ollama"]',panel).click();
     button('返回问答',panel).click();
     const question=q('textarea',panel);
     question.value='简述力学';

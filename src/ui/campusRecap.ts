@@ -6,11 +6,31 @@ export const campusRecap = String.raw`
     .filter(s=>Number.isFinite(s.ts) && s.ts>0 && s.ts<=Date.now()+60000 &&
       Number.isFinite(s.remainingEnergy) && Number.isFinite(s.remainingMoney))
     .sort((a,b)=>a.ts-b.ts);
+  // Compare only days actually observed. Do not fill a missing day with zero.
+  function dayPattern(entries,coverage){
+    const buckets=[[],[]];
+    for(const [date,n] of entries){
+      if(!Number.isFinite(n) || n<0 || !examDate(date)) continue;
+      const h=coverage?coverage.get(date):24;
+      if(!(h>=18 && h<=24.01))continue;
+      buckets[weekDay(date)>=5?1:0].push(n*24/h);
+    }
+    return buckets.map(v=>({count:v.length,mean:v.length>=3?v.reduce((a,b)=>a+b,0)/v.length:null}));
+  }
+  function patternView(entries,coverage){
+    const rows=dayPattern(entries,coverage);
+    const format=n=>coverage?n.toFixed(2)+' 度':billMoney(Math.round(n));
+    const labels=['周一至周五','周末'];
+    return box('pattern-view',stats(rows.map((v,i)=>[labels[i]+' · '+v.count+' 天',v.mean===null?'样本不足':format(v.mean)])),
+      help(coverage?'两组各满 3 天后分别显示日均用电。只取覆盖满 18 小时的日期，折算为 24 小时。':
+        '分别统计有支出日期的平均金额，每组至少 3 天。缺失流水和未消费日不计入。'));
+  }
   function chargePattern() {
     const suffix = $('view-charger')?.dataset.demo === 'true' ? '-demo' : '';
     const area = select([['qsh','清水河校区'],['sh','沙河校区']],'qsh','充电历史校区');
     try { if (localStorage.getItem('charger-campus'+suffix)==='sh') area.value = 'sh'; } catch {}
     const report = box('plus-results');
+    const filter=select([['all','全部日期'],['work','周一至周五'],['rest','周末']],'all','充电历史日期类型');
     function paint() {
       const groups = new Map();
       const samples = read('charger-history-v1-'+area.value+suffix,[]);
@@ -21,8 +41,10 @@ export const campusRecap = String.raw`
         const [ts,free,total] = point;
         if (![ts,free,total].every(Number.isSafeInteger) || ts < cutoff || ts > Date.now() ||
             total <= 0 || free < 0 || free > total || seen.has(ts)) continue;
-        seen.add(ts);
         const stamp = new Date(ts+28800000).toISOString();
+        const weekend=weekDay(stamp.slice(0,10))>=5;
+        if(filter.value!=='all' && (filter.value==='rest')!==weekend)continue;
+        seen.add(ts);
         const h = stamp.slice(11,13);
         if (!groups.has(h)) groups.set(h,new Map());
         const days = groups.get(h), date = stamp.slice(0,10);
@@ -41,9 +63,9 @@ export const campusRecap = String.raw`
       else report.append(help('至少两个时段各有 3 天样本后再推荐。未采样的时间不会记作满位。'));
       if (rows.length) report.append(table(['时段','样本天数','日均空闲率'], rows.map(r=>[r.hour+':00',r.count,(r.ratio*100).toFixed(1)+'%'])));
     }
-    area.onchange=paint;
+    area.onchange=filter.onchange=paint;
     paint();
-    return insightBox('充电站 · 历史空闲规律',area,report);
+    return insightBox('充电站 · 历史空闲规律',flex(area,filter),report);
   }
 
   panels.watch = () => {
@@ -51,7 +73,7 @@ export const campusRecap = String.raw`
     const seq = fetchId, account = owner;
     const active = ()=>account===owner && seq===fetchId && view==='watch' && !layout.private;
     const power = insightBox('宿舍 · 预计用电');
-    const { latest, avg, price, spike, hours } = energyUsage(validSamples());
+    const { latest, avg, price, spike, hours,daily,coverage } = energyUsage(validSamples());
     if (latest) power.append(help('最后采样 '+fmt(latest.ts)+' · 同宿舍有效覆盖 '+hours.toFixed(1)+' 小时，充值与超过 36 小时的间隔不参与估算。'));
     if (avg && latest && Date.now()-latest.ts <= 36*3600000) {
       const duration = Math.max(0,latest.remainingEnergy)/avg;
@@ -62,6 +84,7 @@ export const campusRecap = String.raw`
         help((hours>=168?'参考度较高':'参考度有限')+' · 按最后一次读数及已有日均用量推算，实际用电会变化。'));
       if (spike) power.append(line('用电量偏高','最近一个有效日的用电速率超过此前均值的两倍，请核对设备。'));
     } else power.append(help('数据不足或读数过期。需要最近 36 小时内的读数与至少 24 小时有效用电记录。'));
+    if(daily.size)power.append(patternView(daily,coverage));
     const wallet = insightBox('一卡通 · 月末预测'), report = box('plus-results');
     const refresh = btn('读取本月流水', async ()=>{
       const from = nowDay.slice(0,7)+'-01', to = nowDay;
@@ -87,6 +110,9 @@ export const campusRecap = String.raw`
             help((day>=14 && new Set(spent.map(r=>r.date)).size>=7?'参考度较高':'参考度有限')+
             ' · 以本月前 '+day+' 天的日均消费推算，不计未来充值、退款及其他支付渠道。'));
         }
+        const byDay=new Map();
+        for(const r of spent)byDay.set(r.date,(byDay.get(r.date)||0)+r.amt);
+        if(byDay.size)report.append(patternView(byDay));
         const values = spent.map(r=>r.amt).sort((a,b)=>a-b);
         if (values.length>=5) {
           const mid = (values[Math.floor((values.length-1)/2)] + values[Math.floor(values.length/2)])/2;
@@ -212,7 +238,7 @@ export const campusRecap = String.raw`
     function draw() {
       const span=scope(), inRange=d=>d>=span.from && d<=span.to;
       const known = n=>n ?? '—';
-      const records = index.filter(e=>inRange(e.date));
+      const records = planningRows().filter(e=>inRange(e.date));
       const classes = records.filter(r=>r.kind==='课程');
       const exams = records.filter(r=>r.kind==='考试');
       const tasks = records.filter(r=>r.id);

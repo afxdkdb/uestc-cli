@@ -38,10 +38,10 @@ export const studio = String.raw`
     applyScene();
     if(layout.private||!nowDay||!state.brief)return;
     const hour=+nowTime.slice(0,2);
-    const rows=index.filter(e=>e.date===nowDay&&!e.done);
+    const rows=planningRows().filter(e=>e.date===nowDay&&!e.done);
     const current=rows.find(e=>e.kind==='课程'&&e.from<=nowTime&&e.to>nowTime);
     const next=rows.find(e=>['课程','考试'].includes(e.kind)&&e.from>nowTime);
-    const later=index.find(e=>e.date===dayShift(nowDay,1)&&e.kind==='课程');
+    const later=planningRows().find(e=>e.date===dayShift(nowDay,1)&&e.kind==='课程');
     const holiday=prefs.returnDay&&prefs.returnDay>=nowDay && !rows.some(e=>e.kind==='课程');
     const automatic=focus?'exam':current?'class':holiday?'away':hour<11?'morning':hour<14?'lunch':hour<18?'class':'night';
     const phase=layout.homePhase&&layout.homePhase!=='auto'?layout.homePhase:automatic;
@@ -53,7 +53,7 @@ export const studio = String.raw`
       night?'明日暂无已知课程':exam?'还没有可用的考试时间':hasSched()?'今天暂无后续课程':'同步课表后查看下一站';
     const note=away?'核对离校期间用电，设置返校前的计划。':lead?
       [lead.place,lead===current?lead.teacher:departureOf(lead)].filter(Boolean).join(' · '):
-      (night?'今天完成 '+index.filter(e=>e.done&&e.date===nowDay).length+' 项日程':'按已同步的课表和考试安排推荐');
+      (night?'今天完成 '+planningRows().filter(e=>e.done&&e.date===nowDay).length+' 项日程':'按已同步的课表和考试安排推荐');
     const intro=box('scene-copy',node('span',tags+' · '+nowTime),node('strong',detail),node('small',note));
     showWeather(intro);
     const change=btn(away?'假期用电':exam?'开始复习':current?'课程资料':lead?'查看路线':'打开日程',
@@ -62,11 +62,32 @@ export const studio = String.raw`
     const strip=box('campus-scene',box('scene-icon',icon(exam?'exam':away?'bolt':night?'moon':current?'book':'calendar')),intro,flex(change,secondary));
     if(current)strip.append(el('progress',{max:Math.max(1,minute(current.to)-minute(current.from)),value:minute(nowTime)-minute(current.from),'aria-label':'本节课进度'}));
     mount.prepend(strip);
+    if(prefs.coach && owner && prefs.snoozeCoach!==nowDay &&
+      !(prefs.quietStart && prefs.quietEnd && inWindow(nowTime,prefs.quietStart,prefs.quietEnd))){
+      const future=planningRows().filter(t=>!t.done && t.date>=nowDay && t.date<=dayShift(nowDay,6) &&
+        (t.date>nowDay || !t.to || t.to>nowTime));
+      const clash=future.find(t=>t.conflict);
+      const due=future.find(t=>t.kind==='作业' && t.date<=dayShift(nowDay,1));
+      const paper=future.find(t=>t.kind==='考试'&&!future.some(r=>r.exam===t.examId));
+      const slot=freeSessions(nowDay,2)[0];
+      const recommendation=clash?[clash.date.slice(5)+' 有时间冲突',clash.name,'核对日程',()=>{anchor=clash.date;period='day';open('plan');}]:
+        due?['即将截止',due.name+' · '+due.date.slice(5)+' '+due.from,'查看待办',()=>open('todos')]:
+        paper?['这一周还有考试',paper.name+' · 未找到关联的复习安排','规划复习',()=>open('revision')]:
+        slot?['今天有两小时可自习',slot.from+' – '+slot.to+(slot.near?' · 靠近'+slot.near:''),'查空教室',()=>open('room',slot)]:null;
+      if(recommendation){
+        const [title,detail,action,go]=recommendation;
+        strip.after(box('today-coach',icon('sparkle'),box('',node('strong',title),node('small',detail)),
+          flex(btn(action,go),btn('今天不再提醒',()=>{prefs.snoozeCoach=nowDay;save();renderIntelligence();}))));
+      }
+    }
     const original=mount.querySelector('.plus-top>div:first-child');
     if(!focus && near && prefs.examMode!=='off' && !exam)original.querySelector('small').textContent=near.date.slice(5)+' '+(near.from||'')+' · '+near.name;
     else original.hidden=true;
   }
   function studioOptions(){
+    const coach=inp('checkbox','');
+    coach.checked=!!prefs.coach;
+    coach.onchange=()=>{prefs.coach=coach.checked;delete prefs.snoozeCoach;save();renderIntelligence();};
     const menu=select(homePhases,layout.homePhase||'auto','首页场景');
     const weather=select([['','关闭'],['qsh','清水河'],['sh','沙河']],layout.weather||'','校区天气');
     const day=inp('date',prefs.returnDay||'',{'aria-label':'返校日期'});
@@ -96,6 +117,7 @@ export const studio = String.raw`
       if(!appInstall){notifyUI('请用支持安装的浏览器打开本机服务，在浏览器菜单中选择安装应用。');return;}
       await appInstall.prompt();appInstall=null;
     }),help('安装后仍需本机服务。离线仅显示启动说明，个人资料请通过离线快照查看。'));
+    options.append(label('首页主动建议（仅本机，遵循免打扰）',coach));
     return options;
   }
   let appInstall;
@@ -319,7 +341,7 @@ export const studio = String.raw`
         }),btn('移除',()=>{prefs.myPlaces=sites().filter(t=>t!==p);save();draw();renderIntelligence();})));
       if(!list.children.length)list.append(help('还没有收藏地点，收藏后可离线查看路线备注。'));
       route.replaceChildren(node('h3','今天与明天'));
-      for(const v of index.filter(e=>e.place&&['考试','课程'].includes(e.kind)&&[nowDay,dayShift(nowDay,1)].includes(e.date)&&!e.done))
+      for(const v of planningRows().filter(e=>e.place&&['考试','课程'].includes(e.kind)&&[nowDay,dayShift(nowDay,1)].includes(e.date)&&!e.done))
         route.append(line(v.place,v.date.slice(5)+' '+v.from+' · '+(departureOf(v)||'待填写路线'),btn('填入',()=>{name.value=v.place.slice(0,60);if(/沙河|清水河/.test(v.place))campus.value=v.place.includes('沙河')?'sh':'qsh';draw();name.focus();})));
       if(route.children.length===1)route.append(help('没有带地点的课程或考试。'));
     }

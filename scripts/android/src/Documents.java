@@ -36,9 +36,11 @@ final class Documents extends WebChromeClient {
         int separator = message.indexOf('\n');
         if (separator < 1 || separator > 128) return;
         String name = message.substring(0, separator);
-        if (!name.matches("[\\p{L}0-9_-]+[.](ics|json|csv|png|xlsx|pdf)")) return;
+        if (!name.matches("[\\p{L}0-9_-]+[.](ics|json|csv|png|xlsx|pdf|md|docx)")) return;
         String mime = android.webkit.MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1));
+        if (name.endsWith(".md")) mime = "text/markdown";
+        if (name.endsWith(".docx")) mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
         try {
             pending = Base64.decode(message.substring(separator + 1), Base64.NO_WRAP);
             activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)

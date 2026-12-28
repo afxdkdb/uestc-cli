@@ -91,6 +91,39 @@ export const degreeRoute=String.raw`
       });
       const constraints=el('details',{className:'learn-tools'},[
         node('summary','在修与重修 · 核对课程'),grades,checks]);
+      const auditEvidence=module.auditGroups(data.groups||[]);
+      const auditBox=el('details',{className:'learn-tools'},[
+        node('summary','毕业风险核对 · '+auditEvidence.filter(r=>r.priority===2).length+' 项缺口 · '+auditEvidence.filter(r=>r.priority===1).length+' 项学分待核实'),
+        help('培养方案审核 · '+(data.summary.auditResult||'未返回结论')+' '+(data.summary.auditTime||'')+
+          '。父子模块可能重叠，不累加缺口。备注只供本人复核，不参与学分计算。')]);
+      const outstanding=inp('checkbox','',{checked:true}),auditList=box('learn-rows');
+      function reviewRules(){
+        auditList.replaceChildren();
+        for(const {group:g,gap,action,i,priority} of auditEvidence){
+          if(outstanding.checked&&!priority)continue;
+          const key=JSON.stringify([i,g.title,g.requiredCredits]);
+          const note=inp('text',prefs.pathChecks?.[key]||'',{placeholder:'记录课程替代、认定依据或待问事项',maxlength:320,
+            'aria-label':g.title+' 的个人核对记录'});
+          const keep=btn('保存备注',()=>{
+            if(!active())return;
+            const prev=prefs.pathChecks;
+            if(key.length>1024||(!prev?.[key]&&Object.keys(prev||{}).length>=1000))return notifyUI('模块标识过长或备注超过 1000 条，未保存。');
+            prefs.pathChecks={...prev};
+            if(note.value.trim())prefs.pathChecks[key]=note.value.trim();
+            else delete prefs.pathChecks[key];
+            if(save())notifyUI('已保存到本账号');
+            else prefs.pathChecks=prev;
+          });
+          auditList.append(el('details',{className:'learn-tools'},[
+            node('summary',g.title+' · '+(gap===null?'学分不详':gap?'缺 '+gap+' 学分':'已达学分数')),
+            help('认定 '+(g.earnedCredits||'—')+' / 要求 '+(g.requiredCredits||'—')+' · '+(g.gapNote||'无分项说明')+' · '+action),
+            flex(note,keep)]));
+        }
+        if(!auditList.childElementCount)auditList.append(help(auditEvidence.length?'没有识别到缺口，仍需对照学校审核结果。':'未返回模块明细。'));
+      }
+      outstanding.onchange=reviewRules;
+      auditBox.ontoggle=()=>{if(auditBox.open&&!auditList.childElementCount)reviewRules();};
+      auditBox.append(label('只看缺口与待核实项',outstanding),auditList);
       const historyBar=el('details',{className:'learn-tools'},[
         node('summary','历史开课依据'),flex(choose,term,evidence),help('按课名和课号匹配，只记录实际查到的学期。历史开课只能参考，未查询和未命中均不等于停开。')]);
       historyBar.ontoggle=async()=>{
@@ -153,7 +186,7 @@ export const degreeRoute=String.raw`
             ...result.missing.map(r=>line(r.course.name,r.blocked+' · '+(r.rule||'先修要求待核实')))]));
       }
       settings.append(flex(label('剩余学期',periods),label('学分上限',cap),season,mode),
-        flex(drop,label('可假设未知先修为无',relax)),constraints,historyBar,message);
+        flex(drop,label('可假设未知先修为无',relax)),auditBox,constraints,historyBar,message);
       for(const f of [mode,season,relax,drop,periods,cap])f.onchange=draw;
       entries();
       wrap.replaceChildren(flex(btn('返回学业规划',()=>open('degree')),btn('课程知识库',()=>open('knowledge'))),

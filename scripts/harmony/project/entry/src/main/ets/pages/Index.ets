@@ -1,5 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
+import { authenticate, handleNative, protect } from '../native/Device';
+import { store } from '../native/LocalData';
 import { localPage } from '../runtime';
 import { selectFile, saveFile } from '../documents';
 
@@ -32,6 +34,70 @@ struct Index {
   private saving: boolean = false;
   private port: webview.WebMessagePort | undefined;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+
+  private nativePort: webview.WebMessagePort | undefined;
+  private queue: Promise<void> = Promise.resolve();
+  @State private gated: boolean = true;
+  @State private authenticating: boolean = false;
+  @StorageLink('campusVisible') @Watch('visibilityChanged') private visibleApp: boolean = true;
+  @StorageLink('campusTarget') @Watch('routeChanged') private target: string = '';
+
+  aboutToAppear(): void {
+    this.unlock();
+  }
+
+  private visibilityChanged(): void {
+    if (!this.visibleApp) {
+      try {
+        if (store(this.context).getSync('lock', false) === true) this.gated = true;
+      } catch {
+        this.gated = true;
+      }
+      return;
+    }
+    if (this.gated) this.unlock();
+    else this.routeChanged();
+  }
+
+  private async unlock(): Promise<void> {
+    if (this.authenticating || !this.visibleApp) return;
+    this.authenticating = true;
+    try {
+      const db = store(this.context);
+      if (db.getSync('capture', false) === true) await protect(this.context, true);
+      if (db.getSync('lock', false) === true && !await authenticate(this.context)) return;
+      if (!this.visibleApp) return;
+      this.gated = false;
+      this.routeChanged();
+    } catch {
+      this.toast('暂时无法解锁，请检查设备的隐私与身份验证设置。');
+    } finally {
+      this.authenticating = false;
+    }
+  }
+
+  private routeChanged(): void {
+    if (!this.nativePort || this.gated || !this.visibleApp || !['plan', 'room', 'revision'].includes(this.target)) return;
+    if (!this.isDashboard(this.page.getUrl())) return;
+    this.nativePort.postMessageEvent('route:' + this.target);
+    this.target = '';
+  }
+
+  private bindNative(): void {
+    const ports = this.page.createWebMessagePorts();
+    const native = ports[0];
+    this.nativePort = native;
+    native.onMessageEvent((data) => {
+      if (typeof data !== 'string' || native !== this.nativePort || !this.isDashboard(this.page.getUrl())) return;
+      this.queue = this.queue.then(async () => {
+        if (native !== this.nativePort || !this.isDashboard(this.page.getUrl())) return;
+        const reply = await handleNative(this.context, data).catch(() => 'failed');
+        if (native === this.nativePort) native.postMessageEvent(reply);
+      }).catch(() => {});
+    });
+    this.page.postMessage('campus-harmony', [ports[1]], this.origin);
+    this.routeChanged();
+  }
 
   private async open(): Promise<void> {
     try {
@@ -86,6 +152,11 @@ struct Index {
       this.closePort();
       this.toast('系统文件保存暂不可用');
     }
+    try {
+      if (this.isDashboard(this.page.getUrl())) this.bindNative();
+    } catch {
+      this.toast('系统提醒和卡片暂不可用');
+    }
   }
 
   private toast(message: string): void {
@@ -103,6 +174,10 @@ struct Index {
       // The renderer may already have released the port.
     }
     this.port = undefined;
+    try {
+      this.nativePort?.close();
+    } catch {}
+    this.nativePort = undefined;
   }
 
   aboutToDisappear(): void {
@@ -131,7 +206,7 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    if (this.loading || this.failure) return false;
+    if (this.gated || this.loading || this.failure) return false;
     if (!this.goingBack) {
       this.goingBack = true;
       this.goBack();
@@ -141,9 +216,10 @@ struct Index {
 
   build() {
     Stack() {
-      if (!this.failure) {
+      if (!this.failure && (!this.gated || this.origin.length > 0)) {
         Web({ src: 'about:blank', controller: this.page })
           .width('100%').height('100%')
+          .visibility(this.gated ? Visibility.Hidden : Visibility.Visible)
           .javaScriptAccess(true)
           .domStorageAccess(true)
           .fileAccess(false)
@@ -164,7 +240,14 @@ struct Index {
             return true;
           })
       }
-      if (this.loading || this.failure) {
+      if (this.gated) {
+        Column({ space: 18 }) {
+          Image($r('app.media.campus')).width(64).height(64)
+          Text('成电校园').fontSize(22).fontWeight(FontWeight.Bold).fontColor('#1A2342')
+          Button(this.authenticating ? '正在验证' : '解锁应用').enabled(!this.authenticating)
+            .backgroundColor('#6554DE').onClick(() => { this.unlock(); })
+        }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#F6F7FC')
+      } else if (this.loading || this.failure) {
         Column({ space: 15 }) {
           Image($r('app.media.campus')).width(74).height(74)
           Text('成电校园').fontColor('#1A2342').fontSize(25).fontWeight(FontWeight.Bold)
