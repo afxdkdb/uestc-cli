@@ -153,6 +153,7 @@ it('applies preview only after confirmation, rolls back on failure and refuses s
     todayStrip=()=>{};
     const redraw=()=>{},scheduleTray=()=>{},scheduleDeviceChange=()=>{};
     state.exams=[];
+    const books=[], rebuildBooks=()=>{};
     let writes=0,success=true;
     let disk=JSON.parse(JSON.stringify(prefs));
     const read=()=>disk;

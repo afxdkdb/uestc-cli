@@ -3431,6 +3431,83 @@ it('queries the saved balance with chat disabled and distinguishes low funds fro
   `);
 });
 
+it('switches terms independently and puts all cached schedules on their actual agenda dates', {skip: !browser}, () => {
+  const page=renderDashboardHtml({nonce,mobile:true});
+  const mock=`<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture',cacheStatus:{hasSchedule:true,semesterId:'12',scheduleSyncedAt:80}};
+    const current=${JSON.stringify(course('当前',1,1,2))};
+    const prior={...${JSON.stringify(course('历史',2,3,4))},weeks:[2,4]};
+    const missing=${JSON.stringify(course('未校正',1,5,6))};
+    const calendar=[{academicYear:'2025-2026',semester:'第2学期',startDate:'2026-03-02',totalWeeks:18},brief.term,
+      {academicYear:'2026-2027',semester:'第2学期',startDate:'2027-03-01',totalWeeks:20}];
+    const scheduleTerms=[
+      {id:'12',label:'2026-2027-1',courses:[current]}, {id:'11',label:'2025-2026-2',courses:[prior]},
+      {id:'8',label:'2022-2023-1',courses:[missing]},{id:'13',label:'2026-2027-2'},
+      {id:'9',label:'2024-2025-2'},{id:'7',label:'2023-2024-2'}];
+    let school=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      if(path==='/api/campus/terms')return {ok:true,json:async()=>({ok:true,data:scheduleTerms.map(({id,label})=>({id,label}))})};
+      if(path==='/api/academic/schedule'){
+        school++;
+        if(school===3)return {ok:false,json:async()=>({ok:false,error:{
+          kind:'unauthenticated',authScope:'webvpn',requiresMfa:true,message:'学校要求额外身份验证'
+        }})};
+        if(new URL(url,'http://localhost').searchParams.get('term')==='13'){
+          scheduleTerms[3].courses=[{...current,courseName:'课程 下期'}];
+          return {ok:true,json:async()=>({ok:true,data:{count:1}})};
+        }
+        return {ok:false,json:async()=>({ok:false,error:{kind:'service',http202:'incomplete',message:'HTTP 202'}})};
+      }
+      return {ok:true,json:async()=>({ok:true,data:{brief,calendar,scheduleTerms,courses:[current],health:'active',exams:[]}})};
+    };
+  </script>`;
+  const probe=`<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const wait=()=>new Promise(done=>setTimeout(done,100)), find=s=>document.querySelector(s);
+      const expect=(b,m)=>{if(!b)throw Error(m)};
+      const pick=(s,v)=>{const input=find(s);input.value=v;input.dispatchEvent(new Event('change',{bubbles:true}));};
+      try {
+        await wait();
+        find('[data-view="schedule"]').click();
+        await wait();
+        expect(find('#scheduleTerm').value==='2026-2027-1','initial');
+        pick('#scheduleTerm','2025-2026-2');
+        await wait();
+        expect(find('#ttContainer').textContent.includes('课程 历史') && find('#weekIndicator').textContent.includes('2'),'historic week');
+        expect(!find('#ttContainer').textContent.includes('课程 当前') && !school,'offline isolation');
+        find('.term-toolbar .desk-btn').click();await wait();
+        const events=()=>find('.agenda-board').textContent;
+        expect(events().includes('课程 历史') && !events().includes('课程 当前'),'archive week');
+        expect(find('[aria-label="日程日期"]').value==='2026-03-09','mapped monday');
+        pick('[aria-label="日程学期"]','2026-2027-1');await wait();
+        expect(events().includes('课程 当前') && !events().includes('课程 历史'),'current agenda');
+        pick('[aria-label="日程学期"]','2025-2026-2');await wait();
+        expect(find('[aria-label="日程日期"]').value==='2026-03-10','jump');
+        find('.agenda-modes button:last-child').click();await wait();
+        expect(document.querySelectorAll('.agenda-event').length===2 && !events().includes('未校正'),'month');
+        find('[data-view="schedule"]').click();await wait();
+        find('#backCurrent').click();
+        expect(find('#scheduleTerm').value==='2026-2027-1','back');
+        find('.term-toolbar button[title*="尚未保存"]').click();await wait();
+        expect(school===2 && find('.term-status').textContent.includes('HTTP 202') &&
+          find('#scheduleTerm').value==='2026-2027-1' && find('#ttContainer').textContent.includes('课程 当前'),'202 retained');
+        pick('#scheduleTerm','2026-2027-2');await wait();
+        expect(school===2 && find('#ttContainer').textContent.includes('课程 下期'),'partial save');
+        find('.term-toolbar .desk-btn').click();await wait();
+        expect(events().includes('课程 下期') && find('[aria-label="日程日期"]').value==='2027-03-01','next agenda');
+        find('[data-view="schedule"]').click();await wait();
+        pick('#scheduleTerm','2024-2025-2');await wait();
+        expect(school===3 && find('.term-help .webvpn-help') && !find('.term-help').hidden &&
+          find('#scheduleTerm').value==='2026-2027-2','verification keeps selected term');
+        document.body.textContent='term agenda passed';
+      } catch(e){document.body.textContent=e.message}
+    });
+  </script>`;
+  checkInBrowser(page.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'term agenda passed',['--virtual-time-budget=4500','--window-size=390,800']);
+});
+
 function checkInBrowser(html: string, expected: string, extraArgs: string[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uestc-ui-layout-'));
   try {

@@ -11,6 +11,7 @@ import { currentAcademic, calendarEntry, labelOf } from '../modules/terms.js';
 import { studentMailSession } from './mail-session.js';
 import { academicService, createAcademicAccess } from './academicAccess.js';
 import { importAcademic, IMPORT_LIMIT } from './academicImport.js';
+import { saveScheduleTerm, scheduleLibrary } from './termSchedules.js';
 import { campusQuery } from './queries.js';
 import { studentNotice } from '../modules/news.js';
 import { localSessions, readSessionToken } from './localSessions.js';
@@ -785,7 +786,10 @@ export async function startUiServer(
       if (account !== deps.auth.getPrincipal()) {
         throw new AppError('unauthenticated', '校园账号已切换，请刷新控制台');
       }
-      const cache = loadOwnAcademicCache(deps);
+      const stored = deps.auth.store.loadAcademicCache();
+      const raw = stored.principal && stored.principal !== account ? { v: 1 as const } : stored;
+      const terms = deps.auth.getCachedSemesters(Infinity)?.items;
+      const cache = currentAcademic(raw, brief.term, terms);
       let powerTrend = null;
       let powerHistory: StaticDashboardSnapshot['powerHistory'] = [];
       try {
@@ -803,6 +807,8 @@ export async function startUiServer(
             health: await sessionHealth(deps),
             brief: { ...brief, displayName },
             ...(mobile || options.tray ? { academic: academicSync.info() } : {}),
+            calendar: deps.life.getCalendar({ overrides: raw.calendar ?? [] }).terms,
+            scheduleTerms: scheduleLibrary(raw, terms),
             courses: cache.schedule?.courses ?? [],
             exams: cache.exams?.exams ?? [],
             examScope: cache.exams ? { term: cache.exams.semesterId, type: cache.exams.examType } : null,
@@ -964,6 +970,11 @@ export async function startUiServer(
         }
         const semesterId = url.searchParams.get('term');
         if (semesterId && !/^\d{1,10}$/.test(semesterId)) throw new AppError('input', '学期编号无效');
+        if (semesterId && url.pathname.endsWith('/schedule')) {
+          const data = await saveScheduleTerm(deps, semesterId);
+          sendJson(res, 200, { ok: true, data }, extraSecrets());
+          return;
+        }
         const service = await academicService(deps);
         const result = url.pathname.endsWith('/exams')
           ? await service.getExams({ examType, refresh: true, requireResults: true, ...(semesterId ? { semesterId } : {}) })

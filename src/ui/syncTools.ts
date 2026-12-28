@@ -290,6 +290,11 @@ export const syncTools = String.raw`
         if (examCheck.changes.length) notifyUI('考表已自动更新，有 ' + examCheck.changes.length + ' 处变化');
       }
       if (key !== 'exams') changeNotice(comparePlans(original, data.courses), true);
+      termHelp.hidden = true;
+      state.scheduleTerms = data.scheduleTerms || [];
+      state.calendar = data.calendar || state.calendar;
+      state.calendarLabel = b.term ? b.term.academicYear + '-' + b.term.semester.match(/[12]/)?.[0] : '';
+      stamps.schedule = b.cacheStatus?.scheduleSyncedAt;
       applyLessons(data.courses || []);
       state.selectedWeek = follow ? state.currentWeek || 1 : Math.min(state.maxWeek, state.selectedWeek);
       compareAcademics(before);
@@ -297,7 +302,6 @@ export const syncTools = String.raw`
       updateTrips();
       lastMinute = '';
       state.academic = data.academic || state.academic;
-      stamps.schedule = b.cacheStatus?.scheduleSyncedAt;
       stamps.exams = b.cacheStatus?.examsSyncedAt;
       if (saveImport && !$('problem').hidden && $('problem').textContent.includes('HTTP 202')) {
         if (key === 'both' || $('problem').querySelector('.phone-academic-help')) $('problem').hidden = true;
@@ -426,7 +430,7 @@ export const syncTools = String.raw`
     scheduleTray();
     reminders(departures);
     if (view === 'plan' && !$('taskForm')) {
-      const visible = index.filter(
+      const visible = agendaIndex.filter(
         (e) => e.date >= ($('agendaRows')?.dataset.start || '') && e.date < ($('agendaRows')?.dataset.end || '')
       );
       document.querySelectorAll('#agendaRows .desk-remaining').forEach((n, i) => {
@@ -461,6 +465,9 @@ export const syncTools = String.raw`
       newMarks.clear();
       bills = [];
       termList = [];
+      anchor = '';
+      termHelp.replaceChildren();
+      termHelp.hidden = true;
       if (modal.open) modal.close();
     }
     state.academic = data.academic;
@@ -486,6 +493,7 @@ export const syncTools = String.raw`
     });
     startFocusClock();
     resetMailbox(key);
+    state.scheduleTerms = data.scheduleTerms || [];
     applyLessons(state.courses);
     restoreWorkspace();
     makeIndex();

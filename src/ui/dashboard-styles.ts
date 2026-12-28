@@ -1398,6 +1398,34 @@ input::placeholder { color: var(--muted); font-size: 14px; }
 #main[data-page='schedule'] #status:empty { display: none; }
 .week-card { padding-block: 12px; }
 .weekbar { margin-bottom: 8px; }
+.term-toolbar, .term-jump {
+  display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; min-width: 0;
+  margin: 12px 0; padding: 12px 14px; border-radius: 16px;
+  background: linear-gradient(110deg, var(--accent-soft), var(--surface));
+  border: 1px solid var(--border);
+}
+.term-select { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; }
+.term-select > .ic { color: var(--accent-text); width: 19px; height: 19px; flex-shrink: 0; }
+.term-select .cselect, .term-jump .cselect { max-width: 100%; min-width: 0; }
+.term-toolbar > .desk-flex { margin: 0; gap: 8px; order: 2; margin-inline-start: auto; }
+.term-toolbar .desk-btn, .term-jump .desk-btn { margin: 0; min-height: 38px; padding: 6px 13px; font-size: 14px; }
+.term-toolbar .desk-btn:first-child { background: var(--accent); color: white; }
+.term-toolbar .desk-btn:disabled { opacity: .55; }
+.term-status, .term-jump > span:first-child {
+  color: var(--sub); font-size: 13px; line-height: 1.55; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.term-status { flex: 1 1 190px; }
+.term-help { margin: 0 0 12px; padding: 14px; background: var(--sun); border-radius: 14px; overflow-wrap: anywhere; }
+.term-jump { margin: 0 0 16px; }
+.term-jump > span:first-child { font-weight: 650; color: var(--accent-text); }
+@media (max-width: 700px) {
+  .term-toolbar { padding: 10px 12px; gap: 7px; }
+  .term-select, .term-toolbar > .desk-flex, .term-status { flex-basis: 100%; }
+  .term-select .cselect, .term-toolbar .desk-btn { flex: 1; }
+  .term-toolbar .desk-btn { min-height: 44px; }
+  .term-jump { padding: 8px 10px; gap: 6px 10px; }
+  .term-jump .cselect { flex: 1 1 132px; }
+}
 #view-schedule #hot:not(:empty) { margin-block: var(--gap) 0; }
 #view-schedule #termExams { margin-top: var(--gap); }
 #openSelection .ic { display: none; }

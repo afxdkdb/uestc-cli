@@ -1,3 +1,4 @@
+import { scheduleLibrary } from './termSchedules.js';
 import { currentAcademic } from '../modules/terms.js';
 import { AppError } from '../core/errors.js';
 import { parseIsoDate } from '../core/ics.js';
@@ -54,13 +55,15 @@ export async function campusQuery(deps: UiServerDeps, url: URL, signal?: AbortSi
     case '/api/campus/local': {
       const brief = await deps.today.buildBrief({ offline: true });
       const raw = deps.auth.store.loadAcademicCache();
-      const cache = currentAcademic(raw, brief.term, deps.auth.getCachedSemesters()?.items);
+      const terms = deps.auth.getCachedSemesters(Infinity)?.items;
+      const cache = currentAcademic(raw, brief.term, terms);
       if (cache.principal && cache.principal !== deps.auth.getPrincipal())
         throw new AppError('unauthenticated', '请先登录');
       return {
         brief,
         connected: deps.auth.cookies.hasCookie('CASTGC'),
         calendar: deps.life.getCalendar({ overrides: raw.calendar ?? [] }).terms,
+        scheduleTerms: scheduleLibrary(raw, terms),
         courses: cache.schedule?.courses ?? [],
         exams: cache.exams?.exams ?? [],
         examScope: cache.exams ? { term: cache.exams.semesterId, type: cache.exams.examType } : null,

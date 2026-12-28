@@ -219,6 +219,13 @@ export interface CampusCalendarTerm {
  * 电子科技大学标准校历参考（免认证可用；以教务处当学期正式校历通知为准）。
  */
 export const UESTC_CALENDAR_REFERENCE: readonly CampusCalendarTerm[] = [
+  // First teaching Mondays from the university calendars in the graduate
+  // course booklets (2023–24, 2024–25, 2025–26). Local overrides take priority.
+  { academicYear: '2023-2024', semester: '第1学期（秋）', startDate: '2023-08-28', totalWeeks: 21, note: '学校校历' },
+  { academicYear: '2023-2024', semester: '第2学期（春）', startDate: '2024-02-26', totalWeeks: 20, note: '学校校历' },
+  { academicYear: '2024-2025', semester: '第1学期（秋）', startDate: '2024-09-02', totalWeeks: 20, note: '学校校历' },
+  { academicYear: '2024-2025', semester: '第2学期（春）', startDate: '2025-02-24', totalWeeks: 20, note: '学校校历' },
+  { academicYear: '2025-2026', semester: '第1学期（秋）', startDate: '2025-09-01', totalWeeks: 20, note: '学校校历' },
   {
     academicYear: '2025-2026',
     semester: '第2学期（春）',
