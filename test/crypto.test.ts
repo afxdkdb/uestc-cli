@@ -41,6 +41,15 @@ describe('core/crypto', () => {
     }
   });
 
+  it('prepares the mobile login form without randomInt and stops if no usable bytes arrive', (t) => {
+    t.mock.method(crypto, 'randomInt', () => { throw Error('unavailable on the emulator'); });
+    const salt = '0123456789abcdef';
+    assert.ok(encryptIdasPassword('fixture', salt));
+    const bytes = t.mock.method(crypto, 'randomBytes', (size: number) => Buffer.alloc(size, 255));
+    assert.throws(() => encryptIdasPassword('fixture', salt), /本机无法生成/);
+    assert.equal(bytes.mock.callCount(), 3);
+  });
+
   it('encryptIdasPassword rejects unsupported salt lengths', () => {
     assert.throws(
       () => encryptIdasPassword('abc', 'short'),

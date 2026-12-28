@@ -696,6 +696,11 @@ ${bootstrapCode}
           ? '未更新的安排保留原记录。可稍后重试，也可从学校网页手动导入。'
           : '请在应用内完成学校验证，打开本学期的课表或考表，点右上角读取。' });
         const actions = el('div', { className:'desk-flex school-actions' });
+        if (incomplete && !schoolPort && !syncPort) {
+          message.textContent = '学校暂未返回完整数据，原记录已保留。可在同步设置中确认教务连接，或从学校网页手动导入。';
+          actions.append(el('button', {type:'button', className:'btn btn-primary', text:'同步设置',
+            onclick:() => desk.open('settings', {key:'academic'})}));
+        }
         if (syncPort) {
           message.textContent = (incomplete ? '学校暂未返回完整数据，未更新的安排保留原记录。' : '') +
             '用同一学号登录学校网页，成功后将同步本学期课表和考表，并在应用打开时每 6 小时更新。';
@@ -704,7 +709,7 @@ ${bootstrapCode}
             onclick:() => desk.syncPhone(true)}));
         }
         actions.append(
-          el('button', { type:'button', className:syncPort ? 'btn' : 'btn btn-primary',
+          el('button', { type:'button', className:syncPort || !schoolPort ? 'btn' : 'btn btn-primary',
             text:!schoolPort ? '从教务网页导入' : syncPort || incomplete ? '手动读取课表' : '验证并读取课表',
             onclick:() => desk.openAcademicImport('schedule', false, !!schoolPort) })
         );
@@ -759,9 +764,9 @@ ${bootstrapCode}
     return j.data;
   }
 
-  async function apiPost(path, body, attempt) {
+  async function apiPost(path, body, attempt, signal) {
     const resp = await fetch(path, {
-      method: 'POST',
+      method: 'POST', signal,
       mode: 'same-origin', redirect: 'error', cache: 'no-store',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Uestc-Ui': '1', ...(attempt ? { 'X-Uestc-Attempt': attempt } : {}) },
@@ -2072,7 +2077,8 @@ ${bootstrapCode}
       status.textContent = '';
       phone.hidden = false;
       $('retryLogin').hidden = true;
-      $('phoneAccount').focus();
+      // Let touch users choose QR login without opening the keyboard or its setup screen.
+      $('cancelLogin').focus();
     };
     if (phone) {
       $('profileLogin').textContent = '校园账号登录';
@@ -2114,10 +2120,22 @@ ${bootstrapCode}
       status.textContent = account || webvpn ? '正在联系学校认证服务…' : '正在获取学校登录二维码…';
       try {
         if (!webvpn) document.dispatchEvent(new Event('selection-reset'));
-        const start = webvpn ? apiPost('/api/login/webvpn') :
-          account ? apiPost('/api/login/account', account) : apiPost('/api/login/start');
-        if (account) account.password = '';
-        let r = await start;
+        // Bound the initial local response even if the embedded service stops processing timers.
+        // Never retry a credential submission automatically or time out the user's MFA interaction.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 45000);
+        let r;
+        try {
+          const path = webvpn ? '/api/login/webvpn' : account ? '/api/login/account' : '/api/login/start';
+          const start = apiPost(path, account, undefined, controller.signal);
+          if (account) account.password = '';
+          r = await start;
+        } catch (err) {
+          if (controller.signal.aborted) throw Error('等待登录响应超时，尚未确认登录状态。请刷新后重试，若仍无响应请重新打开应用。');
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
         const id = r.id;
         if (generation !== run) {
           if (webvpn && id) void cancelVpn(id);

@@ -183,6 +183,9 @@ it('clears mobile credentials before MFA and checks local session health before 
   assert.ok(!renderDashboardHtml({ nonce }).includes('id="phonePassword"'));
   const html = renderDashboardHtml({ nonce, android: true });
   const mock = `<script nonce="${nonce}">
+    const delay = window.setTimeout;
+    window.setTimeout = (fn, ms, ...args) => delay(fn, ms === 45000 ? 5 : ms, ...args);
+    let submissions = 0;
     window.fetch = async (url, opts) => {
       let data = {};
       if (url === '/api/dashboard') data = { health:'signed-out', brief:${JSON.stringify(snapshot.brief)} };
@@ -191,6 +194,9 @@ it('clears mobile credentials before MFA and checks local session health before 
         if (form.username !== 'example' || form.password !== 'fixture' || opts.headers['X-Uestc-Ui'] !== '1' ||
             opts.mode !== 'same-origin' || opts.redirect !== 'error' || opts.cache !== 'no-store')
           throw Error('invalid account request');
+        if (++submissions === 1) return new Promise((_, reject) => {
+          opts.signal.addEventListener('abort', () => reject(new Error('aborted')), {once:true});
+        });
         data = {status:'challenge', id:'verification', methods:[{id:1, kind:'dynamic_code', name:'动态码'}]};
       }
       if (url === '/api/login/verify' && opts.headers['X-Uestc-Attempt'] === 'verification')
@@ -204,7 +210,16 @@ it('clears mobile credentials before MFA and checks local session health before 
       const field = id => document.getElementById(id);
       try {
         field('loginButton').click();
+        if (field('phoneLogin').contains(document.activeElement)) throw Error('mobile login should not focus a field');
         if (field('phoneLogin').hidden || field('phonePassword').type !== 'password') throw Error('missing form');
+        field('phoneAccount').value = 'example';
+        field('phonePassword').value = 'fixture';
+        field('phoneSubmit').click();
+        await new Promise(resolve => setTimeout(resolve, 40));
+        if (submissions !== 1 || field('phonePassword').value || field('retryLogin').hidden ||
+            !field('loginStatus').textContent.includes('超时')) throw Error('login timeout');
+        field('retryLogin').click();
+        if (field('phoneLogin').hidden || field('phoneAccount').value) throw Error('retry form');
         field('phoneAccount').value = 'example';
         field('phonePassword').value = 'fixture';
         field('phoneSubmit').click();
@@ -3753,6 +3768,43 @@ it('mobile pending 202 offers opt-in school sync without replay, preserves parti
   </script>`;
   checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
     'phone pending recovery passed',['--virtual-time-budget=4000','--window-size=390,844']);
+});
+
+it('offers settings for incomplete mobile sync without replay when there is no native school reader', {skip: !browser}, () => {
+  const html = renderDashboardHtml({ nonce, mobile:true });
+  const mock = `<script nonce="${nonce}">
+    const brief={...${JSON.stringify(snapshot.brief)},principal:'fixture'};
+    let posts=0;
+    window.fetch=async(url,opts)=>{
+      const path=new URL(url,'http://localhost').pathname;
+      const academic={mode:'direct',selected:'direct',autoSync:false};
+      if(opts?.method==='POST' && path!=='/api/mobile-vault') posts++;
+      if(path==='/api/eams/sync') return {ok:false,json:async()=>({ok:false,
+        error:{kind:'service',http202:'incomplete',message:'直连暂未返回完整数据（HTTP 202）'}})};
+      const data=path==='/api/academic/route'?academic:{brief,health:'active',courses:[],exams:[],academic};
+      return {ok:true,json:async()=>({ok:true,data})};
+    };
+  </script>`;
+  const probe = `<script nonce="${nonce}">
+    window.addEventListener('load',async()=>{
+      const wait=()=>new Promise(done=>setTimeout(done,150));
+      try {
+        await wait();
+        document.querySelector('#btnSync').click();
+        await wait();
+        const box=document.querySelector('#problem');
+        const settings=[...box.querySelectorAll('button')].find(b=>b.textContent==='同步设置');
+        if(!settings || !box.textContent.includes('从教务网页导入'))throw Error('missing actions');
+        settings.click();
+        await wait();
+        if(!document.querySelector('#campusDesk[open] select[aria-label="本科教务连接"]') || posts!==1)
+          throw Error('expected settings without replay');
+        document.body.textContent='mobile settings passed';
+      } catch(e) { document.body.textContent=e.message; }
+    });
+  </script>`;
+  checkInBrowser(html.replace('</head>',mock+'</head>').replace('</body>',probe+'</body>'),
+    'mobile settings passed',['--virtual-time-budget=4000']);
 });
 
 it('mobile 202 respects WebVPN and offers direct-route recovery when the native port arrives late', {skip: !browser}, () => {

@@ -3,6 +3,24 @@ import { common } from '@kit.AbilityKit';
 import { localPage } from '../runtime';
 import { selectFile, saveFile } from '../documents';
 
+// Close the frontmost UI before asking ArkWeb to navigate its document history.
+const CLOSE_OVERLAY = `(() => {
+  const menu = document.querySelector('.cselect.is-open .cselect-trigger');
+  if (menu) { menu.click(); return true; }
+  const dialog = document.querySelector('#confirmDialog[open]') ||
+    document.activeElement?.closest('dialog[open]') || document.querySelector('dialog[open]');
+  if (dialog) {
+    if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+    return true;
+  }
+  const assistant = document.querySelector('#campusAssistant:not([hidden])');
+  if (assistant || document.querySelector('.popover:not([hidden]), #courseDrawer.show, #libDetailDrawer.show')) {
+    (assistant || document).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return true;
+  }
+  return false;
+})()`;
+
 @Entry
 @Component
 struct Index {
@@ -10,6 +28,7 @@ struct Index {
   @State private loading: boolean = true;
   private page: webview.WebviewController = new webview.WebviewController();
   private origin: string = '';
+  private goingBack: boolean = false;
   private saving: boolean = false;
   private port: webview.WebMessagePort | undefined;
   private context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -36,16 +55,21 @@ struct Index {
     return true;
   }
 
+  // A tab change only adds a hash to the same dashboard document.
+  private isDashboard(url: string): boolean {
+    return this.origin.length > 0 && (url === this.origin + '/' || url.startsWith(this.origin + '/#/'));
+  }
+
   private connected(url: string): void {
     try {
-      if (!this.origin || url !== this.origin + '/') return;
+      if (!this.isDashboard(url)) return;
       this.loading = false;
-      if (this.page.getUrl() !== url) return;
+      if (!this.isDashboard(this.page.getUrl())) return;
       this.closePort();
       const ports = this.page.createWebMessagePorts();
       this.port = ports[0];
       ports[0].onMessageEvent(async (data) => {
-        if (this.saving || typeof data !== 'string' || this.page.getUrl() !== url) return;
+        if (this.saving || typeof data !== 'string' || !this.isDashboard(this.page.getUrl())) return;
         this.saving = true;
         try {
           if (await saveFile(data, this.context)) {
@@ -85,16 +109,34 @@ struct Index {
     this.closePort();
   }
 
-  onBackPress(): boolean {
+  private async goBack(): Promise<void> {
     try {
-      if (!this.failure && !this.loading && this.page.accessBackward()) {
-        this.page.backward();
-        return true;
+      const current = this.page.getUrl();
+      if (this.isDashboard(current)) {
+        const handled = await this.page.runJavaScript(CLOSE_OVERLAY);
+        if (handled === 'true' || this.page.getUrl() !== current) return;
+        // The initial about:blank is also a history entry. Never navigate back to it.
+        const history = this.page.getBackForwardEntries();
+        if (history.currentIndex > 0 && this.isDashboard(history.getItemAtIndex(history.currentIndex - 1).historyUrl)) {
+          this.page.backward();
+          return;
+        }
       }
+      await this.context.moveAbilityToBackground();
     } catch {
-      this.failure = true;
+      this.toast('暂时无法返回，请重试');
+    } finally {
+      this.goingBack = false;
     }
-    return false;
+  }
+
+  onBackPress(): boolean {
+    if (this.loading || this.failure) return false;
+    if (!this.goingBack) {
+      this.goingBack = true;
+      this.goBack();
+    }
+    return true;
   }
 
   build() {
@@ -114,7 +156,7 @@ struct Index {
             if (event.request.isMainFrame()) this.failure = true;
           })
           .onShowFileSelector((event) => {
-            if (this.origin && this.page.getUrl() === this.origin + '/') {
+            if (this.isDashboard(this.page.getUrl())) {
               selectFile(event.result, this.context);
             } else {
               event.result.handleFileList([]);

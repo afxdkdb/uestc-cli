@@ -105,6 +105,27 @@ it('uses one anonymous reachability check for concurrent academic reads and shar
   assert.equal(probes, 1);
 });
 
+it('starts HarmonyOS on campus WebVPN and keeps native school readers direct, without replaying 202', async () => {
+  for (const platform of ['harmony', 'android', 'ios'] as const) {
+    const hosts: string[] = [];
+    const { deps, writes } = fixture(async url => {
+      hosts.push(new URL(url).hostname);
+      return new Response('pending', { status: 202 });
+    });
+    const ui = await startUiServer(deps, { port: 0, [platform]: true });
+    try {
+      const entry = await fetch(ui.launchUrl, { redirect: 'manual' });
+      const cookie = entry.headers.get('set-cookie')!.split(';')[0]!;
+      const res = await fetch(ui.baseUrl + '/api/campus/courses?keyword=test', { headers: { cookie } });
+      assert.equal(((await res.json()) as {ok: boolean}).ok, false);
+      assert.deepEqual(hosts, [platform === 'harmony' ? 'webvpn.uestc.edu.cn' : 'eams.uestc.edu.cn']);
+      assert.deepEqual(writes, []);
+    } finally {
+      await ui.close();
+    }
+  }
+});
+
 it('keeps mobile verification on direct EAMS and stops on a denied gateway', async () => {
   const mobile = fixture(async (url) => {
     assert.equal(new URL(url).hostname, 'eams.uestc.edu.cn');
