@@ -8,12 +8,20 @@ const SRUN_BASE64_ALPHA =
   'LVoJPiCN2R8G90yg+hmFHuacZ1OWMnrsSTXkYpUq/3dlbfKwv6xztjI7DeBE45QA';
 const LOCAL_BLOB_AAD = Buffer.from('uestc-cli:local-store:v1', 'utf8');
 
-function randomFromAlphabet(alphabet: string, length: number): string {
+// The HarmonyOS 7 x86_64 runtime can stall in randomInt. Use the same CSPRNG
+// byte API as the rest of the client, keeping only whole sets of the alphabet.
+function idasRandomText(): string {
+  const size = IDAS_AES_CHARS.length;
+  const limit = 256 - (256 % size);
   let out = '';
-  for (let i = 0; i < length; i++) {
-    out += alphabet[crypto.randomInt(0, alphabet.length)];
+  for (let batch = 0; batch < 3; batch++) {
+    for (const byte of crypto.randomBytes(128)) {
+      if (byte >= limit) continue;
+      out += IDAS_AES_CHARS[byte % size];
+      if (out.length === 80) return out;
+    }
   }
-  return out;
+  throw new AppError('service', '本机无法生成登录所需的随机数据，请重新打开应用');
 }
 
 /**
@@ -35,8 +43,9 @@ export function encryptIdasPassword(password: string, pwdEncryptSalt: string): s
       `IDAS 加密盐长度异常：收到 ${key.length} 字节（期望 16/24/32 字节）`
     );
   }
-  const iv = Buffer.from(randomFromAlphabet(IDAS_AES_CHARS, 16), 'utf8');
-  const prefix = randomFromAlphabet(IDAS_AES_CHARS, 64);
+  const random = idasRandomText();
+  const iv = Buffer.from(random.slice(0, 16), 'utf8');
+  const prefix = random.slice(16);
   const cipher = crypto.createCipheriv(algorithm, key, iv);
   const encrypted = Buffer.concat([
     cipher.update(Buffer.from(prefix + password, 'utf8')),
