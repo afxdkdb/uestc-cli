@@ -82,7 +82,42 @@ export interface PowerHistoryStore {
   rooms: Record<string, PowerSnapshot[]>;
 }
 
+type ScheduleVersion = NonNullable<AcademicCacheStore['schedule']>;
+
+// Preserve replaced tables inside the existing account's encrypted academic
+// cache. Repeated refreshes and reordering of otherwise equal rows take no space.
+export function scheduleVersions(before: AcademicCacheStore, next: AcademicCacheStore): ScheduleVersion[] {
+  if (!next.principal || before.principal !== next.principal) return [];
+  const key = (s: ScheduleVersion) => s.semesterLabel || s.semesterId;
+  const rows = (cache: AcademicCacheStore) => [cache.schedule, ...(cache.schedules || [])]
+    .filter((s): s is ScheduleVersion => !!s?.courses?.length);
+  const updated = rows(next);
+  const same = (a: ScheduleVersion, b: ScheduleVersion) =>
+    key(a) === key(b) || ((!a.semesterLabel || !b.semesterLabel) && a.semesterId === b.semesterId);
+  const signature = (s: ScheduleVersion) => JSON.stringify(s.courses.map(c => JSON.stringify([
+    c.courseId, c.courseName, c.teacher, c.room, [...(c.weeks || [])].sort(),
+    (c.slots || []).map(slot => [slot.dayOfWeek, slot.startSection, slot.endSection].join('/')).sort(),
+  ])).sort());
+  const result: ScheduleVersion[] = [];
+  let bytes = 0;
+  for (const item of [...rows(before), ...(before.scheduleHistory || [])].sort((a,b)=>b.syncedAt-a.syncedAt)) {
+    const active = updated.find(t => same(t, item));
+    if (!active || !item.courses?.length || !Number.isFinite(item.syncedAt)) continue;
+    const history = result.filter(t => same(t, active));
+    if (history.length >= 8 || history.some(t => t.syncedAt === item.syncedAt) ||
+        signature(history.at(-1) || active) === signature(item)) continue;
+    const version = {...item, semesterId:active.semesterId, semesterLabel:key(active)};
+    const size = Buffer.byteLength(JSON.stringify(version));
+    if (bytes + size > 512 * 1024) continue;
+    result.push(version);
+    bytes += size;
+    if (result.length === 32) break;
+  }
+  return result;
+}
+
 export interface AcademicCacheStore {
+  scheduleHistory?: ScheduleVersion[];
   academicSync?: { route: 'auto' | 'direct' | 'webvpn'; enabled: boolean; completedAt?: number; schoolWeb?: true };
   calendar?: import('../modules/life.js').CampusCalendarTerm[];
   schedules?: NonNullable<AcademicCacheStore['schedule']>[];
@@ -491,6 +526,8 @@ export class ConfigStore {
       if (Array.isArray(parsed.calendar)) out.calendar = parsed.calendar.filter(t =>
         typeof t?.academicYear === 'string' && typeof t.semester === 'string' &&
         /^\d{4}-\d\d-\d\d$/.test(t.startDate) && Number.isSafeInteger(t.totalWeeks));
+      if (Array.isArray(parsed.scheduleHistory)) out.scheduleHistory = parsed.scheduleHistory.filter(s =>
+        typeof s?.semesterId === 'string' && typeof s.syncedAt === 'number' && Array.isArray(s.courses)).slice(0,32);
       if (Array.isArray(parsed.schedules)) out.schedules = parsed.schedules.filter(s =>
         typeof s?.semesterId === 'string' && typeof s.syncedAt === 'number' && Array.isArray(s.courses));
       if (Array.isArray(parsed.papers)) out.papers = parsed.papers.filter(e =>
@@ -505,6 +542,9 @@ export class ConfigStore {
   saveAcademicCache(data: AcademicCacheStore): void {
     const secret = this.resolveSecret();
     const normalized: AcademicCacheStore = { ...data, v: 1 };
+    const versions = scheduleVersions(this.loadAcademicCache(), normalized);
+    if (versions.length) normalized.scheduleHistory = versions;
+    else delete normalized.scheduleHistory;
     const blob = encryptLocalBlob(JSON.stringify(normalized), secret);
     atomicWritePrivateFile(this.academicCachePath, `${JSON.stringify(blob, null, 2)}\n`);
   }

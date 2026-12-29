@@ -53,7 +53,7 @@ export function desktopChannel(platform: 'desktop' | 'android' | 'ios' | 'harmon
           platform,
           protected: true,
           courseLibrary: true,
-          ...(trayHost ? { trayHost, trayNotifications: trayHost === 'linux' && process.env.UESTC_CAMPUS_NOTIFY === '1' } : {}),
+          ...(trayHost ? { trayHost, trayNotifications: process.env.UESTC_CAMPUS_NOTIFY === '1' } : {}),
           channel: trayHost === 'linux' ? 'Linux 桌面版' : trayHost === 'darwin' ? 'macOS 菜单栏版' :
             { android: 'Android 应用', ios: 'iOS 应用', harmony: 'HarmonyOS 应用', web: '本机网页版' }[platform],
         };

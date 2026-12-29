@@ -158,7 +158,7 @@ struct CampusCard: View {
 struct CampusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: CampusSnapshot.kind, provider: CampusProvider()) { entry in
-            CampusWidgetView(entry: entry).widgetURL(CampusSnapshot.agendaURL)
+            CampusWidgetView(entry: entry)
         }
         .configurationDisplayName("成电校园")
         .description("查看下一节课、今日安排或校园概览。")
@@ -173,8 +173,9 @@ private struct CampusWidgetView: View {
         switch family {
         case .accessoryCircular, .accessoryInline, .accessoryRectangular:
             CampusLockCard(entry: entry)
+                .widgetURL(entry.snapshot?.lockDestination(after: entry.date) ?? CampusSnapshot.agendaURL)
         default:
-            CampusCard(entry: entry)
+            CampusCard(entry: entry).widgetURL(CampusSnapshot.agendaURL)
         }
     }
 }

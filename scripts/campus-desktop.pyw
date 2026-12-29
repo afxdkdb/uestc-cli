@@ -647,6 +647,41 @@ WIDGET_PRESETS = {
 }
 
 
+WIDGET_LAYOUTS = {
+    'compact': '紧凑 · 下一项',
+    'standard': '日常 · 四项',
+    'agenda': '展开 · 六项',
+    'pair': '双列 · 近期四项',
+    'today': '今日 · 仅今天的课与考试',
+}
+
+
+def visible_events(campus, now, layout, parts):
+    """One privacy gate for both tray and widget; use the Beijing school day."""
+    if campus.masked or campus.locked or campus.mode:
+        return []
+    upcoming = [r for r in campus.agenda.upcoming(now) if r[2] in parts]
+    if layout == 'today':
+        today = datetime.datetime.fromtimestamp(now/1000, BEIJING).date()
+        upcoming = [r for r in upcoming if datetime.datetime.fromtimestamp(r[0]/1000, BEIJING).date() == today]
+    rows = upcoming[:1 if layout == 'compact' else 6 if layout in ('agenda','today') else 4]
+    exam = next((r for r in upcoming if r[2] == '考试'), None)
+    if layout != 'compact' and exam and exam not in rows:
+        rows[-1] = exam
+    return rows
+
+
+def mini_time(ts, end, now):
+    if ts <= now < end:
+        return f'剩 {math.ceil((end-now)/60000)} 分钟'
+    mins = math.ceil((ts-now)/60000)
+    if mins < 60:
+        return f'{mins} 分钟后'
+    if mins < 1440:
+        return f'{mins//60} 时 {mins%60} 分后'
+    return datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
+
+
 def widget_metrics(dpi, width, height, percent=100):
     # Explicit pixel dimensions track the current monitor, including a lower-DPI secondary display.
     factor = percent / 100 if percent in WIDGET_ZOOMS else 1
@@ -993,6 +1028,22 @@ class TrayPanel:
                 self.button(command, x, self.y, 56, 34, 'lilac', 'hover')
                 self.text(x+28, self.y+17, label, 12, 'purple', 'center', True)
             self.y += 40
+        now = time.time() * 1000
+        upcoming = visible_events(c, now, 'compact', {'上课', '考试'})
+        if upcoming:
+            ts, end, kind, name = upcoming[0]
+            tint = 'sun' if kind == '考试' else 'sky'
+            tone = 'amber' if kind == '考试' else 'blue'
+            self.button(24 if kind == '考试' else 23, 16, self.y, 288, 50, tint, 'hover')
+            self.glyph(34, self.y+25, 'exam' if kind == '考试' else 'calendar', tone)
+            self.text(51, self.y+15, kind+' · '+mini_time(ts,end,now), 12, tone, bold=True)
+            self.glyph(288, self.y+25, 'next', tone, 11)
+            title = ' '.join(name.split())
+            item = self.text(51, self.y+35, title, 13, 'text')
+            while title and self.canvas.bbox(item)[2] > self.px(276):
+                title = title[:-1]
+                self.canvas.itemconfigure(item, text=title+'…')
+            self.y += 55
         self.group('桌面与同步', 4 if lines else 3)
         self.row(21, '全局搜索', 'find', 'purple', 'Ctrl + Alt + '+c.options.get('keys', DEFAULT_KEYS)[1] if 32 in c.hotkeys else '搜索')
         if lines:
@@ -1281,8 +1332,8 @@ class TrayPanel:
             self.button(('widget-preset', name), x, self.y, 95, 36, 'lilac' if selected else 'bg')
             self.text(x+47, self.y+18, name+'组合', 13, 'purple' if selected else 'text', 'center', True)
         self.y += 40
-        self.group('布局', 4)
-        for code, text in (('compact','紧凑 · 下一项'), ('standard','日常 · 四项'), ('agenda','展开 · 六项')):
+        self.group('布局', len(WIDGET_LAYOUTS)+1)
+        for code, text in WIDGET_LAYOUTS.items():
             self.row(('widget-layout',code), text, 'calendar','purple',checked=widget.layout.get()==code)
         self.row(('widget-lock', 0), '锁定位置', 'pin', 'blue', checked=widget.fixed.get())
         self.y+=8
@@ -1666,7 +1717,7 @@ class Timetable:
         self.menu.add_separator()
         self.menu.add_checkbutton(label='锁定位置', variable=self.fixed, command=self.configure)
         self.layout = tk.StringVar(master=self.root, value=options.get('widgetLayout','standard'))
-        for code, text in (('compact','紧凑'), ('standard','日常'), ('agenda','展开')):
+        for code, text in WIDGET_LAYOUTS.items():
             self.menu.add_radiobutton(label=text,variable=self.layout,value=code,command=self.configure)
         self.menu.add_separator()
         if not native:
@@ -1759,37 +1810,48 @@ class Timetable:
         screen = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))['Work']
         dpi = window_dpi(hwnd)
         font, wrap, pad = widget_metrics(dpi, screen[2]-screen[0], screen[3]-screen[1], self.zoom.get())
-        entries = [r for r in agenda.upcoming(now) if r[2] in self.parts and not self.campus.masked]
-        compact = self.layout.get()=='compact'
-        rows = entries[:1 if compact else 6 if self.layout.get()=='agenda' else 4]
-        exam = next((r for r in entries if r[2] == '考试'), None)
-        if not compact and exam and exam not in rows:
-            rows[-1] = exam
+        layout = self.layout.get()
+        compact = layout == 'compact'
+        private = bool(self.campus.masked or self.campus.locked or self.campus.mode)
+        rows = visible_events(self.campus, now, layout, self.parts)
+        pair = layout == 'pair' and screen[2]-screen[0] > 2*wrap
+        if pair:
+            wrap = int(wrap*.72)
         current = (int(now//60000), rows, agenda.details, agenda.balance, agenda.tasks,
-                   agenda.power, self.campus.masked, agenda.events, font, wrap, pad)
+                   agenda.power, private, agenda.events, font, wrap, pad, layout, pair)
         if self.previous == current:
             return
         self.previous = current
         self.heading.config(font=('Microsoft YaHei UI', -font-2, 'bold'))
-        self.heading.config(text=datetime.datetime.fromtimestamp(now/1000, BEIJING).strftime('%m 月 %d 日 · 近期课表'))
+        self.heading.config(text=datetime.datetime.fromtimestamp(now/1000, BEIJING).strftime(
+            '%m 月 %d 日 · 今日课表' if layout == 'today' else '%m 月 %d 日 · 近期课表'))
         for child in self.content.winfo_children():
             child.destroy()
-        def row(text, tint):
+        grid = tk.Frame(self.content, bg=self.theme['soft']) if pair and rows else None
+        if grid:
+            grid.pack(fill='x')
+            for column in (0,1):
+                grid.columnconfigure(column, weight=1, uniform='lesson')
+        def row(text, tint, position=None):
             p = self.theme
             tone = {'sky':'blue', 'sun':'amber', 'mint':'green', 'lilac':'purple', 'bg':'off'}[tint]
-            card = tk.Frame(self.content, bg=p[tone])
-            card.pack(fill='x', pady=3)
+            two_columns = grid is not None and position is not None
+            card = tk.Frame(grid if two_columns else self.content, bg=p[tone])
+            if two_columns:
+                card.grid(row=position//2,column=position%2,sticky='nsew',padx=2,pady=3)
+            else:
+                card.pack(fill='x', pady=3)
             tk.Label(card, text=text, bg=p[tint], fg=p['text'], font=('Microsoft YaHei UI', -font),
-                     width=34, wraplength=wrap, padx=pad+1, pady=pad, justify='left', anchor='w').pack(
-                         fill='x', padx=(max(2, font//5), 0))
-        for ts, end, kind, text in rows:
+                     width=24 if two_columns else 34, wraplength=wrap, padx=pad+1, pady=pad, justify='left', anchor='w').pack(
+                         fill='both', expand=True, padx=(max(2, font//5), 0))
+        for position,(ts, end, kind, text) in enumerate(rows):
             start = datetime.datetime.fromtimestamp(ts/1000, BEIJING).strftime('%m/%d %H:%M')
             stop = datetime.datetime.fromtimestamp(end/1000, BEIJING).strftime('–%H:%M') if end > ts else ''
             mins = math.ceil((ts-now)/60000)
-            left = '进行中' if mins <= 0 else f'{mins//60} 时 {mins%60} 分后' if mins >= 60 else f'{mins} 分后'
+            left = mini_time(ts,end,now) if mins<1440 else f'约 {mins//1440} 天后'
             color = 'mint' if mins <= 0 else 'sun' if kind == '考试' else 'sky'
-            row(f'{kind} · {start}{stop} · {left}\n{text}', color)
-        if self.campus.masked:
+            row(f'{kind} · {start}{stop} · {left}\n{text}', color, position)
+        if private:
             row('隐私保护已开启', 'bg')
             return
         if not self.parts:
@@ -1814,7 +1876,7 @@ class Timetable:
         if agenda.details and not self.content.winfo_children() and not self.parts.intersection(['上课', '考试']):
             row('当前所选项目暂无记录', 'bg')
         elif not agenda.details or (not rows and self.parts.intersection(['上课','考试'])):
-            row('最近同步的课表中暂无待上课程或考试' if agenda.details else
+            row(('今天暂无剩余课程或考试' if layout == 'today' else '最近同步的课表中暂无待上课程或考试') if agenda.details else
                 '打开控制台，在偏好中开启托盘详情。\n隐私模式下不显示课程和考试。', 'bg')
 
 
@@ -2378,7 +2440,8 @@ class Campus:
                 self.finish_update(False)
             return
         if self.widget:
-            self.widget.refresh(self.agenda, time.time()*1000)
+            if self.widget.root.state() == 'normal':
+                self.widget.refresh(self.agenda, time.time()*1000)
             self.widget.root.update()
         if not self.mode and (not self.last_check or time.monotonic() - self.last_check > 86400):
             self.check_release()
@@ -2438,7 +2501,7 @@ class Campus:
                 flag = self.widget.flags[option]
                 flag.set(not flag.get())
                 self.widget.configure()
-            elif cmd[0]=='widget-layout' and option in ('compact','standard','agenda'):
+            elif cmd[0]=='widget-layout' and option in WIDGET_LAYOUTS:
                 self.widget.layout.set(option)
                 self.widget.configure()
             elif cmd[0] == 'widget-preset' and option in WIDGET_PRESETS:
@@ -2523,6 +2586,7 @@ class Campus:
                 self.command(6)
             if self.widget:
                 root = self.widget.root
+                self.widget.refresh(self.agenda, time.time()*1000)
                 root.deiconify()
                 root.attributes('-topmost', not root.attributes('-topmost'))
                 self.options['pin'] = bool(root.attributes('-topmost'))

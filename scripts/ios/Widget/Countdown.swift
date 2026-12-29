@@ -5,10 +5,11 @@ import WidgetKit
 struct CountdownWidget: Widget {
     @ViewBuilder
     private func time(_ context: ActivityViewContext<CampusCountdown>) -> some View {
-        if context.isStale || context.state.start <= Date() {
+        let now = Date()
+        if context.isStale || context.state.start <= now {
             Text("已到时间")
         } else {
-            Text(timerInterval: Date()...max(Date(), context.state.start), countsDown: true)
+            Text(timerInterval: now...context.state.start, countsDown: true)
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
         }
     }
@@ -80,24 +81,30 @@ struct CampusLockCard: View {
 
     var body: some View {
         Group {
-            if let next = entry.snapshot?.events.first(where: { $0.kind != .task && $0.date > entry.date }) {
+            if let next = entry.snapshot?.lockEvent(after: entry.date) {
+                let start = CampusSnapshot.lockTime(next.date, relativeTo: entry.date)
                 let icon = next.kind == .exam ? "checklist" : "book.fill"
                 let title = next.kind == .exam ? "考试" : "上课"
                 if family == .accessoryInline {
-                    Text("\(Image(systemName: icon)) \(title) \(next.date, style: .time)")
+                    Text("\(Image(systemName: icon)) \(title) \(start)")
                 } else if family == .accessoryCircular {
                     VStack(spacing: 1) {
                         Image(systemName: icon)
-                        Text(next.date, style: .time).font(.caption2).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(start).font(.caption2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                     }
                 } else {
                     VStack(alignment: .leading) {
-                        Label("成电校园 · " + title, systemImage: icon).font(.caption)
-                        Text(next.date, style: .relative).font(.headline).lineLimit(1)
+                        Label(title + " · " + start, systemImage: icon).font(.caption).lineLimit(1)
+                        if next.date.timeIntervalSince(entry.date) <= 86400 {
+                            Text(timerInterval: entry.date...next.date, countsDown: true)
+                                .font(.headline).monospacedDigit().lineLimit(1)
+                        } else {
+                            Text(next.date, style: .relative).font(.headline).lineLimit(1)
+                        }
                     }
                 }
             } else {
-                Label("暂无安排", systemImage: "calendar").font(.caption)
+                Label(entry.snapshot == nil ? "已隐藏" : "暂无安排", systemImage: "calendar").font(.caption)
             }
         }.privacySensitive().containerBackground(for: .widget) { Color.clear }
     }

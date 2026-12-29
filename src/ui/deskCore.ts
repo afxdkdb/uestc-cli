@@ -131,6 +131,7 @@ const desk = (() => {
     automaticTheme();
     const html = document.documentElement;
     html.dataset.motion = layout.motion || 'normal';
+    html.dataset.bandwidth=layout.lowData?'low':'auto';
     html.dataset.accent = layout.accent || 'purple';
     html.dataset.scene = layout.scene || 'season';
     if (typeof applyScene==='function') applyScene();
@@ -160,6 +161,16 @@ const desk = (() => {
     $('kpiStrip').classList.add('edit-layout');
     items.forEach((n, i) => {
       n.style.order = order.indexOf(i);
+      const tones=['purple','blue','yellow','green'],images=['power','card','exam','mail'];
+      if(i<4){
+        n.classList.remove(...tones);
+        n.classList.add(tones.includes(layout.inks?.[i])?layout.inks[i]:tones[i]);
+        const symbol=images.includes(layout.symbols?.[i])?layout.symbols[i]:images[i];
+        if(n.dataset.art!==symbol){
+          const art=n.querySelector('.kpi-sub,.privacy-note')?.nextElementSibling;
+          if(art&&$('art-'+symbol)){art.replaceWith($('art-'+symbol).content.firstElementChild.cloneNode(true));n.dataset.art=symbol;}
+        }
+      }
       n.hidden = !!layout.hidden?.includes(i);
       n.classList.toggle('wide', layout.sizes?.[i] === 'wide');
       n.classList.toggle('compact', layout.sizes?.[i] === 'compact');
@@ -185,7 +196,7 @@ const desk = (() => {
     if(!launch||!host)return;
     const names=['宿舍电量','一卡通','考试','消息'];
     let baseline;
-    const snapshot=()=>JSON.parse(JSON.stringify({order:layout.order||[0,1,2,3],sizes:layout.sizes||{},hidden:layout.hidden||[]}));
+    const snapshot=()=>JSON.parse(JSON.stringify({order:layout.order||[0,1,2,3],sizes:layout.sizes||{},hidden:layout.hidden||[],inks:layout.inks||{},symbols:layout.symbols||{}}));
     function apply(next,focus){
       const before=[...$('kpiStrip').children].map(x=>x.getBoundingClientRect());
       Object.assign(layout,next);
@@ -198,6 +209,7 @@ const desk = (() => {
     }
     function finish(keep){
       if(!keep)Object.assign(layout,baseline);
+      if(keep&&layout.scenes)Object.assign(layout.scenes[lastScene]||layout.scenes.base,snapshot());
       baseline=null;
       host.hidden=true;host.replaceChildren();launch.setAttribute('aria-expanded','false');
       $('kpiStrip').classList.remove('home-editing');
@@ -223,7 +235,11 @@ const desk = (() => {
         const visible=inp('checkbox','');visible.checked=!next.hidden.includes(i);
         visible.onchange=()=>{next.hidden=visible.checked?next.hidden.filter(n=>n!==i):next.hidden.concat(i);apply(next,i);};
         const card=box('workspace-slot',label(names[i],visible),flex(moveBtn('前移',-1),size,moveBtn('后移',1)));
-        card.dataset.pos=String(i);card.draggable=true;
+        const tone=select([['purple','浅紫'],['blue','晴蓝'],['yellow','暖黄'],['green','薄荷']],next.inks[i]||['purple','blue','yellow','green'][i],names[i]+'颜色');
+        const art=select([['power','闪电'],['card','卡片'],['exam','日历'],['mail','信封']],next.symbols[i]||['power','card','exam','mail'][i],names[i]+'插画');
+        tone.onchange=()=>{next.inks[i]=tone.value;apply(next,i);};
+        art.onchange=()=>{next.symbols[i]=art.value;apply(next,i);};
+        card.append(flex(tone,art));card.dataset.pos=String(i);card.draggable=true;
         card.ondragstart=e=>e.dataTransfer.setData('application/x-home-order',String(index));
         card.ondragover=e=>e.preventDefault();
         card.ondrop=e=>{
@@ -237,7 +253,7 @@ const desk = (() => {
         options.append(card);
       });
       host.replaceChildren(box('workspace-title',node('strong','编排首页'),
-        flex(btn('恢复默认',()=>apply({order:[0,1,2,3],sizes:{},hidden:[]})),btn('取消',()=>finish(false)),btn('保存布局',()=>finish(true),'primary'))),
+        flex(btn('恢复默认',()=>apply({order:[0,1,2,3],sizes:{},hidden:[],inks:{},symbols:{}})),btn('取消',()=>finish(false)),btn('保存布局',()=>finish(true),'primary'))),
         options,help('拖动卡片或用箭头调整顺序，点中间的尺寸切换宽度。取消勾选可隐藏卡片。'));
       if(focus!==undefined)options.querySelector('[data-pos="'+focus+'"] button:nth-child(2)')?.focus({preventScroll:true});
     }
@@ -277,6 +293,7 @@ const desk = (() => {
   const panels = {};
   function open(key, query) {
     if (!state.brief) return;
+    noteLaunch(key);
     if (activeTool) {
       if (key === activeTool && !query) {
         if (key === 'plan') selectPlanPart('plan-agenda');
@@ -307,6 +324,8 @@ const desk = (() => {
   const titles = {
     pathway: '毕业路径推演',
     knowledge: '课程知识库',
+    growth: '成长中心',
+    house: '宿舍账本',
     services: '校园生活服务',
     atlas: '校园地图与通勤',
     dossier: '课程档案',

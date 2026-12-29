@@ -195,6 +195,15 @@ export const assistantStyle = String.raw`
 .helper-pending>.helper-copy {color:var(--muted);font-size:13px}
 .helper-references {font-size:13px;color:var(--sub);margin-top:7px}
 .helper-references summary {color:var(--accent-text);padding:4px 1px;cursor:pointer}
+.helper-thread-edit {display:grid;gap:8px;padding:9px;border:1px solid var(--border);border-radius:14px;background:var(--surface-alt)}
+.helper-thread-edit input{min-width:0;max-width:100%}
+.helper-thread-edit summary{cursor:pointer;overflow-wrap:anywhere}
+.helper-source-chips{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0}
+.helper-source>p,.helper-references>p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:15em;overflow:auto;scrollbar-width:thin}
+.campus-helper .helper-retry,.campus-helper .helper-source-chips button{
+  padding:5px 9px;font-size:12px;min-height:30px;color:var(--accent-text);background:var(--accent-soft);border-radius:12px}
+.campus-helper .helper-retry{margin-top:8px;background:transparent;color:var(--muted)}
+.campus-helper .helper-retry:hover{background:var(--accent-soft);color:var(--accent-text)}
 .helper-tools{display:flex;align-items:center;gap:4px;flex:none}
 .helper-tools .helper-stop{color:var(--accent-text);background:var(--accent-soft);padding:7px;font-size:12px}
 .helper-tools [hidden],.helper-file-list[hidden]{display:none!important}

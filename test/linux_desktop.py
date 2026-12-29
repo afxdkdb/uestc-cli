@@ -63,6 +63,19 @@ class DesktopTests(unittest.TestCase):
             self.assertNotIn('演示课', self.tick('08:45'))
         self.assertEqual(len(self.messages), 1)
 
+    def test_mini_tray_privacy_countdown_and_native_notification(self):
+        now = at('2030-12-31','09:15')
+        self.assertIn('剩 45 分钟', desktop.tray_summary(schedule(), now))
+        self.assertEqual(desktop.tray_summary(schedule(private=True), now), '成电校园')
+        self.assertEqual(desktop.tray_summary(schedule(details=False), now), '成电校园')
+        self.assertNotIn('演示课', desktop.tray_summary(schedule(), at('2030-12-31','10:00')))
+        bus, glib, gio = MagicMock(), MagicMock(), MagicMock()
+        desktop.dbus_notify(bus, glib, gio, '<试课> &')
+        args = glib.Variant.call_args.args
+        self.assertEqual(args[0], '(susssasa{sv}i)')
+        self.assertEqual(args[1][4], '&lt;试课&gt; &amp;')
+        self.assertEqual(bus.call_sync.call_args.args[3], 'Notify')
+
     def test_quiet_hours_and_disabled(self):
         self.assertTrue(desktop.quiet('23:01', ('22:30', '06:30')))
         self.assertTrue(desktop.quiet('06:29', ('22:30', '06:30')))

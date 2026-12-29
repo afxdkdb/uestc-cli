@@ -1,3 +1,4 @@
+import { pulseStyle } from './pulseStyle.js';
 import { utilityStyle } from './utilityStyle.js';
 
 // The same nonce-protected stylesheet serves the live UI and single-file exports.
@@ -1057,6 +1058,7 @@ th.tt-period { z-index: 3; }
 .data-table :is(th, td):not(:first-child) { text-align: right; }
 .data-table tr + tr td { border-top: 1px solid var(--border); }
 ${utilityStyle}
+${pulseStyle}
 button.inbox-message { width: 100%; text-align: left; }
 .inbox-message .message-info { min-width: 0; margin-right: auto; }
 .inbox-message .row-title, .inbox-message .row-sub { display: block; overflow-wrap: anywhere; }

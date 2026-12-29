@@ -13,7 +13,7 @@ export const studio = String.raw`
   }
   let weatherCache;
   function showWeather(area) {
-    if(!layout.weather || state.mode || layout.private || !navigator.onLine)return;
+    if(layout.lowData || !layout.weather || state.mode || layout.private || !navigator.onLine)return;
     const key=layout.weather==='sh'?'sh':'qsh';
     if(!weatherCache || weatherCache.key!==key || Date.now()-weatherCache.at>=900000)
       weatherCache={key,at:Date.now(),task:apiGet('/api/weather?campus='+key).catch(()=>null)};
@@ -134,6 +134,7 @@ export const studio = String.raw`
     const strip=box('campus-scene',box('scene-icon',icon(exam?'exam':away?'bolt':night?'moon':current?'book':'calendar')),intro,flex(change,secondary));
     if(current)strip.append(el('progress',{max:Math.max(1,minute(current.to)-minute(current.from)),value:minute(nowTime)-minute(current.from),'aria-label':'本节课进度'}));
     mount.prepend(strip);
+    if(typeof showBrief==='function')showBrief(strip,phase,rows,next,near);
     if(prefs.coach && owner && prefs.snoozeCoach!==nowDay &&
       !(prefs.quietStart && prefs.quietEnd && inWindow(nowTime,prefs.quietStart,prefs.quietEnd))){
       const future=planningRows().filter(t=>!t.done && t.date>=nowDay && t.date<=dayShift(nowDay,6) &&

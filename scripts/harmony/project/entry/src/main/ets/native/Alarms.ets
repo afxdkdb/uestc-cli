@@ -40,6 +40,7 @@ function keyFor(item: CampusAlarm): string {
 async function addAlarm(item: CampusAlarm): Promise<void> {
   const seconds = Math.ceil((item.at - Date.now()) / 1000);
   if (seconds < 1) return;
+  const target = item.kind === 'task' ? 'todos' : item.kind === 'exam' ? 'revision' : 'plan';
   const what = item.kind === 'task' ? '日程' : item.kind === 'exam' ? '考试' : '上课';
   const text = item.start ? what + ' · 北京时间 ' + beijingTime(item.start) + ' 开始' : what + '提醒，请查看安排';
   // Timer offsets are absolute, independent of the device's local timezone.
@@ -48,10 +49,12 @@ async function addAlarm(item: CampusAlarm): Promise<void> {
     triggerTimeInSeconds: seconds,
     title: item.depart ? '成电校园 · 出发提醒' : '成电校园',
     content: text,
-    notificationId: 222001 + Math.floor(item.at / 60000) % 20000,
+    // A task, an exam and a departure alert can be due in the same minute.
+    notificationId: 222001 + (Math.floor(item.at / 60000) % 20000) * 6 +
+      (item.kind === 'task' ? 4 : item.kind === 'exam' ? 2 : 0) + (item.depart ? 1 : 0),
     groupId: keyFor(item),
     tapDismissed: true, ringDuration: 0, snoozeTimes: 0,
-    wantAgent: { pkgName: APP, abilityName: 'EntryAbility' }
+    wantAgent: { pkgName: APP, abilityName: 'EntryAbility', parameters: { campusTarget: target } }
   };
   await reminderAgentManager.publishReminder(request);
 }

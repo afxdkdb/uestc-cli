@@ -51,7 +51,7 @@ async function detectText(buffer:ArrayBuffer):Promise<Passage[]>{
 }
 
 type Expand = (bytes:Uint8Array,raw:boolean)=>Promise<Uint8Array>;
-async function office(bytes:Uint8Array,slides:boolean,expand:Expand){
+async function office(bytes:Uint8Array,slides:boolean,expand:Expand,missingSlides?:number[]){
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
   const u16=(i:number)=>view.getUint16(i,true);
   const u32=(i:number)=>view.getUint32(i,true);
@@ -78,6 +78,7 @@ async function office(bytes:Uint8Array,slides:boolean,expand:Expand){
       const lines=officeText(decoder.decode(xml),slides);
       if(slide){
         if(lines.some(Boolean))pages.push({ref:'幻灯片 '+slide[1],text:lines.filter(Boolean).join('\n')});
+        else if(Number.isSafeInteger(Number(slide[1])))missingSlides?.push(Number(slide[1]));
       }else lines.forEach((text,i)=>{if(text)pages.push({ref:'段落 '+(i+1),text});});
     }
     offset+=46+u16(offset+28)+u16(offset+30)+u16(offset+32);
@@ -85,7 +86,7 @@ async function office(bytes:Uint8Array,slides:boolean,expand:Expand){
   return slides?pages.sort((a,b)=>Number(a.ref.split(' ')[1])-Number(b.ref.split(' ')[1])):pages;
 }
 
-export async function readLearningFile(name:string,buffer:ArrayBuffer) {
+export async function readLearningFile(name:string,buffer:ArrayBuffer,missingSlides?:number[]) {
   const bytes=new Uint8Array(buffer);
   if(!bytes.length || bytes.length>12*1024*1024)throw Error('文件应在 12 MB 以内且不能为空。');
   const ext=name.toLowerCase().split('.').pop();
@@ -112,7 +113,7 @@ export async function readLearningFile(name:string,buffer:ArrayBuffer) {
   let pages:Passage[];
   if(ext==='pdf')pages=await pdfText(bytes,expand,'TextDetector' in globalThis?
     async image=>(await detectText(image)).map(p=>p.text).join('\n'):undefined);
-  else if(ext==='pptx'||ext==='docx')pages=await office(bytes,ext==='pptx',expand);
+  else if(ext==='pptx'||ext==='docx')pages=await office(bytes,ext==='pptx',expand,missingSlides);
   else if(ext && ['png','jpeg','jpg','webp'].includes(ext))pages=await detectText(buffer);
   else if(ext==='txt'||ext==='md'){
     if(bytes.length>2e6)throw Error('纯文本较大，请分段导入。');
@@ -143,11 +144,16 @@ export function studyCards(passages:Passage[]){
   }
   return cards;
 }
-export function markStudyCard(previous:StudyMark|undefined,answer:string,guess:string,today:string):StudyMark{
+export function markStudyCard(previous:StudyMark|undefined,answer:string,guess:string,today:string,reflection?:import('./learningPath.js').Reflection):StudyMark{
   const norm=(s:string)=>s.normalize('NFKC').trim().toLowerCase().replace(/\s/g,'');
   const last=!!norm(guess)&&norm(answer)===norm(guess);
   const streak=last?(previous?.streak||0)+1:0;
-  const days=last?[1,3,7,14,30][Math.min(streak-1,4)]!:0;
+  const base=last?[1,3,7,14,30][Math.min(streak-1,4)]!:0;
+  // Space reliably recalled concepts farther apart. Never delay the first correction.
+  const errorRate=(previous?.wrong||0)/((previous?.attempts||0)+1);
+  const factor=reflection?.flag==='question'?0.45:
+    reflection?.reason&&streak<4?0.65:errorRate>=0.4?0.7:1;
+  const days=last?Math.max(1,Math.round(base*factor)):0;
   const due=new Date(Date.parse(today+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
   return {due,streak,wrong:(previous?.wrong||0)+Number(!last),last,attempts:(previous?.attempts||0)+1};
 }

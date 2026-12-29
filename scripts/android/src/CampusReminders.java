@@ -59,11 +59,17 @@ public final class CampusReminders extends BroadcastReceiver {
         if (until <= 0) return;
         String title = category(event.optString("kind")) + (event.optBoolean("depart") ? "出发提醒" : "提醒");
         boolean exams = "exam".equals(event.optString("kind"));
+        boolean tasks = "task".equals(event.optString("kind"));
+        android.graphics.drawable.Icon icon = android.graphics.drawable.Icon.createWithResource(c, R.drawable.ic_reminder);
         Notification.Builder note = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_reminder)
                 .setContentTitle("成电校园 · " + title)
                 .setContentText(event.optBoolean("depart") ? "请预留路程时间，轻触查看安排" : "轻触查看即将开始的安排")
-                .setContentIntent(CampusWidgets.open(c, exams))
+                .setContentIntent(CampusWidgets.open(c, tasks ? "todos" : exams ? "revision" : "plan"))
+                .addAction(new Notification.Action.Builder(icon, tasks || exams ? "今日日程" : "课程知识库",
+                        CampusWidgets.open(c, tasks || exams ? "plan" : "knowledge")).build())
+                .addAction(new Notification.Action.Builder(icon, tasks ? "查看待办" : exams ? "复习计划" : "查自习室",
+                        CampusWidgets.open(c, tasks ? "todos" : exams ? "revision" : "room")).build())
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setAutoCancel(true).setTimeoutAfter(until);
         if (!"task".equals(event.optString("kind")) && until <= 2 * 3600000L) {

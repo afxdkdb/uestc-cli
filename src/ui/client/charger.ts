@@ -1327,6 +1327,24 @@ export function initCharger(): void {
     reloadBtn.addEventListener('click', () => { void loadOutlets(station); });
     head.append(reloadBtn);
     contentBox.append(head);
+    if(!document.documentElement.classList.contains('private')){
+      const history=el('div','pulse-hours');
+      const related=past.filter(v=>v[1]===station.stationId);
+      for(let hour=0;hour<24;hour++){
+        const group=related.filter(([at])=>new Date(at+28800000).getUTCHours()===hour);
+        const free=group.filter(row=>row[2]>0).length;
+        const cell=el('span',!group.length?'':free*2>=group.length?'quiet':'busy',hour+'时 '+(group.length?Math.round(100*free/group.length)+'%':'—'));
+        cell.title='有空位 '+free+' / '+group.length+' 个样本';
+        history.append(cell);
+      }
+      const faultKey=watchKey()+'-fault-'+station.stationId;
+      const toggle=el('button','chg-mini-btn');
+      toggle.type='button';
+      const paint=()=>{toggle.textContent=readSetting(faultKey)?'撤销本机报障标记':'标记疑似故障（仅本机）';};
+      toggle.onclick=()=>{remember(faultKey,readSetting(faultKey)?'':String(Date.now()));paint();};
+      paint();
+      contentBox.append(el('p','chg-station-distance','关注期间近 30 天各时段有空位的采样占比 · — 为无样本'),history,toggle);
+    }
     if (wasBackFocused) backBtn.focus({ preventScroll: true });
 
     if (!currentOutlets) {
@@ -1618,6 +1636,7 @@ export function initCharger(): void {
   });
 
   const visible = () => !document.hidden && root.classList.contains('active');
+  window.addEventListener('campus-network-mode',()=>syncPolling());
   function syncPolling(): void {
     btnAuto.classList.toggle('on', autoRefresh);
     btnAuto.setAttribute('aria-checked', String(autoRefresh));
@@ -1625,7 +1644,7 @@ export function initCharger(): void {
       window.clearInterval(autoTimer);
       autoTimer = null;
     }
-    const delay=Math.min(60000,Math.max(network?.saveData||batteryLow?15000:0,REFRESH_INTERVAL_MS*2**failures));
+    const delay=Math.min(60000,Math.max(network?.saveData||batteryLow||document.documentElement.dataset.bandwidth==='low'?15000:0,REFRESH_INTERVAL_MS*2**failures));
     const info='仅在此页可见时每 '+(delay/1000)+' 秒刷新'+(failures?'，失败后逐步放慢':delay>1000?'，节省流量或电量':'');
     btnAuto.title=info;btnAuto.setAttribute('aria-label','自动刷新，'+info);
     if (autoRefresh && visible()) {

@@ -3,11 +3,13 @@ import type { ConfigStore } from '../core/config.js';
 import { AppError } from '../core/errors.js';
 import type { Passage, StudyMark } from '../modules/learning.js';
 
+import { errorGuides, type Reflection } from '../modules/learningPath.js';
 import { paperKinds, type Question } from '../modules/learningStudio.js';
 
-type Material = { id: string; name: string; passages: Passage[]; kind?: 'paper'|'notes'|'book' };
+type Material = { id: string; name: string; passages: Passage[]; kind?: 'paper'|'notes'|'book'; missingSlides?:number[] };
 type Removed = { at:number; removed:true };
 export type StudyCheckpoint = {
+  reflections?:Record<string,Reflection>;
   progress?: Removed | { at:number; file:string; ref:string };
   draft?: Removed | { at:number; deadline:number; questions:Question[] };
 };
@@ -39,11 +41,11 @@ export function material(item: Material) {
   }
   const id = createHash('sha256').update(passages.map(p => p.text).join('\n')).digest('base64');
   check(item.id === id);
-  if(item.kind!==undefined){
-    check(['paper','notes','book'].includes(item.kind));
-    return {id,name:item.name,passages,kind:item.kind};
-  }
-  return { id, name: item.name, passages };
+  if(item.kind!==undefined)check(['paper','notes','book'].includes(item.kind));
+  const missing=item.missingSlides;
+  if(missing!==undefined)check(Array.isArray(missing)&&missing.length<=5000&&
+    missing.every(n=>Number.isSafeInteger(n)&&n>=0));
+  return {id,name:item.name,passages,...(item.kind?{kind:item.kind}:{}),...(missing?.length?{missingSlides:[...missing]}:{})};
 }
 function grades(book: Book, updates?: Book['marks']) {
   check(updates && !Array.isArray(updates) && typeof updates === 'object');
@@ -81,6 +83,22 @@ export function safeCheckpoint(book:StudyCheckpoint & {files:Material[]}):StudyC
     check(Number.isSafeInteger(at)&&at>0&&at<=Date.now()+300000);
     return at;
   };
+  const notes=book.reflections;
+  if(notes!==undefined){
+    check(notes&&typeof notes==='object'&&!Array.isArray(notes));
+    const ids=new Set(book.files.map(f=>f.id));
+    const entries=Object.entries(notes);
+    check(entries.length<=300*ids.size);
+    const clean:Record<string,Reflection>={};
+    for(const [key,note] of entries){
+      const [id,index]=key.split('-');
+      check(id&&index&&key===id+'-'+index&&ids.has(id)&&/^(0|[1-9]\d{0,2})$/.test(index)&&Number(index)<300);
+      check(note&&['','understood','question'].includes(note.flag)&&
+        typeof note.reason==='string'&&(!note.reason||Object.hasOwn(errorGuides,note.reason)));
+      clean[key]={at:stamp(note.at),flag:note.flag,reason:note.reason};
+    }
+    if(entries.length)out.reflections=clean;
+  }
   const d=book.draft;
   if(d!==undefined){
     const at=stamp(d?.at);
@@ -112,7 +130,9 @@ export function mergeCheckpoint(local:StudyCheckpoint,remote:StudyCheckpoint):St
   }
   const draft=latest(local.draft,remote.draft);
   const progress=latest(local.progress,remote.progress);
-  return {...(draft?{draft}:{}),...(progress?{progress}:{})};
+  const reflections={...local.reflections};
+  for(const [key,note] of Object.entries(remote.reflections||{}))reflections[key]=latest(reflections[key],note)!;
+  return {...(draft?{draft}:{}),...(progress?{progress}:{}),...(Object.keys(reflections).length?{reflections}:{})};
 }
 
 // Authenticated by desktopChannel.vault. The library is separate from preferences
@@ -148,18 +168,29 @@ export function courseLibrary(store: ConfigStore, principal: string, req: Change
     check(req.remove && book.files.some(f => f.id === req.remove));
     book.files = book.files.filter(f => f.id !== req.remove);
     for (const id of Object.keys(book.marks)) if (id.startsWith(req.remove + '-')) delete book.marks[id];
+    if(book.reflections){
+      for(const id of Object.keys(book.reflections))if(id.startsWith(req.remove+'-'))delete book.reflections[id];
+      if(!Object.keys(book.reflections).length)delete book.reflections;
+    }
     if(book.draft&&'questions' in book.draft&&book.draft.questions.some(q=>q.id.startsWith(req.remove+'-')))
       book.draft={at:Math.max(Date.now(),book.draft.at+1),removed:true};
     if(book.progress&&'file' in book.progress&&book.progress.file===req.remove)
       book.progress={at:Math.max(Date.now(),book.progress.at+1),removed:true};
   } else if (req.action === 'grade'||req.action==='checkpoint'){
     if(req.action==='grade')grades(book,req.marks);
-    else check(req.draft||req.progress);
-    if(req.draft||req.progress){
+    else check(req.draft||req.progress||req.reflections);
+    if(req.draft||req.progress||req.reflections){
       check(book.files.length>0);
       const update=safeCheckpoint({...req,files:book.files});
       if(update.draft)check(!book.draft||update.draft.at>book.draft.at);
       if(update.progress)check(!book.progress||update.progress.at>book.progress.at);
+      if(update.reflections){
+        const keys=Object.keys(update.reflections);
+        check(keys.length===1);
+        const id=keys[0]!;
+        check((book.reflections?.[id]?.at||0)<update.reflections[id]!.at);
+        update.reflections={...book.reflections,...update.reflections};
+      }
       Object.assign(book,update);
     }
   }

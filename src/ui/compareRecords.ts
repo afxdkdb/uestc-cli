@@ -1,5 +1,6 @@
 export const compareRecords = String.raw`
   const archiveLabels={
+    myPlaces:'地点路线',lifeLog:'生活记录',merit:'评奖方案',growth:'成长中心',house:'宿舍账本',pocket:'补记支出',spendTarget:'储蓄目标',roomNotes:'教室体验',
     tasks:'日程',courseNotes:'课程笔记',studyWindows:'自习时段',studyConfig:'复习设置',focusLog:'专注记录',
     subjects:'学科',creditPlan:'学分规划',kinds:'分类',merchantRules:'商户规则',payments:'缴费记录',rooms:'自习室',
     destinations:'目的地',tags:'标签',requiredCredits:'要求学分',earnedCredits:'已获学分',budget:'预算',travel:'通勤时间',

@@ -1,3 +1,4 @@
+import { personalArchive } from './personalArchive.js';
 import { devicePairing } from './devicePairing.js';
 import { deviceMerge } from './deviceMerge.js';
 import { deviceParts } from './deviceParts.js';
@@ -5,6 +6,7 @@ import { deviceRecordsView } from './deviceRecordsView.js';
 
 export const deviceSync = String.raw`
   ${deviceRecordsView}
+  ${personalArchive}
   ${deviceParts}
   ${devicePairing}
   ${deviceMerge}
@@ -529,6 +531,12 @@ export const deviceSync = String.raw`
       autoBox.append(line(label,fields.join(' · ')+' · '+(ctx.remember?'本机已加密记住':'仅当前窗口')),
         help(ctx.status || (ctx.conflict?'请手动对比并解决差异，然后重新开启。':'就绪')));
       if(ctx.lastAt)autoBox.append(help('上次同步 '+fmt(ctx.lastAt)));
+      if(ctx.anchor?.payload){
+        const waiting=portableDiff(ctx.anchor.payload,prefs);
+        const groups=[...new Set(waiting.map(c=>archiveLabels[c.key]))];
+        autoBox.append(help('常规项目较上次同步变更 '+waiting.length+' 项'+(groups.length?' · '+groups.join('、'):'')+'。可选档案需读取云端后核对。'));
+      }
+      if(ctx.conflict||ctx.retryAt>Date.now())autoBox.append(help('先检查网络和连接设置，再点下方对比。选择逐条核对并恢复需要的记录，重新对比一致后再开启。可在历史版本中找回恢复前快照。'));
       const actions=flex();
       if(!ctx.conflict){
         if(ctx.paused)actions.append(btn('恢复自动同步',async()=>{
@@ -547,7 +555,8 @@ export const deviceSync = String.raw`
       autoBox.append(actions);
     };
     const invalidate=()=>{pairing.clear();generation++;result.replaceChildren();status.textContent='设置已修改，请重新对比。';};
-    const controls=[folder,user,pass,phrase,plans,looks,parts,...Object.values(scopes),goals,register,alias];
+    const personal=personalChoices();
+    const controls=[folder,user,pass,phrase,plans,looks,parts,...personal.controls,...Object.values(scopes),goals,register,alias];
     for(const field of controls)field.oninput=invalidate;
     const currentDraft=()=> plans.checked ? apiGet('/api/selection?op=open') : null;
     const drawHistory=async()=>{
@@ -581,7 +590,7 @@ export const deviceSync = String.raw`
         if(!active() || turn!==generation)return;
         const sealed=await sealPlans(syncPhrase,account,prefs,{
           at:Date.now(),draft:selection?.draft??undefined,appearance:looks.checked?safeAppearance(layout):undefined,
-          records:capture?.records,goals:goals.checked?deviceGoals(prefs):undefined
+          personal:personalSnapshot(prefs,personal.flags()),records:capture?.records,goals:goals.checked?deviceGoals(prefs):undefined
         });
         if(!active() || turn!==generation)return;
         await historyOperation(account,sealed,'手动迁移快照');
@@ -644,6 +653,7 @@ export const deviceSync = String.raw`
         const capture=await deviceRecords(config,account);
         if(!valid())return;
         const incoming=scopedRecords(config,file?.devices?.records);
+        const transfer=snapshot?personalRestore(file?.devices,personal.flags()):{};
         const preview=capture && file?await deviceRecords(config,account,'preview',capture,incoming):null;
         if(!valid())return;
         const needsMerge=preview && !recordsEqual(preview.records,capture.records);
@@ -657,6 +667,8 @@ export const deviceSync = String.raw`
           at:Date.now(),
           draft:plans.checked?selection?.draft??undefined:upload?file?.devices?.draft:undefined,
           appearance:looks.checked?safeAppearance(layout):upload?file?.devices?.appearance:undefined,
+          personal:snapshot?personalSnapshot(prefs,Object.keys(transfer)):undefined,
+          absentBeforeRestore:snapshot?Object.keys(transfer).filter(k=>prefs[k]==null):undefined,
           records:upload?deviceExtras(file?.devices,capture?.records):capture?.records,
           roster:upload?rosterUpdate(roster,config):undefined,
           goals:goals.checked?deviceGoals(prefs):upload?file?.devices?.goals:undefined,
@@ -684,6 +696,12 @@ export const deviceSync = String.raw`
             } else {
               const next=mergePortable(prefs,data,fn);
               const useRemote=key=>!fn.choices || fn.choices.some(row=>row.key===key && row.side==='remote');
+              for(const [k,v] of Object.entries(transfer)){
+                if(!useRemote(k))continue;
+                if(v===undefined){
+                  if(fn==='replace'||fn.choices)delete next[k];
+                }else if(fn==='replace'||fn.choices||next[k]==null)next[k]=v;
+              }
               if(config.goals && useRemote('goals'))restoreGoals(next,file.devices?.goals,fn==='replace'||!!fn.choices);
               const restoreDraft=draft && (fn.choices?useRemote('draft'):fn==='replace'||!selection?.draft);
               if(restoreDraft && !selection?.owner)throw Error('changed');
@@ -738,6 +756,13 @@ export const deviceSync = String.raw`
         if(file) {
           result.append(help('文件内有 '+Object.keys(data.courseNotes||{}).length+' 门课的笔记，'+(file.devices?.draft?'含选课方案。':'不含选课方案。')));
           const extra={};
+          for(const [k,v] of Object.entries(transfer))extra[k]=[prefs[k],v];
+          const removed=Object.keys(transfer).filter(k=>transfer[k]===undefined&&prefs[k]!=null);
+          if(removed.length)result.append(help('以下资料在恢复前为空，替换或逐项选用文件时会清除对应记录：'+removed.map(k=>personalLabels[k]).join('、')+'。'));
+          if(snapshot&&file.devices?.personal){
+            const available=Object.keys(file.devices.personal).filter(k=>Object.hasOwn(personalLabels,k));
+            if(available.length)result.append(help('文件另含 '+available.map(k=>personalLabels[k]).join('、')+'。本次选择 '+Object.keys(transfer).length+' 组。'));
+          }
           if(draft)extra.draft=[selection?.draft??undefined,draft];
           if(looks.checked && file.devices?.appearance)extra.appearance=[safeAppearance(layout),safeAppearance(file.devices.appearance)];
           if(config.goals && file.devices?.goals){
@@ -858,6 +883,7 @@ export const deviceSync = String.raw`
         flex(label('在加密设备清单登记本机',register),label('设备昵称',alias)),
         help('确认上传或开启自动同步时登记。随机编号保存在本机，云端清单与备份一同加密。'),
         help('合并时保留本机草稿，替换时使用文件中的草稿。勾选外观会应用备份中的主题与布局。手动同步不保存口令，校园登录与助手密钥不参与同步。'),
+        personal.area,
         flex(btn('读取云端并对比',()=>compare(),'primary'),btn('创建迁移快照',snapshotNow),
           btn('读取迁移文件',()=>archiveFile.click()),archiveFile),
         help('创建快照只写入本机。导出后在另一设备输入原口令，再读取文件。恢复草稿、界面偏好和学习档案前请勾选对应项目。'),status),

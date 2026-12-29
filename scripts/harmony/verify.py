@@ -54,7 +54,7 @@ def verify(path, abi):
                 [("AgendaProvider", "form", True), ("AgendaWork", "workScheduler", False)],
                 "Unexpected native extensions")
         cards = json.loads(pkg.read("resources/base/profile/campus_cards.json"))["forms"]
-        expected_cards = {"CampusAgenda": {"2*2", "2*4"}, "CampusExam": {"2*2", "2*4"}, "CampusOutlook": {"4*4"}}
+        expected_cards = {"CampusAgenda": {"2*2", "2*4"}, "CampusExam": {"2*2", "2*4"}, "CampusOutlook": {"4*4"}, "CampusToday": {"2*4"}}
         require(len(cards) == len(expected_cards) and {c["name"] for c in cards} == set(expected_cards),
                 "Unexpected agenda cards")
         for card in cards:

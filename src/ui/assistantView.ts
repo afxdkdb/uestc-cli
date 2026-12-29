@@ -1,5 +1,7 @@
+import { assistantInsights } from './assistantInsights.js';
 import { assistantThreads } from './assistantThreads.js';
 export const assistantView = String.raw`
+  ${assistantInsights}
   // Only the chosen identifier reaches campusFacts. Searching the catalog stays local.
   function questionScopes(changePage, question) {
     const groups = [
@@ -323,22 +325,27 @@ export const assistantView = String.raw`
       return JSON.parse(new TextDecoder().decode(raw));
     }
     const noteText=inp('text','',{placeholder:'例如，周三下午参加组会',maxLength:180,'aria-label':'添加记忆'});
+    const noteTopic=inp('text','',{placeholder:'课程或场景（可选）',maxlength:40,'aria-label':'记忆所属课程或场景'});
     const noteList=box('helper-notes'),editList=box('helper-edits');
     const notesPanel=el('details',{},[node('summary','长期记忆'),help('最多 20 条，仅加密保存在本设备，直至删除或关闭历史。点「带入提问」后可编辑，发送时随问题一同使用。'),
-      noteText,btn('保存记忆',()=>editNotes('add')),noteList]);
+      noteTopic,noteText,btn('保存记忆',()=>editNotes('add')),noteList]);
     const editsPanel=el('details',{},[node('summary','日程执行记录'),help('最近 30 次已确认操作，仅记录时间和条数。'),editList,btn('清除记录',()=>{prefs.assistantEdits=[];save();editList.replaceChildren();})]);
-    function editNotes(action,id){
-      const a=owner,v=historyVersion,k=noteKey(a),text=noteText.value.trim();
+    function editNotes(action,id,item){
+      const a=owner,v=historyVersion,k=noteKey(a),text=(item?.text??noteText.value).trim(),topic=(item?.topic??noteTopic.value).trim();
       const valid=()=>a&&owner===a&&historyVersion===v&&!state.mode&&!layout.private&&prefs.chatRemember;
       if(!valid())return;
-      if(action==='add'&&(!text||text.length>180||secretLine.test(text)))return notifyUI('请输入简短偏好，请勿填写登录信息。');
+      if(['add','update'].includes(action)&&(!text||text.length>180||topic.length>40||secretLine.test(topic+' '+text)))return notifyUI('请输入简短偏好，请勿填写登录信息。');
       writing=writing.catch(()=>{}).then(async()=>{
         if(!valid())return;
         let rows=await readHistory(a,k);
         if(!valid())return;
         if(action==='add'){
           if(rows.length>=20)return notifyUI('已达 20 条，请先删除不用的记忆。');
-          rows.unshift({text,id:crypto.randomUUID()});
+          rows.unshift({text,topic,id:crypto.randomUUID()});
+        }else if(action==='update'){
+          const i=rows.findIndex(r=>r.id===id);
+          if(i<0)return;
+          rows[i]={id,text,topic};
         }else if(action==='remove')rows=rows.filter(r=>r.id!==id);
         if(action){
           const value=rows.length?await sealDeviceSettings(k,rows):null;
@@ -348,31 +355,38 @@ export const assistantView = String.raw`
           if(action==='add'&&text===noteText.value.trim())noteText.value='';
         }
         noteList.replaceChildren();
-        for(const r of rows)noteList.append(node('p',r.text),flex(btn('带入提问',()=>{
+        for(const r of rows){
+          const topic=inp('text',r.topic||'',{maxlength:40,placeholder:'所属课程或场景','aria-label':'修改记忆所属课程'});
+          const body=inp('text',r.text,{maxlength:180,'aria-label':'修改记忆内容'});
+          noteList.append(el('details',{className:'helper-thread-edit'},[node('summary',(r.topic?'「'+r.topic+'」':'')+r.text),
+            topic,body,btn('更新记忆',()=>editNotes('update',r.id,{text:body.value,topic:topic.value}))]),flex(btn('带入提问',()=>{
           if(!valid())return;
           const next=question.value+'\n参考偏好：'+r.text;
           if(question.maxLength>0&&next.length>question.maxLength)return notifyUI('请先缩短问题。');
           question.value=next.trim();showPage('chat');resizeInput();question.focus();
         }),btn('删除',()=>editNotes('remove',r.id))));
+        }
       }).catch(()=>{if(valid())memoryState.textContent='暂时无法访问本机加密记忆。';});
     }
     notesPanel.ontoggle=()=>{if(notesPanel.open)editNotes();};
     function forgetHistory(account,withNotes=false){
-      historyVersion++;
+      historyVersion++;resetTurns();
       savedList.replaceChildren();savedQuery.value='';
       if(!account||!window.indexedDB)return Promise.resolve();
       return writing=writing.catch(()=>{}).then(()=>Promise.all([deviceConfigStore(historyKey(account),{}),withNotes&&deviceConfigStore(noteKey(account),{})])).catch(()=>{
         if(account===owner)memoryState.textContent='清空失败，请检查浏览器存储。';
       });
     }
-    function archive(who,text){
+    function archive(who,text,contextAllowed=false){
       if(!prefs.chatRemember||!owner||state.mode||layout.private||!text||secretLine.test(text))return;
       const account=owner, id=historyVersion, thread=threadKey ||= crypto.randomUUID();
       const live=()=>account===owner && !layout.private&&prefs.chatRemember&&id===historyVersion;
       writing=writing.catch(()=>{}).then(async()=>{
         if(!live())return;
         const rows=retained(await readHistory(account));
-        rows.unshift({when:Date.now(),thread,who,text:text.slice(0,6000)});
+        const meta=rows.find(r=>(r.thread||'legacy')===thread);
+        rows.unshift({when:Date.now(),thread,who,text:text.slice(0,6000),contextAllowed,
+          pinned:!!meta?.pinned,caption:meta?.caption,topic:meta?.topic});
         const k=historyKey(account), value=await sealDeviceSettings(k,rows.slice(0,60));
         if(live())await deviceConfigStore(k,{value});
       }).catch(()=>{if(live())memoryState.textContent='当前设备无法加密保存对话，未写入明文。';});
@@ -391,12 +405,14 @@ export const assistantView = String.raw`
           if(!threads.has(id))threads.set(id,[]);
           threads.get(id).push(row);
         }
-        for(const [key,items] of threads){
-          const hits=items.filter(r=>r.text.toLowerCase().includes(savedQuery.value.toLowerCase()));
+        for(const [key,items] of [...threads].sort((a,b)=>Number(!!b[1][0].pinned)-Number(!!a[1][0].pinned))){
+          const hits=items.filter(r=>[r.text,r.caption,r.topic].join(' ').toLowerCase().includes(savedQuery.value.toLowerCase()));
           if(!hits.length)continue;
           const caption=items.findLast?.(r=>r.who==='我')||items.at(-1);
           savedList.append(el('details',{},[
-            node('summary',fmt(items[0].when)+' · '+caption.text.slice(0,26)+' · '+items.length+' 条'),
+            node('summary',(items[0].pinned?'置顶 · ':'')+(items[0].topic?'「'+items[0].topic+'」':'')+
+              (items[0].caption||caption.text.slice(0,26))+' · '+items.length+' 条'),
+            help(fmt(items[0].when)),threadControls(key,items),
             flex(btn('打开对话',()=>{if(!layout.private&&owner===account&&prefs.chatRemember)newThread(items,key);}),
               btn('删除对话',()=>removeThread(key))),
             ...hits.map(r=>node('p',r.who+' · '+r.text))]));
@@ -407,13 +423,36 @@ export const assistantView = String.raw`
     let historyVersionForView=0;
     savedQuery.oninput=showSaved;
     const policyBox=el('details',{className:'helper-policy'});
-    const costReason='已达到本机本月 DeepSeek 预估预算';
-    function modelSpend(){
-      const month=bj().slice(0,7);
-      const past=prefs.cloudSpend?.month===month?prefs.cloudSpend:{};
-      const cents=n=>Number.isSafeInteger(n)&&n>0?n:0;
-      const used=cents(past.used),unit=cents(prefs.cloudRates?.unit),limit=cents(prefs.cloudRates?.limit);
-      return {month,used,count:cents(past.count),unit,limit,blocked:!!limit && (!unit || used+unit>limit)};
+    const costReason='本次预计超过本机每日或每月 DeepSeek 预算';
+    const modelSpend=()=>assistantSpending(prefs,bj());
+    let balanceWindow=null;
+    function lowCredit(d){
+      const warn=prefs.cloudRates?.warning;
+      const cny=d?.balances?.find(b=>b.currency==='CNY');
+      if(warn>0&&cny&&Number(cny.total)*100<warn&&!d.insufficientBalance){
+        const message='DeepSeek 可用余额低于提醒值 ¥'+(warn/100).toFixed(2)+'。可在设置中查询或充值。';
+        notifyUI(message);
+        return message;
+      }
+      return '';
+    }
+    // The optional low-credit alert fetches no more than once in each 15-minute window.
+    async function warnBeforeCloud(active){
+      if(!remoteAllowed()||!active()||!(prefs.cloudRates?.warning>0))return true;
+      const id=owner,seq=configSeq;
+      if(!balanceWindow||balanceWindow.id!==id||balanceWindow.until<Date.now()){
+        balanceWindow={id,until:Date.now()+900000,check:apiPost('/api/assistant',{op:'balance',owner:id})
+          .then(data=>{
+            if(id!==owner||seq!==configSeq||!remoteAllowed())return;
+            if(data.insufficientBalance)return true;
+            lowCredit(data);return false;
+          }).catch(()=>false)};
+      }
+      if(await balanceWindow.check){
+        if(active()&&id===owner&&seq===configSeq&&remoteAllowed()){display({enabled:false});showCredit(false);}
+        return false;
+      }
+      return active()&&id===owner&&seq===configSeq&&remoteAllowed();
     }
     function editPolicy(enabled){
       policyBox.hidden=!enabled;
@@ -424,32 +463,46 @@ export const assistantView = String.raw`
       const late=inp('checkbox',''),week=inp('checkbox','');
       late.checked=!!memory.late;
       week.checked=!!memory.weekdays;
-      const {used,count,unit,limit}=modelSpend();
+      const {used,count,unit,limit,input,output,today,daily}=modelSpend();
       const amount=c=>inp('number',c?String(c/100):'',{min:0,max:100000,step:0.01,placeholder:'未设置'});
-      const price=amount(unit),cap=amount(limit);
+      const price=amount(unit),cap=amount(limit),dailyCap=amount(daily),warning=amount(prefs.cloudRates?.warning);
+      const rounds=select([['0','仅本次问题'],['1','最近 1 轮'],['2','最近 2 轮'],['4','最近 4 轮']],String(prefs.chatRounds||0),'追问上下文');
+      const simple=inp('checkbox','',{'aria-label':'简单查询优先本机'});
+      simple.checked=prefs.chatSimple!==false;
       const lock=()=>late.disabled=week.disabled=!duration.value;
       duration.onchange=lock;lock();
       const log=node('small','本月已发起 '+count+' 次 · 预估 ¥'+(used/100).toFixed(2)+(limit?' / ¥'+(limit/100).toFixed(2):''));
+      const dailyLog=node('small','今天 '+today.count+' 次 · 预估 ¥'+(today.used/100).toFixed(2)+(daily?' / ¥'+(daily/100).toFixed(2):'')+
+        ' · 今日 / 本月回执 '+(today.input+today.output)+' / '+(input+output)+' Token');
       const persist=btn('保存学习偏好与预算',()=>{
         if(!owner||layout.private||state.mode)return;
-        if(!price.validity.valid||!cap.validity.valid||(+cap.value>0&&!(+price.value>0)))return notifyUI('请填写单次费用，金额最多两位小数。');
+        if([price,cap,dailyCap,warning].some(f=>!f.validity.valid)||((+cap.value>0||+dailyCap.value>0)&&!(+price.value>0)))return notifyUI('请填写单次费用，金额最多两位小数。');
         if(duration.value)prefs.studyMemory={late:late.checked,weekdays:week.checked,minutes:+duration.value};
         else delete prefs.studyMemory;
-        prefs.cloudRates={unit:Math.round(+price.value*100),limit:Math.round(+cap.value*100)};
+        prefs.cloudRates={unit:Math.round(+price.value*100),limit:Math.round(+cap.value*100),
+          daily:Math.round(+dailyCap.value*100),warning:Math.round(+warning.value*100)};
+        prefs.chatSimple=simple.checked;
+        prefs.chatRounds=Number(rounds.value);
+        if(!prefs.chatRounds)resetTurns();
+        balanceWindow=null;
         if(save())notifyUI('已保存，下一次自动排期生效。');
         editPolicy(true);
       });
       policyBox.append(node('summary','学习偏好与云端预算'),label('默认学习时长',duration),label('自动排期避开上午十点前',late),
         label('仅在周一到周五自动排期',week),help('偏好只在本机用于选择候选时段。选择不记忆并保存即可清除。'),
-        label('每次预估（元）',price),label('每月上限（元）',cap),log,
+        label('每次预估（元）',price),label('每月上限（元）',cap),label('每日上限（元）',dailyCap),dailyLog,log,
+        label('低余额提醒（元）',warning),help('设置后，云端调用前至多每 15 分钟查询一次人民币余额。留空关闭自动查询。'),
+        label('简单查询优先本机',simple),label('追问上下文',rounds),
+        help('开启追问后，仅对本对话中普通模型问答做本地摘录。请同时开启相关摘要授权，每次发送前核对摘录。'),
         help('按自填单价估算，发起请求即计入。超过上限时使用本地回答。留空上限表示不限，实际费用以平台账单为准。'),persist);
     }
     function audit(provider,summary){
       if(!owner||state.mode||layout.private)return;
       const row={when:Date.now(),provider,size:(summary?.context||'').length};
       if(provider.startsWith('DeepSeek')){
-        const {month,count,used,unit}=modelSpend();
-        prefs.cloudSpend={month,count:count+1,used:used+unit};row.cost=unit;
+        const cost=accountForAssistantRequest(prefs,new Date(row.when+28800000).toISOString());
+        if(cost===null)throw Error(costReason);
+        row.cost=cost;
       }
       prefs.modelCalls=[row,...(Array.isArray(prefs.modelCalls)?prefs.modelCalls:[])].slice(0,30);
       save();return row;
@@ -461,7 +514,7 @@ export const assistantView = String.raw`
       if(!owner||layout.private||state.mode){memorySwitch.checked=false;return;}
       prefs.chatRemember=memorySwitch.checked;lifetime.disabled=!memorySwitch.checked;save();
       notesPanel.hidden=!memorySwitch.checked;
-      if(!memorySwitch.checked){noteList.replaceChildren();noteText.value='';notesPanel.open=false;await forgetHistory(owner,true);archivePanel.open=false;}
+      if(!memorySwitch.checked){noteList.replaceChildren();noteText.value=noteTopic.value='';notesPanel.open=false;await forgetHistory(owner,true);archivePanel.open=false;}
       archivePanel.hidden=!memorySwitch.checked;
     };
     localSwitch.onchange=localModel.onchange=()=>{
@@ -495,7 +548,7 @@ export const assistantView = String.raw`
         const peak=Math.max(...days.values(),1);
         for(const [day,cents] of charges)auditList.append(box('chat-token-row',day,el('meter',{min:0,max:Math.max(...charges.values()),value:cents,'aria-label':day+' 预估费用'}),'约 ¥'+(cents/100).toFixed(2)));
         for(const [day,tokens] of days)auditList.append(box('chat-token-row',day,el('meter',{min:0,max:peak,value:tokens,'aria-label':day+' 用量'}),tokens+' Token'));
-        for(const item of (prefs.modelCalls||[]) )auditList.append(node('small',fmt(item.when)+' · '+item.provider+' · 摘要 '+item.size+' 字'+(item.input!=null?' · 输入 '+item.input+' / 输出 '+item.output:'')));
+        for(const item of (prefs.modelCalls||[]) )auditList.append(node('small',fmt(item.when)+' · '+item.provider+(item.provider.startsWith('DeepSeek')?' · '+(item.cost?'约 ¥'+(item.cost/100).toFixed(2):'费用未配置'):'')+' · 摘要 '+item.size+' 字'+(item.input!=null?' · 输入 '+item.input+' / 输出 '+item.output:'')));
       }
     }
     const extras=box('helper-options helper-extras',label('问答窗口',displayMode),
@@ -797,6 +850,8 @@ export const assistantView = String.raw`
             );
           }
         } else balanceInfo.textContent = d.reason || (d.insufficientBalance ? '余额不足' : '请重新查询余额');
+        const warning=lowCredit(d);
+        if(warning)balanceInfo.append(help(warning));
         if (d.insufficientBalance) showCredit(true);
       } catch {
         if (seq === configSeq) balanceInfo.textContent = '余额查询失败，请稍后重试。';
@@ -832,6 +887,7 @@ export const assistantView = String.raw`
     }
     async function configure(op) {
       clearBalance();
+      if(op!=='status'){balanceWindow=null;replyCache=null;}
       const account = owner,
         seq = ++configSeq;
       key.disabled = use.disabled = analyze.disabled = model.disabled = !remoteAllowed();
@@ -893,12 +949,12 @@ export const assistantView = String.raw`
         bubble.focus();
       }
     }
-    function say(who, text, sections = [], remember=true) {
+    function say(who, text, sections = [], remember=true, contextAllowed=false) {
       showThread(true);
       const mine = who === '我';
       const pending = who === '校园助手';
       const body = node('div', text, 'helper-copy');
-      if(remember&&!pending)archive(who,[text,...sections.map(p=>p.title+' '+p.text)].join('\n'));
+      if(remember&&!pending)archive(who,[text,...sections.map(p=>p.title+' '+p.text)].join('\n'),contextAllowed);
       if(!mine&&!pending&&/DeepSeek|Ollama/.test(who))richAnswer(body,text);
       for (const part of sections) body.append(node('strong', part.title, 'helper-fact'), part.text);
       const row = mine
@@ -944,7 +1000,7 @@ export const assistantView = String.raw`
         return '在窗口上方点「设置」，可以只配置密钥，也可以同时勾选启用 DeepSeek。关闭或额度不足会继续用本地问答。';
       return '可以在下方选择「成绩与绩点」「我的课表」等查询范围，或输入「明天有什么课」「上学期绩点是多少」。';
     }
-    async function ask(forceLocal, shortcut) {
+    async function ask(forceLocal, shortcut, regenerate=false) {
       const q = shortcut || question.value.trim(),
         seq = generation,
         configAtSend = configSeq;
@@ -962,10 +1018,27 @@ export const assistantView = String.raw`
       if (layout.private) return notifyUI('请先退出隐私模式再提问。');
       if(attach.disabled)return notifyUI('正在解析资料，请稍候。');
       if (!shortcut) question.value = '';
+      if(!shortcut&&!files.length&&scope.value==='auto'&&prefs.chatSimple!==false&&
+        /^(?:我的课表|我的成绩|下一节课|待办|一卡通余额|电量|下一场考试|班车|我的待办)[?？]?$/.test(q))forceLocal=true;
       resizeInput();
       say('我', q);
       send.disabled = send.hidden = true; stopAnswer.hidden=false;
       const pending = say('校园助手', '正在查询…');
+      const inputScope=scope.value;
+      const docs=shortcut?[]:files.slice();
+      const retry=answer=>{
+        if(shortcut)return;
+        if(docs.length)renderSourceLinks(answer,parts,docs);
+        const again=btn('重新生成',()=>{
+          if(!active()||send.disabled)return;
+          if(question.value.trim())return notifyUI('请先处理输入框里的草稿。');
+          if(inputScope!==scope.value||docs.length!==files.length||docs.some((f,i)=>files[i]!==f))
+            return notifyUI('问答范围或资料已变化，请重新输入问题。');
+          question.value=q;ask(false,undefined,true);
+        },'helper-retry');
+        answer.append(again);
+      };
+      let parts=[];
       const controller = (reading = new AbortController());
       const account = owner;
       const active = () =>
@@ -973,7 +1046,7 @@ export const assistantView = String.raw`
       let reason = '',
         insufficientBalance = false;
       try {
-        const useFiles=files.length>0&&!shortcut;
+        const useFiles=docs.length>0;
         const batch=!useFiles&&['auto','tasks'].includes(scope.value) && taskPlan(q);
         if(batch){
           if(batch.error)return say('本地问答',batch.error);
@@ -983,6 +1056,7 @@ export const assistantView = String.raw`
           if(!reason && share && forceLocal!==true && remote && use.checked && analyze.checked && remoteAllowed() && configAtSend===configSeq){
             pending.lastElementChild.textContent='DeepSeek 正在协调 '+batch.jobs.length+' 项安排…';
             try{
+              if(!await warnBeforeCloud(active)||!active()||configAtSend!==configSeq)throw Error();
               const entry=audit('DeepSeek · 任务排期',share);
               const res=await askWithUpdates({op:'plan',owner,...share},controller.signal,()=>{});
               if(!active() || configAtSend!==configSeq)return;
@@ -1000,19 +1074,39 @@ export const assistantView = String.raw`
           previewPlan(batch,answer,active,proposal);
           return;
         }
-        const parts = useFiles?evidence(q):await campusFacts(q, forceLocal === true ? 'auto' : scope.value, controller.signal);
+        parts = useFiles?evidence(q):await campusFacts(q, forceLocal === true ? 'auto' : inputScope, controller.signal);
         if (!active()) return;
         const sources = parts
           .filter((p) => p.share)
           .map((p) => p.title)
           .join('、');
-        const summary = assistantSummary(parts, q);
-        const share = parts.length && analyze.checked ? summary : null;
+        const followup=!useFiles&&!parts.length&&!shortcut&&inputScope==='auto'&&forceLocal!==true&&analyze.checked&&
+          !/余额|邮箱|授权码|个人资料|登录|密码/.test(q)?assistantDigest(turns,prefs.chatRounds):'';
+        const summary = assistantSummary(followup?[{title:'历史问答节选，仅供理解追问',text:followup,share:true}]:parts, q);
+        const share = (parts.length||followup) && analyze.checked ? summary : null;
         const general = !useFiles&&!parts.length && summary.question && !/我的|我今天|我明天|余额|邮箱|授权码/.test(q);
         const localFirst=forceLocal!==true&&localSwitch.checked&&!localSwitch.disabled;
-        if(useFiles&&share?.context&&(localFirst||(remote&&use.checked&&!modelSpend().blocked))&&
-          !confirm('将以下资料节选交给'+(localFirst?'本机模型':'DeepSeek')+'。取消则只查看本机摘录。\n\n'+share.context)){
-          return say('本机摘录','未发送给模型。',parts,false);
+        const vendor=localFirst?'Ollama':'DeepSeek';
+        const eligible=!!prefs.chatRounds&&!useFiles&&!parts.length&&!secretLine.test(q);
+        const cacheable=general&&!share&&!shortcut&&forceLocal!==true&&!prefs.chatRounds&&inputScope==='auto'&&
+          (localFirst||remote&&use.checked)&&!/(?:今天|明天|这周|现在|当前|最新|最近|实时|多少|日期|时间|安排|日程|考试|通知|课程|作业)/.test(q);
+        const cacheKey=JSON.stringify([vendor,localFirst?prefs.localModel:model.value,q]);
+        const modelReply=(name,text,hit=false)=>{
+          const answer=say(name,text,[],true,eligible);
+          if(eligible)saveTurn(q,text);
+          if(cacheable&&!hit)replyCache={account,key:cacheKey,text,until:Date.now()+60000};
+          if(share?.context)answer.append(el('details',{className:'helper-references'},[
+            node('summary','查看本机依据'),node('p',share.context)]));
+          if(!useFiles&&inputScope==='auto')suggestedActions(q,answer,active,()=>{if(!panel.hidden)toggle();});
+          retry(answer);
+          return answer;
+        };
+        if(!regenerate&&cacheable&&replyCache?.account===account&&replyCache?.key===cacheKey&&replyCache?.until>Date.now()){
+          return modelReply(vendor+' · 本机缓存',replyCache.text,true);
+        }
+        if((useFiles||followup)&&share?.context&&(localFirst||(remote&&use.checked&&!modelSpend().blocked))&&
+          !confirm('将以下'+(followup?'历史问答':'资料')+'节选交给'+(localFirst?'本机模型':'DeepSeek')+'。取消则仅在本机查看。\n\n'+share.context)){
+          return retry(say('本机摘录','未发送给模型。',parts,false));
         }
         if(localFirst && (general||(share?.context&&share.question))) {
           const payload=share||{question:summary.question};
@@ -1023,8 +1117,7 @@ export const assistantView = String.raw`
             if(!active()||configSeq!==configAtSend)return;
             if(res.answer){
               pending.remove();
-              const answer=say('Ollama',res.answer);
-              if(share?.context)answer.append(el('details',{className:'helper-references'},[node('summary','查看本机依据'),node('p',share.context)]));
+              modelReply('Ollama',res.answer);
               return;
             }
             reason=res.reason;
@@ -1042,6 +1135,7 @@ export const assistantView = String.raw`
         ) {
           try {
             pending.lastElementChild.textContent = share ? '正在分析 · ' + sources : '正在询问 DeepSeek…';
+            if(!await warnBeforeCloud(active)||!active()||configAtSend!==configSeq)throw Error();
             const entry=audit('DeepSeek · 问答',share);
             const res = await askWithUpdates({
               op: 'ask',
@@ -1058,15 +1152,7 @@ export const assistantView = String.raw`
             if (res.answer) {
               pending.remove();
               if (!active() || configAtSend !== configSeq) return;
-              const answer = say(sources ? 'DeepSeek · ' + sources : 'DeepSeek', res.answer);
-              if(!useFiles&&scope.value==='auto') suggestedActions(q,answer,active,()=>{if(!panel.hidden)toggle();});
-              if (parts.length)
-                answer.append(
-                  el('details', { className: 'helper-references' }, [
-                    node('summary', '查看本机依据'),
-                    ...parts.map((part) => box('', node('strong', part.title, 'helper-fact'), part.text)),
-                  ])
-                );
+              modelReply(sources ? 'DeepSeek · ' + sources : 'DeepSeek',res.answer);
               return;
             }
             reason = res.reason;
@@ -1082,7 +1168,8 @@ export const assistantView = String.raw`
             (reason ? reason + '，已切换到本地问答。\n' : '') + (parts.length ? '' : local(q)),
             parts, !useFiles
           );
-          if (!useFiles&&(scope.value==='auto' || forceLocal===true)) suggestedActions(q,answer,active,()=>{if(!panel.hidden)toggle();});
+          retry(answer);
+          if (!useFiles&&(inputScope==='auto' || forceLocal===true)) suggestedActions(q,answer,active,()=>{if(!panel.hidden)toggle();});
         }
       } catch {
         if (active()) say('本地问答', '本次查询未完成，请检查登录状态或选择数据范围后重试。');
@@ -1111,10 +1198,10 @@ export const assistantView = String.raw`
     };
     function reset(close = true) {
       generation++;historyVersionForView++;
-      threadKey='';discardFiles();stopAnswer.hidden=true;send.hidden=false;
+      threadKey='';resetTurns();balanceWindow=null;discardFiles();stopAnswer.hidden=true;send.hidden=false;
       if(!close&&prefs.chatRemember)void forgetHistory(owner);
       savedList.replaceChildren();auditList.replaceChildren();savedQuery.value=localModel.value='';
-      noteList.replaceChildren();editList.replaceChildren();noteText.value='';
+      noteList.replaceChildren();editList.replaceChildren();noteText.value=noteTopic.value='';
       notesPanel.open=editsPanel.open=archivePanel.open=auditPanel.open=policyBox.open=false;
       policyBox.replaceChildren();
       memoryState.textContent='';
@@ -1161,6 +1248,8 @@ export const assistantView = String.raw`
       }
       const safe = assistantSummary(parts, question);
       if (!safe.context || !safe.question) return {reason: '可分享的摘要不足'};
+      if(modelSpend().blocked)return {reason:costReason};
+      if(!await warnBeforeCloud(allowed)||!allowed())return {reason:'当前未调用 DeepSeek'};
       if(modelSpend().blocked)return {reason:costReason};
       onSend();
       const entry=audit('DeepSeek · 学习与规划',safe);

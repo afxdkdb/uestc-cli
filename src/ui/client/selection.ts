@@ -190,7 +190,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     tip.setAttribute('role','status');
     const list = el('div');
     list.className = 'scenario-scroll';
-    list.append(table(['方案','学期','学分','早八 / 周','空闲日 / 周','跨校区 / 周','冲突','覆盖学分','操作'],
+    list.append(table(['方案','学期','学分','早八 / 周','空闲日 / 周','跨校区 / 周','通勤分钟 / 周','节次 / 周','单日最多','最长连课','最长连空','工作日空闲半天 / 周','固定自习段 / 周','冲突','覆盖学分','操作'],
       rows.map(row => {
         const item = row.item;
         const actions = el('div');
@@ -204,9 +204,11 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
         const termText = [...term.options].find(o=>item.term && o.value===item.term)?.text;
         return [item.label, termText || item.term || '未指定', row.credits + (row.overLimit ? ' 超限' : ''),
           row.early.toFixed(1), row.free.toFixed(1), row.unknownCampus ? '待确认' : row.trips.toFixed(1),
-          String(row.conflicts) + (row.unknown ? ' · 待排 ' + row.unknown : ''), String(row.coverage ?? '—'), actions];
+          row.unknownCampus ? '待确认' : (row.trips * 70 + row.moves * 10).toFixed(0),
+          row.load.toFixed(1), String(row.peak), String(row.consecutive), String(row.spare),
+          row.research.toFixed(1), String(row.fixedPairs), String(row.conflicts) + (row.unknown ? ' · 待排 ' + row.unknown : ''), String(row.coverage ?? '—'), actions];
       })));
-    scenarios.append(tip, list, el('small', '按 ' + weeks + ' 周计算已排课周均值。跨校区只统计同日换校区，未排课不参与统计。选课资格、考试时间请另行核实。'));
+    scenarios.append(tip, list, el('small', '按 ' + weeks + ' 周计算已排课周均值。连空只计教学日的上午、下午、晚间各时段内。通勤按同日跨校区 70 分钟、同校区已知换楼 10 分钟估算，未排课不参与统计。选课资格、考试时间请另行核实。'));
   }
   const refreshActions: (() => void)[] = [];
   const teacherName = (text: string) => text.replace(/\s+简介\s*$/, '');

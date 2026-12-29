@@ -28,7 +28,8 @@ export const spending = String.raw`
               : /打印|图书|复印/.test(text)
                 ? '学习'
                 : '其他';
-      return { desc, type, date, amt, expense, incoming, autoCat: cat, cat: prefs.merchantRules?.['m:' + desc] || cat, record };
+      const time=field(/交易时间|发生时间|消费时间|时间/).match(/(?:^|[ T])((?:[01]?\d|2[0-3]):[0-5]\d)/)?.[1];
+      return { desc, type, date, time, amt, expense, incoming, autoCat: cat, cat: prefs.merchantRules?.['m:' + desc] || cat, record };
     });
   }
   panels.bill = () => {
@@ -42,6 +43,7 @@ export const spending = String.raw`
     const totals = box('bill-totals'), query = box('bill-query');
     const status = el('div',{role:'status',className:'bill-status'});
     const note = box('bill-note');
+    const pocket=box('bill-grid');
     const forecasts = box('bill-grid'), details = box('bill-grid');
     const wallet = box('bill-grid desk-sensitive',tabs,query,status,note,totals,overview,ledger,reports,energy);
     const views = [
@@ -133,6 +135,7 @@ export const spending = String.raw`
         return;
       }
       prefs.budget = Number(limit.value) || 0;
+      const cash=pocket.querySelector('details');if(cash)cash.dispatchEvent(new Event('budgetchange'));
       saved.textContent=save()?(prefs.budget?'预算已保存':'已取消预算'):'仅本页生效';
       refreshBudget();
     },'primary');
@@ -160,7 +163,8 @@ export const spending = String.raw`
     }
     updateBudget();
     reports.append(box('bill-panel bill-budget',billHeading('card','月预算',saved),
-      flex(label('月预算（元）',limit),budget),progress),forecasts,details);
+      flex(label('月预算（元）',limit),budget),progress),forecasts,details,pocket);
+    pocket.append(cashTools([],{from:nowDay.slice(0,7)+'-01',to:nowDay,recentOnly:true}));
     function placeholder(message) {
       const blank = box('bill-empty',art('purse'),box('',node('strong',message),
         help('选择日期后点击「查询流水」，每次最多查询 93 天。')));
@@ -183,6 +187,7 @@ export const spending = String.raw`
       const {from:start,to:end,recentOnly} = range;
       const counted = r=>r.amt!==null && r.expense && examDate(r.date)===r.date && r.date>=start && r.date<=end;
       const spent = bills.filter(counted);
+      pocket.replaceChildren(cashTools(spent,range));
       const identified = bills.some(r=>r.amt!==null && (r.expense||r.incoming) && examDate(r.date)===r.date && r.date>=start && r.date<=end);
       const metric = d=>start<=d && end>=nowDay && identified
         ? (spent.filter(r=>r.date>=d && r.date<=nowDay).reduce((s,r)=>s+r.amt,0)/100).toFixed(2) : '—';

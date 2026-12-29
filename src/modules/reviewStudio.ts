@@ -9,7 +9,10 @@ export function reviewChapters(files:Source[]){
     let section='',title=file.name;
     for(const p of file.passages){
       const first=p.text.split('\n',1)[0]!.trim();
-      if(first.length<=80 && /^(?:#{1,6}\s+\S|第[0-9零一二三四五六七八九十百]+(?:[章讲节篇]|单元)|(?:chapter|unit|lesson)\s+\d+|\d+(?:\.\d+)+\s+\S)/i.test(first)){
+      const headingSlide=/^幻灯片 \d+$/.test(p.ref)&&first.length>=2&&first.length<=28&&
+        p.text.includes('\n')&&!/[。！？；：、，=]|^(?:目录|例题|小结|练习|习题)$/.test(first)&&
+        !title.endsWith(' · '+first);
+      if(headingSlide || first.length<=80 && /^(?:#{1,6}\s+\S|第[0-9零一二三四五六七八九十百]+(?:[章讲节篇]|单元)|(?:chapter|unit|lesson)\s+\d+|\d+(?:\.\d+)+\s+\S)/i.test(first)){
         section=p.ref;
         title=file.name+' · '+first.replace(/^#+\s+/,'');
       }

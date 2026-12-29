@@ -272,3 +272,33 @@ it('reads only valid aggregate usage counts from streamed responses',async()=>{
   await readAssistantEvents(stream({prompt_tokens:-1,completion_tokens:3}),'fixture',()=>{},value=>recorded=value);
   assert.equal(recorded,undefined);
 });
+
+it('keeps Chinese start days, daily composite durations, gaps and end-time constraints exact',()=>{
+  check(`
+    for(const spec of ['一个半小时','一个小时半','一小时三十分钟','1.5小时','90分钟','九十分钟']){
+      const q='从后天开始，安排未来十二天的复习，优先复习编译原理，每天学习'+spec+'，晚上十点半前结束';
+      const batch=taskPlan(q);
+      assert.ok(batch.jobs,batch.error);
+      const dates=new Map();
+      for(const {task:t} of choosePlan(batch.jobs)){
+        assert.ok(t.to<='22:30');
+        dates.set(t.date,(dates.get(t.date)||0)+minute(t.to)-minute(t.from));
+      }
+      assert.equal(dates.size,12);
+      assert.equal([...dates.keys()][0],'2026-12-25');
+      assert.ok([...dates.values()].every(m=>m===90));
+    }
+    const start=taskPlan('从下周三开始，安排三天复习，每天学习半小时');
+    assert.ok(start.jobs,start.error);
+    assert.equal(start.jobs[0].options[0].date,'2026-12-30');
+    assert.equal(start.jobs.length,3);
+    const one=taskPlan('新增日程「阅读」明天 14:00 一个半小时');
+    assert.equal(one.jobs[0].options[0].to,'15:30');
+    const daily=taskPlan('安排未来十二天复习，每天学习一小时');
+    assert.equal(new Set(daily.jobs.map(j=>j.options[0].date)).size,12);
+    assert.match(daily.note,/满足每日/);
+    for(const q of ['安排十五天复习，每天一小时','从下下周开始安排三天复习，每天一小时',
+      '安排未来十二天的复习，每天学习零小时','安排未来三天复习，每天学习九小时'])
+      assert.ok(taskPlan(q)?.error,q);
+  `);
+});

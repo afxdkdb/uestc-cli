@@ -50,6 +50,9 @@ export const preferences = String.raw`
     }
   }
   function reminders(departures) {
+    const alarm=prefs.roomAlarm;
+    if(alarm&&alarm.date===nowDay&&alarm.until>=nowTime&&minute(alarm.until)-minute(nowTime)<=10)
+      alertOnce('room'+alarm.name+alarm.until,'自习空档即将结束',alarm.name+' · '+alarm.until+'，请按实际安排离开。',()=>open('room'));
     if (!prefs.reminders) return;
     if(state.brief.power?.live && energyUsage([...state.powerHistory].sort((a,b)=>a.ts-b.ts)).spike)
       alertOnce('usage','宿舍用电偏高','最近采样日用电超过此前均值两倍，请核对电量记录。');
@@ -280,7 +283,7 @@ export const preferences = String.raw`
     );
     groupSettings(privacy,[
       ['display','外观与显示','sliders',appearanceOptions()],
-      ['home','首页布局','home',exam,studioOptions(),quickOptions(),templateControls(),
+      ['home','首页布局','home',exam,studioOptions(),sceneTools(),quickOptions(),templateControls(),
         node('h3', '首页摘要卡片'),help('可直接拖动首页卡片，或使用下方按钮排序。'),
         layoutEditor(),deckEditor()],
       ['academic','教务与校历','cap',...(!state.mode ? [academicConnection()] : []),

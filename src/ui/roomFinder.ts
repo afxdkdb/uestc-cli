@@ -179,7 +179,28 @@ export const roomFinder = String.raw`
           actions.append(btn('标记占用',()=>changeHolds([...holds(),{
             date:requested.date,name:r.name,campus:r.campus,start:+first.value,end:+last.value,
           }]),'rf-hold'));
-        item.append(details,actions);
+        const roomKey=JSON.stringify([r.campus||'',r.name]);
+        const prior=prefs.roomNotes?.[roomKey]||{};
+        const walk=inp('number',prior.walk??'',{min:0,max:180,step:1,placeholder:'步行分钟','aria-label':'步行分钟'});
+        const quiet=select([['','安静度未知'],['静','安静'],['中','适中'],['闹','嘈杂']],prior.quiet||'','安静程度');
+        const tags=['有插座','有空调','常坐'].map(t=>{const c=inp('checkbox','');c.checked=prior.tags?.includes(t)||false;return [t,c];});
+        const note=el('details',{className:'rf-room-note'},[node('summary',[prior.walk!=null?'步行约 '+prior.walk+' 分钟':'',prior.quiet&&'安静度 '+prior.quiet,...(prior.tags||[])].filter(Boolean).join(' · ')||'记录教室体验'),
+          flex(walk,quiet),flex(...tags.map(([t,c])=>label(t,c))),btn('保存体验',()=>{
+            if(!walk.validity.valid||layout.private)return notifyUI('请核对步行时间与隐私模式。');
+            const copy={...prefs.roomNotes,[roomKey]:{quiet:quiet.value,tags:tags.filter(v=>v[1].checked).map(v=>v[0]),walk:walk.value?+walk.value:null}};
+            if(Object.keys(copy).length>300)return notifyUI('最多记录 300 间教室。');
+            if(savePersonal('roomNotes',copy))render();
+          })]);
+        if(run&&requested.date+run.until>nowDay+nowTime){
+          const current=prefs.roomAlarm;
+          const active=current?.name===r.name&&current.date===requested.date&&current.until===run.until;
+          note.append(btn(active?'取消离场提醒':'结束前 10 分钟提醒',()=>{
+            if(savePersonal('roomAlarm',active?null:{name:r.name,date:requested.date,until:run.until})){
+              notifyUI(active?'已取消':'保留最近设置的一处提醒。后台通知需启用提醒并保持控制台运行。');render();
+            }
+          }));
+        }
+        item.append(details,actions,note);
       }
       return item;
     }
@@ -203,7 +224,9 @@ export const roomFinder = String.raw`
         if(run)uninterrupted.set(room,run);
       }
       const duration=r=>uninterrupted.get(r)?.duration||0;
-      list.sort((a,b)=>(longest.checked?duration(b)-duration(a):0)||rank(a)-rank(b));
+      const rating=r=>{const t=prefs.roomNotes?.[JSON.stringify([r.campus||'',r.name])];
+        return (t?.tags?.includes('常坐')?-200:0)+(t?.walk??181);};
+      list.sort((a,b)=>(longest.checked?duration(b)-duration(a):0)||rank(a)-rank(b)||rating(a)-rating(b));
       if(marked.length){
         const hidden = box('rf-holds',node('strong','本机已标记'));
         for(const h of marked)
