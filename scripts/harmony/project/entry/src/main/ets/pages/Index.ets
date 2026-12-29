@@ -1,7 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
 import { authenticate, handleNative, protect } from '../native/Device';
-import { store } from '../native/LocalData';
+import { store, isCampusShortcut } from '../native/LocalData';
 import { localPage } from '../runtime';
 import { selectFile, saveFile } from '../documents';
 
@@ -77,7 +77,7 @@ struct Index {
   }
 
   private routeChanged(): void {
-    if (!this.nativePort || this.gated || !this.visibleApp || !['plan', 'room', 'revision'].includes(this.target)) return;
+    if (!this.nativePort || this.gated || !this.visibleApp || !isCampusShortcut(this.target)) return;
     if (!this.isDashboard(this.page.getUrl())) return;
     this.nativePort.postMessageEvent('route:' + this.target);
     this.target = '';

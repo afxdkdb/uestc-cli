@@ -5,4 +5,8 @@
     <string name="hint_next">下一节课、上课地点与倒计时</string>
     <string name="hint_today">今日课表、最近考试与待办</string>
     <string name="hint_overview">今日安排、宿舍电量与校园卡余额</string>
+    <string name="widget_upcoming">上课与考试倒计时</string>
+    <string name="widget_exam">下一场考试</string>
+    <string name="hint_upcoming">只展示类型与开始时间，临近时显示倒计时</string>
+    <string name="hint_exam">查看最近一场考试与地点</string>
 </resources>

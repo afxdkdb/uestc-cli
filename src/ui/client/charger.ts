@@ -287,7 +287,7 @@ export function initCharger(): void {
   }
   let campus: Campus = readSetting(campusKey) === 'sh' ? 'sh' : 'qsh';
   let autoRefresh = readSetting(refreshKey) !== 'false';
-  // Public campus totals only. No extra network requests, coordinates, or station identifiers.
+  // Public campus totals and opt-in station samples. No extra requests or saved coordinates.
   const lastSample = new Map<Campus,number>();
   function recordAvailability(data: ChargerStationsPayload) {
     const now = Date.now();
@@ -305,6 +305,7 @@ export function initCharger(): void {
       p.every(Number.isSafeInteger) && p[0] > now-30*86400000 && p[0] < bucket) : [];
     points.push([bucket,free,total]);
     remember(key, JSON.stringify(points.slice(-2880)));
+    trackWatched(data,bucket);
     updateForecast();
   }
 
@@ -317,6 +318,50 @@ export function initCharger(): void {
     }catch{return new Set<number>();}
   }
   let watching=readWatched();
+  // A manually chosen landmark lasts only until the user leaves this campus.
+  // Keep coarse availability for followed stations only. Never store coordinates.
+  let origin:ChargerStationItem|undefined;
+  type Sight=[number,number,number];
+  const watchKey=()=>campusKey+'-estimates-'+campus+(demo?'-demo':'');
+  function sightings():Sight[]{
+    try{
+      const old:unknown=JSON.parse(readSetting(watchKey())||'[]');
+      return Array.isArray(old)?old.filter(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isSafeInteger)&&
+        v[0]>Date.now()-30*86400000&&v[0]<=Date.now()&&watching.has(v[1])&&v[2]>=0).slice(-12000):[];
+    }catch{return [];}
+  }
+  let past=sightings();
+  function trackWatched(data:ChargerStationsPayload,bucket:number){
+    if(!watching.size||document.documentElement.classList.contains('private'))return;
+    const current:Sight[]=[];
+    for(const s of data.stations)if(watching.has(s.stationId)&&Number.isSafeInteger(s.freeNum)&&s.freeNum>=0&&s.freeNum<=s.totalSlots&&s.totalSlots>0)
+      current.push([bucket,s.stationId,s.freeNum]);
+    past=past.filter(p=>p[0]<bucket&&p[0]>bucket-30*86400000&&watching.has(p[1])).concat(current).slice(-12000);
+    remember(watchKey(),JSON.stringify(past));
+  }
+  function travelDistance(s:ChargerStationItem){
+    if(!origin)return s.distance;
+    if(s.latitude===null||s.longitude===null||origin.latitude===null||origin.longitude===null)return null;
+    return Math.round(Math.hypot((s.latitude-origin.latitude)*111195,
+      (s.longitude-origin.longitude)*111195*Math.cos(origin.latitude*Math.PI/180)));
+  }
+  function arrival(s:ChargerStationItem){
+    const distance=travelDistance(s);
+    if(distance===null||!Number.isFinite(distance)||distance<0)return '';
+    const walk=Math.ceil(distance/75);
+    const now=Date.now(), eta=new Date(now+walk*60000+28800000);
+    const weekend=(d:Date)=>[0,6].includes(d.getUTCDay());
+    const msg='直线距离折算约 '+walk+' 分钟 · '+eta.toISOString().slice(11,16)+' 到达';
+    if(!watching.has(s.stationId))return msg;
+    const samples=past.filter(([time,id])=>{
+      if(s.stationId!==id||time<now-30*86400000||time>=now-900000)return false;
+      const local=new Date(time+28800000);
+      return local.getUTCHours()===eta.getUTCHours()&&weekend(local)===weekend(eta);
+    });
+    const days=new Set(samples.map(p=>Math.floor((p[0]+28800000)/86400000)));
+    return msg+(days.size<3?' · 同时段样本不足 3 天':
+      ' · 同类日此时段有空位 '+samples.filter(p=>p[2]>0).length+'/'+samples.length+' 次，仅供参考');
+  }
   const forecast=el('div','chg-forecast');
   const watchAlert=el('div','chg-watch-alert');
   watchAlert.setAttribute('role','status');
@@ -488,16 +533,16 @@ export function initCharger(): void {
     });
     list.sort((a, b) => {
       if (stationSort === 'smart') {
-        const score=(s:ChargerStationItem)=>s.freeNum>0?s.freeNum/(1+(s.distance??3000)/500):-1;
+        const score=(s:ChargerStationItem)=>s.freeNum>0?s.freeNum/(1+(travelDistance(s)??3000)/500):-1;
         return score(b)-score(a)||b.freeNum-a.freeNum;
       }
       if(stationSort==='watch'&&watching.has(a.stationId)!==watching.has(b.stationId))return watching.has(a.stationId)?-1:1;
       if (stationSort === 'free'||stationSort==='watch') {
         if (b.freeNum !== a.freeNum) return b.freeNum - a.freeNum;
-        return (a.distance ?? 99999) - (b.distance ?? 99999);
+        return (travelDistance(a) ?? 99999) - (travelDistance(b) ?? 99999);
       }
       if (stationSort === 'distance') {
-        return (a.distance ?? 99999) - (b.distance ?? 99999);
+        return (travelDistance(a) ?? 99999) - (travelDistance(b) ?? 99999);
       }
       return a.stationName.localeCompare(b.stationName, 'zh-CN');
     });
@@ -890,8 +935,9 @@ export function initCharger(): void {
 
     const foot = el('div', 'chg-card-foot');
     const hasCoords = s.latitude !== null && s.longitude !== null;
-    const distance = fmtDistance(s.distance);
-    const distanceLabel = s.distance === null ? distance : '距校区中心 ' + distance;
+    const meters=travelDistance(s);
+    const distance = fmtDistance(meters);
+    const distanceLabel = meters === null ? distance : (origin?'距'+origin.stationName+' ':'距校区中心 ') + distance;
     if (!pinned && hasCoords) {
       const locate = el('button', 'chg-mini-btn chg-locate');
       locate.type = 'button';
@@ -926,10 +972,22 @@ export function initCharger(): void {
       remember(campusKey+'-watch-'+campus,JSON.stringify([...watching]));
       paint();
       if(!watching.has(Number(watchAlert.dataset.id)))watchAlert.hidden=true;
-      if(stationSort==='watch')updateResults();
+      if(!watching.has(s.stationId)){
+        past=past.filter(v=>v[1]!==s.stationId);remember(watchKey(),JSON.stringify(past));
+      }
+      updateResults();
     };
     paint();foot.append(watch,view);
     card.append(foot);
+    if(s.latitude!==null&&s.longitude!==null){
+      const active=origin?.stationId===s.stationId;
+      const choose=el('button','chg-mini-btn',active?'恢复校区中心':'从此站出发');
+      choose.type='button';
+      choose.onclick=()=>{origin=active?undefined:s;updateResults();};
+      const estimate=el('div','chg-card-foot');
+      estimate.append(el('span','chg-station-distance',(origin?'距'+origin.stationName:'距校区中心')+' · '+arrival(s)),choose);
+      card.append(estimate);
+    }
     return card;
   }
 
@@ -1437,7 +1495,7 @@ export function initCharger(): void {
     tracked = paused.get(next) ?? null;
     paused.delete(next);
     campus = next;
-    watching=readWatched();watchAlert.hidden=true;failures=0;updateForecast();syncPolling();
+    watching=readWatched();origin=undefined;past=sightings();watchAlert.hidden=true;failures=0;updateForecast();syncPolling();
     campusVersion++;
     remember(campusKey, campus);
     for (const button of campusSeg.querySelectorAll('button')) {

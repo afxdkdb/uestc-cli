@@ -13,14 +13,40 @@ struct CountdownWidget: Widget {
         }
     }
 
+    private func startLabel(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = CampusSnapshot.calendar.timeZone
+        formatter.dateFormat = "HH:mm"
+        return "北京时间 " + formatter.string(from: date)
+    }
+
+    @ViewBuilder
+    private func progress(_ context: ActivityViewContext<CampusCountdown>) -> some View {
+        if !context.isStale && context.state.start > Date() {
+            let end = context.state.start
+            ProgressView(timerInterval: end.addingTimeInterval(-7200)...end, countsDown: false)
+                .labelsHidden().tint(.mint)
+                .accessibilityLabel("开始前两小时进度")
+        }
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CampusCountdown.self) { context in
-            HStack {
-                Label("成电校园 · " + context.state.title, systemImage: context.state.icon)
-                    .font(.headline)
-                Spacer()
-                time(context).font(.title3.bold()).frame(width: 104)
-            }.padding().privacySensitive()
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label("成电校园 · " + context.state.title, systemImage: context.state.icon)
+                            .font(.headline)
+                        Text(startLabel(context.state.start)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    time(context).font(.title3.bold()).frame(width: 104)
+                }
+                progress(context)
+            }
+            .padding().privacySensitive()
+            .widgetURL(context.state.exam ? CampusSnapshot.examURL : CampusSnapshot.agendaURL)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -30,7 +56,10 @@ struct CountdownWidget: Widget {
                     time(context).frame(width: 100)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text("成电校园").font(.caption)
+                    VStack(spacing: 6) {
+                        progress(context)
+                        Text("成电校园 · " + startLabel(context.state.start)).font(.caption)
+                    }
                 }
             } compactLeading: {
                 Image(systemName: context.state.icon)
@@ -38,7 +67,9 @@ struct CountdownWidget: Widget {
                 time(context).frame(width: 60)
             } minimal: {
                 Image(systemName: context.state.icon)
-            }.keylineTint(.mint)
+            }
+            .widgetURL(context.state.exam ? CampusSnapshot.examURL : CampusSnapshot.agendaURL)
+            .keylineTint(.mint)
         }
     }
 }
@@ -76,6 +107,7 @@ struct CampusLockCard: View {
 struct CampusWidgets: WidgetBundle {
     var body: some Widget {
         CampusWidget()
+        CampusExamsWidget()
         CountdownWidget()
     }
 }

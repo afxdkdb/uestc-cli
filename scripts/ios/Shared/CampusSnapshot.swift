@@ -25,6 +25,26 @@ struct CampusSnapshot: Codable, Equatable {
     }
 
     static let kind = "CampusAgenda"
+    static let examKind = "CampusExams"
+    static let agendaURL = URL(string: "uestc-campus://agenda")
+    static let examURL = URL(string: "uestc-campus://exams")
+
+    // A shortcut is visible outside the app. Never include titles, rooms, balances or task text.
+    func timeSummary(after now: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = Self.calendar.timeZone
+        formatter.dateFormat = "M月d日 HH:mm"
+        let course = next(.class, after: now).map { "上课 " + formatter.string(from: $0.date) }
+        let exam = next(.exam, after: now).map { "考试 " + formatter.string(from: $0.date) }
+        let parts = [course, exam].compactMap { $0 }
+        return parts.isEmpty ? "本机快照暂无后续课次或考试" : "本机快照，按北京时间。" + parts.joined(separator: "，")
+    }
+
+    func futureExams(after now: Date, limit: Int) -> [Item] {
+        Array(events.lazy.filter { $0.kind == .exam && $0.date > now }.prefix(max(0, limit)))
+    }
+
     static let file = "campus-widget-v1.json"
     static let lifetime: TimeInterval = 7 * 86400
     static var calendar: Calendar {

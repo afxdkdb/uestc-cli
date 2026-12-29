@@ -1,10 +1,11 @@
+import { evaluateIntent, RoomSnapshotGate, saveOfflineIntent, type OfflineIntent } from '../../modules/roomDrafts.js';
 import { dormTotals, removeAttendee, startDorm, type TaskKind, capacity, editBoard, joinBoard, startBoard, validBoard, type Edit, type StudyBoard, type StudySlot } from '../../modules/studyRoom.js';
 
 interface RoomOptions {
   slots?: StudySlot[];
   dorm?: boolean;
-  resume?: {board:StudyBoard; id:number};
-  save?(board:StudyBoard,id:number):boolean;
+  resume?: {board:StudyBoard; id:number; edits?:OfflineIntent[]};
+  save?(board:StudyBoard,id:number,edits:OfflineIntent[]):boolean;
   active(): boolean;
   leave(): void;
   free(s: StudySlot): boolean;
@@ -16,6 +17,7 @@ interface Link {
   id: number;
   code: string;
   channel?: RTCDataChannel;
+  snapshots: RoomSnapshotGate;
   timer: number;
 }
 
@@ -95,7 +97,11 @@ export function createStudyRoom(options:RoomOptions) {
   const rename=button('更改昵称',()=>edit({op:'rename',name:profile.value.trim()}));
   const content=element('fieldset','','room-content');
   content.append(row(profile,rename),controls,checklist,dorm);
-  boardView.append(content);
+  const localQueue=element('div','','plus-group');
+  let edits:OfflineIntent[]=!host&&Array.isArray(restored?.edits)?restored.edits.slice(0,20).filter(
+    i=>i?.action&&['mark','votes','add'].includes(i.action.op)&&i.room===restored?.board.roomId&&i.by===restored?.id
+  ):[];
+  boardView.append(localQueue,content);
   boardView.hidden=!host;
   const historyStatus=note('');
   root.append(heading,members,note('仅房间成员共享此处内容。最近 8 个房间保存在本机。配对码含临时网络信息，请私下交换。请勿填写真实账号、密码或支付信息。'),pairing,status,historyStatus,boardView);
@@ -117,7 +123,7 @@ export function createStudyRoom(options:RoomOptions) {
   if(host && board && !board.roomId)board.roomId=crypto.randomUUID();
   let mine=restored?.id??(host?0:-1), next=1+Math.max(0,...(board?.members.map(m=>m.id)??[])), closed=false, pending:Link|undefined;
   let lastBoard='',lastMembers='';
-  if(restored)status.textContent=host?'房间已恢复，请重新邀请原成员。':'本机历史只读，请向发起人索取新的邀请。';
+  if(restored)status.textContent=host?'房间已恢复，请重新邀请原成员。':'可离线编辑清单和投票。请向发起人索取原成员的新邀请。';
   const peers=new Map<number,Link>();
   const live=()=>!closed && options.active();
   const tracked=(l:Link)=>live() && (pending===l || peers.get(l.id)===l);
@@ -140,7 +146,6 @@ export function createStudyRoom(options:RoomOptions) {
       broadcast();
     } else {
       status.textContent='连接已断开，保留最后一次同步结果。请索取新邀请。';
-      task.value='';
       paint();
     }
     pairingUI();
@@ -161,7 +166,17 @@ export function createStudyRoom(options:RoomOptions) {
       else status.textContent='未能更新，请核对当前投票和清单。';
     } else {
       const l=peers.get(0);
-      if (l && l.pc.connectionState!=='disconnected') send(l,action);else paint();
+      if (l?.snapshots.ready && l.pc.connectionState==='connected' && l.channel?.readyState==='open')send(l,action);
+      else {
+        const intent=saveOfflineIntent(board,mine,action);
+        if(!intent){status.textContent='离线时仅可新增任务、勾选状态和投票。';paint();return;}
+        const other=edits.filter(row=>!(action.op==='votes'&&row.action.op==='votes' ||
+          action.op==='mark'&&row.action.op==='mark'&&row.action.id===action.id));
+        if(other.length>=20){status.textContent='离线队列已满，请先核对现有修改。';paint();return;}
+        edits=evaluateIntent(board,mine,intent)==='done'?other:[...other,intent];
+        status.textContent='离线修改尚未发送，请重连后核对。';
+        paint();
+      }
     }
   }
   function bind(link:Link,channel:RTCDataChannel) {
@@ -174,7 +189,7 @@ export function createStudyRoom(options:RoomOptions) {
       pending=undefined;peers.set(link.id,link);
       status.textContent=host?role(link.id)+' 已加入':'已连接，等待发起人同步…';
       pairingUI();
-      if(host) broadcast();else {board=undefined;boardView.hidden=true;members.replaceChildren();}
+      if(host) broadcast();else if(!board){boardView.hidden=true;members.replaceChildren();}
     };
     channel.onclose=channel.onerror=()=>lost(link);
     let since=Date.now(), count=0;
@@ -185,12 +200,20 @@ export function createStudyRoom(options:RoomOptions) {
       try {
         const msg=JSON.parse(event.data);
         if(host && board) {
-          if (editBoard(board,link.id,msg)) broadcast();
+          if(msg?.op==='refresh' && typeof msg.nonce==='string' && /^[a-f0-9-]{36}$/.test(msg.nonce))
+            send(link,{id:link.id,board,refreshed:msg.nonce});
+          else if (editBoard(board,link.id,msg)) broadcast();
           else send(link,{id:link.id,board,rejected:true});
         } else {
           if(!validBoard(msg?.board) || !msg.id || !msg.board.members.some((m:{id:number})=>m.id===msg.id) ||
              (board && (mine!==msg.id || board.roomId!==msg.board.roomId || JSON.stringify(board.slots)!==JSON.stringify(msg.board.slots)))) return lost(link);
+          const refreshing=!!link.snapshots.refresh();
+          if(!link.snapshots.accept(msg.refreshed))return;
+          clearTimeout(link.timer);
+          if(refreshing)status.textContent='连接已恢复，已收到最新房间进度。';
           if (!board) status.textContent='已加入。勾选你愿意参加的时间。';
+          else if(edits.length)status.textContent='已接收最新记录，请逐条确认离线修改。';
+          edits=edits.filter(row=>evaluateIntent(msg.board,msg.id,row)!=='done');
           if (msg.rejected) status.textContent='本次修改未生效，请检查是否已定下时间或清单已满。';
           board=msg.board;mine=msg.id;paint();
         }
@@ -212,20 +235,32 @@ export function createStudyRoom(options:RoomOptions) {
         servers.push({urls:uri.value.trim()+'?transport=tcp',username:user.value,credential:pass.value});
       }
       const pc=new RTCPeerConnection({iceServers:servers});
-      const l:Link={pc,id:host?(resumeId??next++):0,code:offer?.id??crypto.randomUUID(),timer:0};
+      const l:Link={pc,snapshots:new RoomSnapshotGate(),id:host?(resumeId??next++):0,code:offer?.id??crypto.randomUUID(),timer:0};
       pending=link=l;
       l.timer=window.setTimeout(()=>lost(l),180000);
       pc.onconnectionstatechange=()=>{
         if(pc.connectionState==='failed'||pc.connectionState==='closed')lost(l);
         else if(pc.connectionState==='disconnected' && peers.get(l.id)===l){
+          if(!host)l.snapshots.disconnect();
           status.textContent='网络中断，正在等待重新连接…';
           clearTimeout(l.timer);
           l.timer=window.setTimeout(()=>{if(pc.connectionState!=='connected')lost(l);},25000);
           paint();
         }else if(pc.connectionState==='connected' && peers.get(l.id)===l){
           clearTimeout(l.timer);
-          status.textContent='连接已恢复，已重新核对房间进度。';
-          if(host)broadcast();else paint();
+          if(host){
+            status.textContent='连接已恢复，已重新发送房间进度。';
+            broadcast();
+          }else{
+            const refresh=l.snapshots.refresh();
+            if(refresh){
+              status.textContent='已重新连接，正在核对最新房间进度…';
+              // Older hosts may lack refresh support. Require a fresh invitation then.
+              l.timer=window.setTimeout(()=>{if(!l.snapshots.ready)lost(l);},10000);
+              send(l,refresh);
+            }
+            paint();
+          }
         }
       };
       status.textContent='正在准备配对码…';
@@ -315,22 +350,47 @@ export function createStudyRoom(options:RoomOptions) {
       const name=b.members.find(m=>m.id===id)?.name;
       return (name?name+' · ':'')+role(id)+(id===mine?'（我）':'');
     };
-    const online=(id:number)=>host?id===0 || peers.get(id)?.pc.connectionState==='connected':peers.get(0)?.pc.connectionState==='connected';
-    content.disabled=!online(mine);
-    const signature=JSON.stringify(b);
+    const online=(id:number)=>host?id===0 || peers.get(id)?.pc.connectionState==='connected':
+      peers.get(0)?.pc.connectionState==='connected' && !!peers.get(0)?.snapshots.ready;
+    const offline=!online(mine);
+    const canQueue=offline && !!b.roomId && !host;
+    content.disabled=offline&&!canQueue;
+    profile.disabled=rename.disabled=offline;
+    dorm.hidden=offline||!b.dorm;
+    localQueue.hidden=!edits.length&&!canQueue;
+    localQueue.replaceChildren(element('strong',offline?'离线编辑':'待确认修改 · '+edits.length),
+      note(offline?'投票与任务修改仅存本机，重连核对后可发送。账本须在线操作。':'已同步的相同改动会自动移除。出现冲突时请核对最新状态后重新编辑。'));
+    for(const pendingEdit of edits){
+      const e=pendingEdit.action;
+      const summary=e.op==='add'?'新增 · '+e.text:e.op==='votes'?'投票 · '+(e.votes.map(n=>n+1).join('、')||'清空'):
+        (e.done?'完成 · ':'重开 · ')+(b.tasks.find(t=>t.id===e.id)?.text||'已移除的任务');
+      const issue=evaluateIntent(b,mine,pendingEdit)!=='ready';
+      const item=row(element('span',summary+(issue?' · 需核对':'')));
+      if(!offline&&!issue){
+        const resend=button('确认发送',()=>{
+          if(!live()||b!==board||!online(mine)||!edits.includes(pendingEdit)||evaluateIntent(b,mine,pendingEdit)!=='ready')return;
+          resend.disabled=true;
+          edit(e);
+        },true);
+        item.append(resend);
+      }
+      item.append(button('放弃',()=>{edits=edits.filter(t=>t!==pendingEdit);paint();}));
+      localQueue.append(item);
+    }
+    const signature=JSON.stringify([b,edits]);
     if(signature!==lastBoard && options.save){
-      if(options.save(b,mine)){lastBoard=signature;historyStatus.textContent='';}
+      if(options.save(b,mine,edits)){lastBoard=signature;historyStatus.textContent='';}
       else historyStatus.textContent='本机历史未保存，请检查存储。';
     }
     title.textContent=b.dorm?'共享宿舍':'约自习';
     members.replaceChildren(element('strong',b.members.length+' 位成员'),...b.members.map(m=>element('span',
       person(m.id)+(host && !online(m.id)?' · 离线':''))));
     controls.hidden=!!b.dorm;
-    dorm.hidden=!b.dorm;
-    if(b.dorm)paintDorm(b,person);
+    if(b.dorm&&!offline)paintDorm(b,person);
     const fixed=b.fixed;
     const prev=document.activeElement instanceof HTMLElement ? document.activeElement.dataset.roomKey : '';
     controls.replaceChildren(element('h3',fixed===null?'投票选时间':'已确定时间'));
+    const pendingVotes=edits.find(row=>row.action.op==='votes')?.action;
     b.slots.forEach((s,i)=>{
       if(fixed!==null && i!==fixed)return;
       const yes=b.members.filter(m=>m.votes.includes(i));
@@ -340,7 +400,7 @@ export function createStudyRoom(options:RoomOptions) {
       if (agreed)slot.classList.add('agreed');
       if(fixed===null) {
         const vote=element('input');
-        vote.type='checkbox';vote.checked=me.votes.includes(i);vote.disabled=!vote.checked&&!ok;
+        vote.type='checkbox';vote.checked=(offline&&pendingVotes?.op==='votes'?pendingVotes.votes:me.votes).includes(i);vote.disabled=!vote.checked&&!ok;
         vote.dataset.roomKey='vote'+i;
         vote.onchange=()=>edit({op:'votes',votes:Array.from(controls.querySelectorAll<HTMLInputElement>('input')).flatMap((el,j)=>el.checked?[j]:[])});
         const label=element('label',ok?'有空':'本机有冲突');
@@ -363,6 +423,8 @@ export function createStudyRoom(options:RoomOptions) {
     for(const t of b.tasks){
       const check=element('input');
       check.type='checkbox';check.checked=t.done;
+      const local=edits.find(row=>row.action.op==='mark'&&row.action.id===t.id)?.action;
+      if(offline&&local?.op==='mark')check.checked=local.done;
       check.disabled=t.assignee!==undefined && !host && mine!==t.assignee && mine!==t.by;
       check.dataset.roomKey='task'+t.id;
       check.onchange=()=>edit({op:'mark',id:t.id,done:check.checked});
@@ -370,7 +432,7 @@ export function createStudyRoom(options:RoomOptions) {
       label.append(check,element(t.done?'s':'span',t.text));
       const kinds={task:'任务',duty:'值日',purchase:'采购'};
       const item=row(label,element('small',[kinds[t.kind||'task'],t.due,t.assignee===undefined?'创建 · '+person(t.by):'负责 · '+person(t.assignee)].filter(Boolean).join(' · ')));
-      if(host || mine===t.by){
+      if(!offline&&(host || mine===t.by)){
         const assign=element('details');
         assign.dataset.task=String(t.id);
         assign.open=expanded.includes(assign.dataset.task);
@@ -385,7 +447,7 @@ export function createStudyRoom(options:RoomOptions) {
           assignee:who.value===''?null:+who.value,due:due.value}))));
         item.append(assign);
       }
-      if(host || mine===t.by)item.append(button('移除',()=>edit({op:'remove',id:t.id})));
+      if(!offline&&(host || mine===t.by))item.append(button('移除',()=>edit({op:'remove',id:t.id})));
       list.append(item);
     }
     if(prev)Array.from(root.querySelectorAll<HTMLInputElement>('[data-room-key]')).find(n=>n.dataset.roomKey===prev)?.focus({preventScroll:true});

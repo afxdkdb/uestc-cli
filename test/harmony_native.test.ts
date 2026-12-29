@@ -66,6 +66,15 @@ function native(kit: Record<string,unknown> = {}) {
   return {store,ops};
 }
 
+it('routes only the six supported native destinations and constrains launcher shortcuts', () => {
+  const {ops}=native();
+  const shortcuts=JSON.parse(readFileSync(new URL('../../scripts/harmony/project/entry/src/main/resources/base/profile/shortcuts.json',import.meta.url),'utf8'));
+  assert.equal(shortcuts.shortcuts.length,4);
+  for(const item of shortcuts.shortcuts)assert.equal(ops.isCampusShortcut(item.wants[0].parameters.campusTarget),true);
+  for(const key of ['plan','revision','room','knowledge','degree','todos'])assert.equal(ops.isCampusShortcut(key),true);
+  for(const key of ['','other','todos?x=1','profile','knowledge/','toString'])assert.equal(ops.isCampusShortcut(key),false);
+});
+
 it('displays the nearest dated class or exam, omits personal task names, clears details on opt-out', () => {
   const {ops,store} = native();
   const events = [
@@ -78,10 +87,16 @@ it('displays the nearest dated class or exam, omits personal task names, clears 
   assert.equal(card.title,'模拟考试');
   assert.equal(card.time,'03/01 10:00');
   assert.equal(card.detail,'A · 待办 1');
+  assert.equal(card.examTime,'03/01 10:00');
+  assert.equal(card.examPlace,'A');
+  assert.equal(card.later,'03/01 12:00  课程');
+  assert.equal(card.following,'');
   assert.doesNotMatch(JSON.stringify(store.get('events')), /仅本人可见|座位/);
   ops.saveWidget({}, {widget:false,events});
   assert.equal(store.has('events'),false);
   assert.equal(ops.renderCard({}).time,'未开启');
+  assert.equal(ops.renderCard({}).examTime,'未开启');
+  assert.equal(ops.renderCard({}).later,'');
 });
 
 it('limits timer slots, preserves unrelated reminders, retries cancellation, and never saves task content', async () => {
@@ -101,11 +116,14 @@ it('limits timer slots, preserves unrelated reminders, retries cancellation, and
       startWork:()=>{jobs++;}, stopWork:()=>{jobs=0;},
     },
   });
-  const alarms = Array.from({length:32},(_,n)=>({at:now+(n+1)*hour,kind:'task',name:'个人事项'}));
+  const alarms = Array.from({length:32},(_,n)=>({at:now+(n+1)*hour,start:now+(n+2)*hour,kind:n===0?'exam':'task',depart:true,name:'个人事项'}));
   await ops.receiveAlarms({}, {alarms,reserve:[{at:now+10*24*hour,kind:'class'}]});
   await ops.applyAlarms({});
   assert.equal(jobs,1);
   assert.equal(active.size,31);
+  assert.match((active.get(1) as {content:string}).content,/北京时间 03\/01 10:00/);
+  assert.match((active.get(1) as {title:string}).title,/出发提醒/);
+  assert.doesNotMatch((active.get(2) as {title:string}).title,/出发提醒/);
   assert.doesNotMatch(JSON.stringify([store.get('alarms'),...active.values()]), /个人事项/);
   failCancel = true;
   await assert.rejects(ops.receiveAlarms({}, {alarms:[]}));

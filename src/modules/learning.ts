@@ -23,6 +23,8 @@ export function officeText(xml:string,slides:boolean){
     const cells=Array.from(body.matchAll(cell),m=>m[1]!.replaceAll(end,'<w:t> </w:t>').trim());
     return cells.length?cells.join('<w:t> | </w:t>')+end:body;
   }).replace(/<(?:w:tab|w:br|a:br)[^>]*\/>/g,'<w:t> </w:t>')
+    .replace(/<m:rad(?:\s[^>]*)?>/g,'<m:t>√(</m:t>').replaceAll('</m:rad>','<m:t>)</m:t>')
+    .replace(/<m:chr\s+[^>]*m:val="([∑∏∫±×÷≤≥≈])"[^>]*\/>/g,'<m:t>$1</m:t>')
     .replace(/<m:num(?:\s[^>]*)?>/g,'<m:t>(</m:t>').replaceAll('</m:num>','<m:t>)/</m:t>')
     .replace(/<m:den(?:\s[^>]*)?>/g,'<m:t>(</m:t>').replaceAll('</m:den>','<m:t>)</m:t>')
     .replace(/<m:sup(?:\s[^>]*)?>/g,'<m:t>^(</m:t>').replaceAll('</m:sup>','<m:t>)</m:t>')
@@ -42,7 +44,9 @@ async function detectText(buffer:ArrayBuffer):Promise<Passage[]>{
   try{
     if(picture.width*picture.height>12000000)throw Error('图片过大，请分块导入。');
     const lines=await new host.TextDetector().detect(picture);
-    return lines.map((row,i)=>({ref:'图片识别 '+(i+1),text:row.rawValue}));
+    return lines.map((row,i)=>({ref:'图片识别 '+(i+1),
+      text:row.rawValue.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g,s=>'^('+s.normalize('NFKC')+')')
+        .replace(/[₀₁₂₃₄₅₆₇₈₉]+/g,s=>'_('+s.normalize('NFKC')+')')}));
   }finally{picture.close();}
 }
 
@@ -106,7 +110,8 @@ export async function readLearningFile(name:string,buffer:ArrayBuffer) {
     return out;
   };
   let pages:Passage[];
-  if(ext==='pdf')pages=await pdfText(bytes,expand);
+  if(ext==='pdf')pages=await pdfText(bytes,expand,'TextDetector' in globalThis?
+    async image=>(await detectText(image)).map(p=>p.text).join('\n'):undefined);
   else if(ext==='pptx'||ext==='docx')pages=await office(bytes,ext==='pptx',expand);
   else if(ext && ['png','jpeg','jpg','webp'].includes(ext))pages=await detectText(buffer);
   else if(ext==='txt'||ext==='md'){

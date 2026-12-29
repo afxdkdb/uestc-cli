@@ -39,10 +39,11 @@ void campusReminders(NSString *payload, CampusReply reply) {
             reply(@NO, nil); return;
         }
         previous = delay;
-        [plan addObject:@{@"at":alarm[@"at"], @"start":alarm[@"start"], @"kind":alarm[@"kind"]}];
+        BOOL depart = [alarm[@"depart"] isEqual:@YES] && ![alarm[@"kind"] isEqual:@"task"];
+        [plan addObject:@{@"at":alarm[@"at"], @"start":alarm[@"start"], @"kind":alarm[@"kind"], @"depart":@(depart)}];
         if (requests.count >= 60 || delay > 7 * 86400) continue;
         UNMutableNotificationContent *content = [UNMutableNotificationContent new];
-        content.title = [NSString stringWithFormat:@"成电校园 · %@提醒", types[alarm[@"kind"]]];
+        content.title = depart ? @"成电校园 · 出发提醒" : [NSString stringWithFormat:@"成电校园 · %@提醒", types[alarm[@"kind"]]];
         content.body = @"轻触查看即将开始的安排";
         content.sound = UNNotificationSound.defaultSound;
         UNTimeIntervalNotificationTrigger *trigger = [UNTimeIntervalNotificationTrigger

@@ -20,7 +20,8 @@ export const planner = String.raw`
           if (seen.has(key)) continue;
           seen.add(key);
           out.push({
-            kind: '课程', termKey:term.key, week:w,
+            kind: '课程', termKey:term.key, termStart:start, week:w,
+            sectionId:c.courseId, occurrenceKey:occurrence(c,w,s),
             name: c.courseName, place:c.room, teacher:c.teacher,
             date: dayShift(start, 7 * (w - 1) + s.dayOfWeek - 1),
             from: periodStart(s.startSection),
@@ -39,7 +40,7 @@ export const planner = String.raw`
       const row = termExam(e, nowDay, nowTime);
       if (row.day)
         index.push({
-          kind: '考试',
+          kind: '考试', termKey:books.find(t=>t.current)?.key,
           examId: examKey(row),
           name: e.courseName,
           date: row.day,
@@ -453,7 +454,7 @@ export const planner = String.raw`
     function pick(date) {
       previewDay = date;
       overviewWeek(first);
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      if (!reducedMotion())
         preview.animate?.([{ opacity: .45, transform:'translateY(5px)' }, { opacity:1, transform:'none' }],
           { duration: 210, easing:'ease-out' });
     }
@@ -475,6 +476,20 @@ export const planner = String.raw`
     });
     if (today) {
       preview.replaceChildren(first, btn('周课表', () => navigate('schedule')));
+      if(!layout.private){
+        const items=planningRows().filter(e=>e.date===nowDay&&!e.done&&(!e.to||e.to>=nowTime));
+        if(items.length){
+          const rail=box('upcoming-track desk-sensitive');
+          for(const item of items.slice(0,4)){
+            const b=btn('',()=>{anchor=nowDay;period='day';open('plan');},'track-entry');
+            b.dataset.type=item.kind==='考试'?'exam':item.kind==='课程'?'class':'task';
+            b.append(node('time',item.from||'待定'),node('strong',item.name),node('small',item.place||item.kind));
+            b.title=[item.name,item.place,item.from,item.to].filter(Boolean).join(' · ');
+            rail.append(b);
+          }
+          preview.append(rail);
+        }
+      }
       return;
     }
     const rows = planningRows().filter(e => e.date === previewDay && !e.done && (!layout.private || !e.id));

@@ -16,10 +16,15 @@ public final class MainActivity extends Activity {
     private DeviceControls controls;
     private String route;
 
+    static String shortcutTarget(String action) {
+        if (action == null || !action.matches("io[.]github[.]uestccli[.]campus[.](plan|revision|room|knowledge|degree|todos)")) return null;
+        return action.substring(action.lastIndexOf('.') + 1);
+    }
+
     private void shortcut(Intent intent) {
-        String action = intent == null ? null : intent.getAction();
-        if (action == null || !action.matches("io[.]github[.]uestccli[.]campus[.](plan|revision|room)")) return;
-        route = action.substring(action.lastIndexOf('.') + 1);
+        String target = shortcutTarget(intent == null ? null : intent.getAction());
+        if (target == null) return;
+        route = target;
         deliverShortcut();
     }
 

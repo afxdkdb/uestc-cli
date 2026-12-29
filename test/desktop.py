@@ -140,6 +140,30 @@ with tempfile.TemporaryDirectory() as temp:
         fail = False
         backup = app['install_release'](info)
         assert app['package_version'](package) == '0.3.0'
+        real_rename = pathlib.Path.rename
+        def locked_previous(src, dst):
+            if src == backup/'previous':
+                raise PermissionError('fixture')
+            return real_rename(src, dst)
+        with patch.object(pathlib.Path, 'rename', locked_previous):
+            try:
+                app['restore_release'](backup)
+                raise AssertionError('locked backup ignored')
+            except app['RollbackError'] as exc:
+                assert exc.workspace == backup
+            assert app['package_version'](package) == '0.3.0'
+            assert app['package_version'](backup/'previous') == '0.1.0'
+            campus = object.__new__(app['Campus'])
+            campus.hwnd, campus.installing, campus.previous = 0, True, backup
+            campus.stop = lambda: None
+            messages = []
+            with patch.dict(campus.finish_update.__globals__, record_update=messages.append), \
+                    patch.object(app['gui'], 'MessageBox') as dialog, patch.object(campus, 'launch') as launch:
+                campus.finish_update(False)
+                assert not campus.installing and campus.previous is None
+                launch.assert_not_called()
+                assert '未能自动回退' in messages[0] and str(backup) in dialog.call_args[0][1]
+                assert (backup/'previous/package.json').is_file()
         app['restore_release'](backup)
         assert app['package_version'](package) == '0.1.0'
 print('Update rollback passed.')
@@ -161,6 +185,25 @@ def rejected(call):
 
 with tempfile.TemporaryDirectory() as temp:
     root = pathlib.Path(temp)
+    # A blocked shortcut must leave its backup available and not stop a program restore.
+    program, shortcut = root/'program.test', root/'test.lnk'
+    program.write_bytes(b'old')
+    shortcut.write_bytes(b'link')
+    replace = pathlib.Path.replace
+    def block_link(src, dst):
+        if dst == shortcut:
+            raise PermissionError('fixture')
+        return replace(src, dst)
+    with patch.object(pathlib.Path, 'replace', block_link):
+        try:
+            with setup.Changes() as changes:
+                changes.replace(program)
+                changes.replace(shortcut)
+                raise RuntimeError('fixture')
+        except RuntimeError as exc:
+            assert '1 项未能回退' in str(exc)
+        assert program.read_bytes() == b'old'
+        assert changes.changes[-1][1].read_bytes() == b'link'
     source = root / 'setup.exe'
     source.write_bytes(b'fixture')
     legacy = root / 'program'
@@ -265,11 +308,16 @@ with tempfile.TemporaryDirectory() as temp:
         shared.mkdir()
         (shared/'session.enc.json').write_bytes(b'fake')
         (shared/'unrelated.txt').write_bytes(b'keep')
+        material = 'courseVault-' + 'a'*64 + '.enc.json'
+        (shared/material).write_bytes(b'fixture')
+        (shared/'courseVault-test.enc.json').write_bytes(b'unrelated')
         setup.install(source, standard, None, False, False, True, lambda _: None)
         (standard/'desktop-key.bin').write_bytes(b'device-fixture')
         setup.install(source, standard, standard, False, True, True, lambda _: None)
         assert (standard/'data'/'session.enc.json').read_bytes() == b'fake'
         assert not (standard/'data'/'unrelated.txt').exists()
+        assert (standard/'data'/material).read_bytes() == b'fixture'
+        assert not (standard/'data'/'courseVault-test.enc.json').exists()
         setup.uninstall(standard, purge=True)
         assert not (standard/'data'/'session.enc.json').exists()
         assert (shared/'session.enc.json').is_file() and (standard/'desktop-key.bin').is_file()
@@ -357,6 +405,9 @@ metrics = app['widget_metrics']
 assert [metrics(n,3840,2160)[1] for n in [96,120,144,192]] == [316,395,474,632]
 assert metrics(192,800,600)[1] <= 365
 assert metrics(144,1920,1080)[0] == 21
+assert [metrics(96,1920,1080,n)[1] for n in app['WIDGET_ZOOMS']] == [269,316,363,411]
+assert metrics(192,800,600,130)[1] <= 365
+assert metrics(96,1920,1080,9999) == metrics(96,1920,1080)
 print('Monitor scaling passed.')
 
 
@@ -434,7 +485,16 @@ def check_tray_panel():
                         commands.add(action)
                     x, y, right, bottom = bounds
                     assert 0 <= x < right <= 320 and 0 <= y < bottom <= panel.total / panel.scale
-            assert commands == set(range(1, 19)) | {21,11001,11002}
+            assert commands == set(range(1, 19)) | {21,11001,11002} | set(app['QUICK_ACTIONS'])
+            actions = []
+            campus.signal = campus.command = actions.append
+            for item, (_, signal) in app['QUICK_ACTIONS'].items():
+                app['Campus'].command(campus, item)
+                campus.locked = True
+                app['Campus'].command(campus, item)
+                campus.locked = False
+                assert actions == [signal, 1]
+                actions.clear()
 
             def activate(action):
                 panel.activate(next(i for i, item in enumerate(panel.items) if item[0] == action))
@@ -502,12 +562,22 @@ def check_tray_panel():
                 try:
                     campus.widget.refresh(campus.agenda, 0)
                     panel.draw('widget')
-                    for command in [('widget-part', '考试'), ('widget-opacity', 80), ('widget-layout','compact')]:
+                    for command in [('widget-part', '考试'), ('widget-opacity', 80), ('widget-layout','compact'),
+                                    ('widget-zoom', 115), ('widget-lock', 0)]:
                         activate(command)
                         assert campus.messages.get_nowait() == ('tray', command)
                         app['Campus'].command(campus, command)
                         assert panel.page == 'widget' and panel.items[panel.current][0] == command
                     assert campus.options['alpha'] == .8 and campus.options['hidden'] == ['考试']
+                    assert campus.options['widgetFixed'] and campus.options['widgetZoom'] == 115
+                    assert len(campus.options['position']) == 2
+                    for name, parts in app['WIDGET_PRESETS'].items():
+                        command = ('widget-preset', name)
+                        activate(command)
+                        assert campus.messages.get_nowait() == ('tray', command)
+                        app['Campus'].command(campus, command)
+                        assert campus.widget.parts == set(parts) and campus.options['widgetLayout'] == 'standard'
+                    assert campus.widget.heading.cget('cursor') == 'arrow'
                     campus.widget.refresh(campus.agenda, 0)
                     activate('close')
                     assert not panel.visible

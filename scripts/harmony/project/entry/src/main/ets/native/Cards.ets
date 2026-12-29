@@ -7,6 +7,13 @@ class AgendaCard {
   time: string = '未开启';
   title: string = '打开应用设置卡片';
   detail: string = '偏好 · 手机提醒与隐私';
+  examTime: string = '未开启';
+  examName: string = '打开应用设置卡片';
+  examPlace: string = '偏好 · 手机提醒与隐私';
+  later: string = '';
+  following: string = '';
+  last: string = '';
+  stamp: string = '';
 }
 
 function clean(text?: string): string {
@@ -37,6 +44,12 @@ export function saveWidget(context: common.Context, data: Snapshot): void {
   db.flushSync();
 }
 
+function row(item?: CampusEvent): string {
+  if (!item) return '';
+  const label = item.kind === 'exam' ? '考试' : '课程';
+  return beijingTime(item.start) + '  ' + (item.name || label);
+}
+
 export function renderCard(context: common.Context): formBindingData.FormBindingData {
   const db = store(context);
   const info = new AgendaCard();
@@ -47,6 +60,10 @@ export function renderCard(context: common.Context): formBindingData.FormBinding
     info.time = '暂无安排';
     info.title = '打开应用更新';
     info.detail = '记录于 ' + beijingTime(updated);
+    info.stamp = info.detail;
+    info.examTime = now - updated > 7 * DAY ? '请更新' : '暂无考试';
+    info.examName = '打开应用查看考表';
+    info.examPlace = info.detail;
     const list = db.getSync('events', []) as string[];
     const events = list.map((value: string) => JSON.parse(value) as CampusEvent);
     const next = events.filter((e: CampusEvent) => e.start >= now && e.kind !== 'task')
@@ -59,6 +76,15 @@ export function renderCard(context: common.Context): formBindingData.FormBinding
       info.time = beijingTime(item.start);
       info.title = item.name || info.heading;
       info.detail = item.place || '地点待确认';
+      info.later = row(next[1]);
+      info.following = row(next[2]);
+      info.last = row(next[3]);
+      const exam = next.find((e: CampusEvent) => e.kind === 'exam');
+      if (exam) {
+        info.examTime = beijingTime(exam.start);
+        info.examName = exam.name || '下一场考试';
+        info.examPlace = exam.place || '地点待确认';
+      }
     }
     if (tasks.length && now - updated <= 7 * DAY) info.detail += ' · 待办 ' + tasks.length;
   }

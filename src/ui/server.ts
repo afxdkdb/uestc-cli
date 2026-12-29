@@ -465,7 +465,7 @@ export async function startUiServer(
         );
         return;
       }
-      postBody = await limitedRequestBody(req, ['/api/devices','/api/device-archive'].includes(url.pathname) ? davLimit : url.pathname === '/api/desktop/vault' || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
+      postBody = await limitedRequestBody(req, url.pathname === '/api/device-archive' ? 21 * 1024 * 1024 : url.pathname === '/api/devices' ? davLimit : url.pathname === '/api/desktop/vault' || url.pathname === '/api/archive' ? 1500000 : ['/api/selection','/api/local-planner'].includes(url.pathname) ? 1100000 : ['/api/academic/import','/api/academic/school'].includes(url.pathname) ? IMPORT_LIMIT : MAX_POST_BODY_BYTES);
     }
 
     try {
@@ -695,8 +695,13 @@ export async function startUiServer(
         }
         res.write(JSON.stringify(sanitizeJsonValue(frame,extraSecrets()))+'\n');
       };
+      const disconnect = new AbortController();
+      const stop = () => disconnect.abort();
+      res.once('close',stop);
       const data = await assistant.request(client, owner, postBody, storage,
-        streamed ? preview=>sendFrame({preview}) : undefined);
+        streamed ? preview=>sendFrame({preview}) : undefined, disconnect.signal)
+        .finally(()=>res.off('close',stop));
+      if(res.destroyed)return;
       if (streamed && res.headersSent) {
         try {sendFrame({data});} finally {res.end();}
         return;

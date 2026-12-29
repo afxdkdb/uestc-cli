@@ -279,6 +279,14 @@ def run_bash(bash, command, *values):
                           encoding='utf-8', errors='replace').stdout.strip()
 
 
+class RollbackError(RuntimeError):
+    """Keep both versions for manual recovery if Windows blocked a restore."""
+
+    def __init__(self, workspace):
+        self.workspace = workspace
+        super().__init__('update rollback incomplete')
+
+
 def install_release(info):
     bash, node, cli, _ = settings()
     version, url, digest, _ = info[:4]
@@ -314,15 +322,13 @@ def install_release(info):
 
         verify(new)
         backup = workspace / 'previous'
-        keep = True
         folder.rename(backup)
+        keep = True
         try:
             new.rename(folder)
             verify(folder)
         except Exception:
-            if folder.exists():
-                folder.rename(workspace / 'rejected')
-            backup.rename(folder)
+            restore_release(workspace)
             keep = False
             raise
         # Retain the previous version until the new UI has started.
@@ -334,8 +340,20 @@ def install_release(info):
 
 def restore_release(workspace):
     folder = settings_path(workspace)
-    folder.rename(workspace / 'rejected')
-    (workspace / 'previous').rename(folder)
+    rejected = workspace / 'rejected'
+    moved = False
+    try:
+        if folder.exists():
+            folder.rename(rejected)
+            moved = True
+        (workspace / 'previous').rename(folder)
+    except OSError as exc:
+        if moved and not folder.exists():
+            try:
+                rejected.rename(folder)
+            except OSError:
+                pass  # Both directories remain in the workspace.
+        raise RollbackError(workspace) from exc
 
 
 def settings_path(workspace):
@@ -620,9 +638,19 @@ def reminder_text(rows):
     return f'共 {len(rows)} 项提醒，请打开控制台查看'
 
 
-def widget_metrics(dpi, width, height):
+WIDGET_ZOOMS = (85, 100, 115, 130)
+WIDGET_OPACITY = (50, 65, 80, 90, 100)
+WIDGET_PRESETS = {
+    '学习': ('上课', '考试', '待办'),
+    '通勤': ('上课', '考试', '班车'),
+    '生活': ('用电', '余额', '班车', '待办'),
+}
+
+
+def widget_metrics(dpi, width, height, percent=100):
     # Explicit pixel dimensions track the current monitor, including a lower-DPI secondary display.
-    scale = min(3, max(1, dpi / 96), width / 370, height / 540)
+    factor = percent / 100 if percent in WIDGET_ZOOMS else 1
+    scale = min(3, max(1, dpi / 96) * factor, width / 370, height / 540)
     zoom = max(0.85, scale)
     return round(14 * zoom), round(316 * zoom), max(1, round(7 * zoom))
 
@@ -675,6 +703,10 @@ def tray_status(campus):
     return status, 'sub' if status == '登录检查中' else 'amber', lines
 
 
+QUICK_ACTIONS = {
+    22: ('今日', 'today'), 23: ('课表', 'schedule'), 24: ('考试', 'exams'),
+    25: ('成绩', 'grade'), 26: ('消息', 'inbox'),
+}
 DEFAULT_KEYS = 'UKTEP'
 KEY_ACTIONS = ('', 'find', 'today', 'exams', 'privacy')
 KEY_LABELS = ('打开成电校园', '全局搜索', '今日日程', '考试安排', '隐私模式')
@@ -955,6 +987,12 @@ class TrayPanel:
             self.text(272, self.y+18, c.key_error.split(' · ')[-1], 12, 'amber', 'e')
             self.glyph(289, self.y+18, 'next', 'amber', 11)
             self.y += 42
+        if not c.mode:
+            for i, (command, (label, _)) in enumerate(QUICK_ACTIONS.items()):
+                x = 12 + 60*i
+                self.button(command, x, self.y, 56, 34, 'lilac', 'hover')
+                self.text(x+28, self.y+17, label, 12, 'purple', 'center', True)
+            self.y += 40
         self.group('桌面与同步', 4 if lines else 3)
         self.row(21, '全局搜索', 'find', 'purple', 'Ctrl + Alt + '+c.options.get('keys', DEFAULT_KEYS)[1] if 32 in c.hotkeys else '搜索')
         if lines:
@@ -1237,9 +1275,16 @@ class TrayPanel:
 
     def widget_options(self):
         widget = self.campus.widget
-        self.group('布局', 3)
+        for i, name in enumerate(WIDGET_PRESETS):
+            x = 12 + 100*i
+            selected = widget.parts == set(WIDGET_PRESETS[name])
+            self.button(('widget-preset', name), x, self.y, 95, 36, 'lilac' if selected else 'bg')
+            self.text(x+47, self.y+18, name+'组合', 13, 'purple' if selected else 'text', 'center', True)
+        self.y += 40
+        self.group('布局', 4)
         for code, text in (('compact','紧凑 · 下一项'), ('standard','日常 · 四项'), ('agenda','展开 · 六项')):
             self.row(('widget-layout',code), text, 'calendar','purple',checked=widget.layout.get()==code)
+        self.row(('widget-lock', 0), '锁定位置', 'pin', 'blue', checked=widget.fixed.get())
         self.y+=8
         self.group('显示内容', len(widget.flags))
         icons = {'上课':('calendar','blue'), '考试':('exam','amber'), '用电':('startup','purple'),
@@ -1247,15 +1292,20 @@ class TrayPanel:
         for name, flag in widget.flags.items():
             self.row(('widget-part', name), name, *icons[name], checked=bool(flag.get()))
         self.y += 12
-        self.text(20, self.y+14, '不透明度', 12, 'sub', bold=True)
-        self.y += 29
-        for i, percent in enumerate((65, 80, 90, 100)):
-            x = 12 + 76*i
-            selected = widget.opacity.get() == percent
-            self.button(('widget-opacity', percent), x, self.y, 68, 37,
-                        'action' if selected else 'bg', 'active' if selected else 'lilac')
-            self.text(x+34, self.y+18, f'{percent}%', 13, 'white' if selected else 'sub', 'center', True)
-        self.y += 44
+        for title, command, values, option in (
+            ('内容缩放', 'widget-zoom', WIDGET_ZOOMS, widget.zoom),
+            ('不透明度', 'widget-opacity', WIDGET_OPACITY, widget.opacity),
+        ):
+            self.text(20, self.y+14, title, 12, 'sub', bold=True)
+            self.y += 29
+            step = 300 // len(values)
+            for i, percent in enumerate(values):
+                x = 12 + step*i
+                selected = option.get() == percent
+                self.button((command, percent), x, self.y, step-4, 37,
+                            'action' if selected else 'bg', 'active' if selected else 'lilac')
+                self.text(x+(step-4)//2, self.y+18, f'{percent}%', 13, 'white' if selected else 'sub', 'center', True)
+            self.y += 44
 
     def section(self):
         c = self.campus
@@ -1596,10 +1646,25 @@ class Timetable:
 
         self.campus = campus
         options = campus.options
-        self.root.attributes('-alpha', float(options.get('alpha', 1)))
+        alpha = options.get('alpha', 1)
+        if type(alpha) not in (int, float) or not .5 <= alpha <= 1:
+            alpha = 1
+        self.root.attributes('-alpha', alpha)
         self.root.attributes('-topmost', bool(options.get('pin', False)))
         self.parts = {'上课','考试','用电','余额','班车','待办'} - set(options.get('hidden', []))
         self.menu = tk.Menu(self.root, tearoff=False)
+        zoom = options.get('widgetZoom')
+        self.zoom = tk.IntVar(master=self.root, value=int(zoom) if zoom in WIDGET_ZOOMS else 100)
+        self.fixed = tk.BooleanVar(master=self.root, value=options.get('widgetFixed') is True)
+        self.heading.config(cursor='arrow' if self.fixed.get() else 'fleur')
+        position = options.get('position')
+        if not (isinstance(position, list) and len(position) == 2 and
+                all(type(v) is int and abs(v) < 2**30 for v in position)):
+            options['position'] = [48, 80]
+        for name in WIDGET_PRESETS:
+            self.menu.add_command(label=name+'组合', command=lambda item=name: self.preset(item))
+        self.menu.add_separator()
+        self.menu.add_checkbutton(label='锁定位置', variable=self.fixed, command=self.configure)
         self.layout = tk.StringVar(master=self.root, value=options.get('widgetLayout','standard'))
         for code, text in (('compact','紧凑'), ('standard','日常'), ('agenda','展开')):
             self.menu.add_radiobutton(label=text,variable=self.layout,value=code,command=self.configure)
@@ -1611,10 +1676,13 @@ class Timetable:
             flag = self.flags[name] = tk.BooleanVar(master=self.root, value=name in self.parts)
             self.menu.add_checkbutton(label=name, variable=flag, command=self.configure)
         self.menu.add_separator()
-        opacity = tk.IntVar(master=self.root, value=round(options.get('alpha', 1)*100))
-        self.opacity = opacity
-        for percent in [65,80,90,100]:
-            self.menu.add_radiobutton(label=f'不透明度 {percent}%', value=percent, variable=opacity,
+        for percent in WIDGET_ZOOMS:
+            self.menu.add_radiobutton(label=f'内容缩放 {percent}%', value=percent, variable=self.zoom,
+                                      command=self.configure)
+        self.menu.add_separator()
+        self.opacity = tk.IntVar(master=self.root, value=round(alpha*100))
+        for percent in WIDGET_OPACITY:
+            self.menu.add_radiobutton(label=f'不透明度 {percent}%', value=percent, variable=self.opacity,
                                       command=lambda p=percent:self.configure(p))
         def options_menu(event):
             if not self.campus.show_panel('widget'):
@@ -1622,15 +1690,29 @@ class Timetable:
         self.root.bind('<Button-3>', options_menu)
         self.root.bind('<Shift-F10>', options_menu)
         self.heading.bind('<Button-1>', lambda e:setattr(self,'offset',(e.x_root-self.root.winfo_x(),e.y_root-self.root.winfo_y())))
-        self.heading.bind('<B1-Motion>',lambda e:self.place(e.x_root-self.offset[0], e.y_root-self.offset[1]))
+        self.heading.bind('<B1-Motion>', lambda e: None if self.fixed.get() else
+                          self.place(e.x_root-self.offset[0], e.y_root-self.offset[1]))
         self.root.bind('<Configure>',self.moved)
         self.pending = None
-        self.root.after(250,lambda:self.place(*options.get('position',[48,80])))
+        self.root.after(250, lambda: self.place(*self.campus.options.get('position', [48, 80])))
+
+    def preset(self, name):
+        for key, flag in self.flags.items():
+            flag.set(key in WIDGET_PRESETS[name])
+        if self.layout.get() == 'compact':
+            self.layout.set('standard')
+        self.configure()
 
     def configure(self, percent=None):
         self.parts = {k for k,v in self.flags.items() if v.get()}
         opts = self.campus.options
-        opts['hidden'] = list(self.flags.keys() - self.parts)
+        opts['hidden'] = [key for key in self.flags if key not in self.parts]
+        opts['widgetZoom'] = self.zoom.get()
+        if self.fixed.get() and not opts.get('widgetFixed'):
+            hwnd = gui.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+            opts['position'] = list(gui.GetWindowRect(hwnd)[:2])
+        opts['widgetFixed'] = self.fixed.get()
+        self.heading.config(cursor='arrow' if self.fixed.get() else 'fleur')
         opts['widgetLayout'] = self.layout.get()
         if percent:
             opts['alpha'] = percent/100
@@ -1659,20 +1741,24 @@ class Timetable:
             self.root.after_cancel(self.pending)
         def remember():
             self.pending = None
+            if self.fixed.get():
+                # Also undo moves via the native title bar or system menu.
+                self.place(*self.campus.options.get('position', [48, 80]))
+                return
             hwnd = gui.GetParent(self.root.winfo_id()) or self.root.winfo_id()
             x,y = gui.GetWindowRect(hwnd)[:2]
             self.place(x,y)
             if self.campus.options.get('position') != [x,y]:
                 self.campus.options['position'] = [x,y]
                 save_options(self.campus.options)
-        self.pending = self.root.after(350,remember)
+        self.pending = self.root.after(60 if self.fixed.get() else 350, remember)
 
     def refresh(self, agenda, now):
         import tkinter as tk
         hwnd = gui.GetParent(self.root.winfo_id()) or self.root.winfo_id()
         screen = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))['Work']
         dpi = window_dpi(hwnd)
-        font, wrap, pad = widget_metrics(dpi, screen[2]-screen[0], screen[3]-screen[1])
+        font, wrap, pad = widget_metrics(dpi, screen[2]-screen[0], screen[3]-screen[1], self.zoom.get())
         entries = [r for r in agenda.upcoming(now) if r[2] in self.parts and not self.campus.masked]
         compact = self.layout.get()=='compact'
         rows = entries[:1 if compact else 6 if self.layout.get()=='agenda' else 4]
@@ -1706,6 +1792,9 @@ class Timetable:
         if self.campus.masked:
             row('隐私保护已开启', 'bg')
             return
+        if not self.parts:
+            row('右键课表选择一个组合或自定义显示内容', 'bg')
+            return
         if compact and rows:
             return
         if agenda.details:
@@ -1722,7 +1811,9 @@ class Timetable:
                 bus = min((r for r in agenda.events if r[0]=='班车' and r[1]>now), key=lambda r:r[1],default=None)
                 if bus:
                     row('班车 ' + datetime.datetime.fromtimestamp(bus[1]/1000, BEIJING).strftime('%m/%d %H:%M ') + bus[2], 'sun')
-        if not agenda.details or (not rows and self.parts.intersection(['上课','考试'])):
+        if agenda.details and not self.content.winfo_children() and not self.parts.intersection(['上课', '考试']):
+            row('当前所选项目暂无记录', 'bg')
+        elif not agenda.details or (not rows and self.parts.intersection(['上课','考试'])):
             row('最近同步的课表中暂无待上课程或考试' if agenda.details else
                 '打开控制台，在偏好中开启托盘详情。\n隐私模式下不显示课程和考试。', 'bg')
 
@@ -2012,25 +2103,44 @@ class Campus:
         def work():
             try:
                 self.messages.put(('start', install_release(info)))
+            except RollbackError as exc:
+                self.messages.put(('rollback-failed', exc.workspace))
             except Exception:
                 self.messages.put(('start', None))
         threading.Thread(target=work, daemon=True).start()
 
     def finish_update(self, success):
         workspace, self.previous = self.previous, None
-        if not success:
-            self.stop()
-            if workspace:
-                restore_release(workspace)
-            self.launch()
-        else:
+        self.installing = False
+        message = '更新成功'
+        if success:
             self.release = None
             self.release_label = '检查更新'
-        record_update('更新成功' if success else '已回退至原版本')
-        self.installing = False
+        else:
+            try:
+                self.stop()
+                if workspace:
+                    restore_release(workspace)
+            except Exception:
+                self.rollback_failed(workspace)
+                return
+            message = '更新未完成，已恢复原版本。' if workspace else '更新未完成，已取消安装。'
+            try:
+                self.launch()
+            except Exception:
+                message += '控制台启动失败，请检查安装目录并手动重启。'
+        record_update(message)
         if workspace:
             shutil.rmtree(workspace, ignore_errors=True)
-        gui.MessageBox(self.hwnd, '更新成功' if success else '更新未完成，已恢复原版本。', NAME, wc.MB_OK)
+        gui.MessageBox(self.hwnd, message, NAME, wc.MB_OK if success else wc.MB_ICONWARNING)
+
+    def rollback_failed(self, workspace):
+        self.installing = False
+        message = '程序未能自动回退，请关闭相关程序并检查安装目录。'
+        record_update(message)
+        if workspace:
+            message += '\n已保留恢复文件，请勿删除：' + str(workspace)
+        gui.MessageBox(self.hwnd, message, NAME, wc.MB_ICONERROR)
 
     def signal(self, action):
         if self.proc and self.proc.poll() is None and not self.mode:
@@ -2251,6 +2361,8 @@ class Campus:
                 if not self.locked:
                     gui.MessageBox(self.hwnd, error or '安装向导启动失败，当前版本未变。可重试或打开发布页。',
                                    NAME, wc.MB_ICONERROR)
+            elif key == 'rollback-failed':
+                self.rollback_failed(data)
             elif key == 'start':
                 self.previous = data
                 if data:
@@ -2312,11 +2424,13 @@ class Campus:
             if not self.locked and index in self.profiles.ids and index != self.profile:
                 self.profiles.remove(index, self.profile)
             return
-        if cmd == 21 and not self.locked:
-            self.signal('find')
-            self.command(1)
+        if isinstance(cmd, int) and (cmd == 21 or cmd in QUICK_ACTIONS):
+            if not self.locked and (cmd == 21 or not self.mode):
+                self.signal('find' if cmd == 21 else QUICK_ACTIONS[cmd][1])
+                self.command(1)
             return
-        if isinstance(cmd, tuple) and cmd[0] in ('widget-part', 'widget-opacity', 'widget-layout'):
+        if isinstance(cmd, tuple) and cmd[0] in ('widget-part', 'widget-opacity', 'widget-layout',
+                                                 'widget-zoom', 'widget-lock', 'widget-preset'):
             if not self.widget or self.locked:
                 return
             option = cmd[1]
@@ -2327,7 +2441,15 @@ class Campus:
             elif cmd[0]=='widget-layout' and option in ('compact','standard','agenda'):
                 self.widget.layout.set(option)
                 self.widget.configure()
-            elif cmd[0] == 'widget-opacity' and option in (65, 80, 90, 100):
+            elif cmd[0] == 'widget-preset' and option in WIDGET_PRESETS:
+                self.widget.preset(option)
+            elif cmd[0] == 'widget-lock':
+                self.widget.fixed.set(not self.widget.fixed.get())
+                self.widget.configure()
+            elif cmd[0] == 'widget-zoom' and option in WIDGET_ZOOMS:
+                self.widget.zoom.set(option)
+                self.widget.configure()
+            elif cmd[0] == 'widget-opacity' and option in WIDGET_OPACITY:
                 self.widget.opacity.set(option)
                 self.widget.configure(option)
             if self.panel and self.panel.visible and self.panel.page == 'widget':
@@ -2469,6 +2591,11 @@ class Campus:
                     gui.AppendMenu(menu, wc.MF_STRING | wc.MF_GRAYED, 0, line)
                 gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, '')
                 gui.AppendMenu(menu, wc.MF_STRING, 21, '全局搜索')
+                if not self.mode:
+                    links = gui.CreatePopupMenu()
+                    gui.AppendMenu(menu, wc.MF_POPUP, links, '校园快捷入口')
+                    for command, (label, _) in QUICK_ACTIONS.items():
+                        gui.AppendMenu(links, wc.MF_STRING, command, label)
                 for key, text in enumerate(['打开成电校园', '开机自动启动', '重新启动控制台', '退出', '取消下载' if FROZEN and self.installing else '正在更新…' if self.installing else self.release_label, '桌面课表'], 1):
                     checked = key == 2 and startup().exists() or key == 6 and self.widget and self.widget.root.state() == 'normal'
                     flag = wc.MF_CHECKED if checked else 0

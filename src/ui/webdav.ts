@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { resolve4 } from 'node:dns/promises';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
+import { encodeQrMatrix } from '../core/qr.js';
 import { AppError } from '../core/errors.js';
 
 export const davLimit = 4000000;
@@ -15,13 +17,14 @@ export function permittedAddress(ip: string) {
     (a===198 && (b===18 || b===19 || (b===51 && c===100))) ||
     (a===203 && b===0 && c===113));
 }
-export function davTarget(folder: unknown): URL {
+export function davTarget(folder: unknown, part?: unknown): URL {
+  if(part!==undefined && (typeof part!=='string'||!/^[a-f0-9]{64}$/.test(part)))throw bad();
   if (typeof folder !== 'string' || folder.length>1500 || /[?#\\]/.test(folder)) throw bad();
   let url;
   try { url = new URL(folder); } catch { throw bad(); }
   if (url.protocol!=='https:' || url.port || url.username || url.password ||
       !/^[a-z0-9.-]+\.[a-z]{2,63}$/i.test(url.hostname) || /\.(local|localhost|internal)$/i.test(url.hostname)) throw bad();
-  url.pathname = url.pathname.replace(/\/*$/, '/')+'campus-sync-v1.json';
+  url.pathname = url.pathname.replace(/\/*$/, '/')+(part?'campus-part-'+part+'.json':'campus-sync-v1.json');
   return url;
 }
 export function checkedEnvelope(raw: string) {
@@ -35,20 +38,31 @@ export function checkedEnvelope(raw: string) {
   return {version:1,salt:value.salt,iv:value.iv,body:value.body};
 }
 
-// The transport handles only a fixed backup object. Never attach school cookies,
+// The transport handles only the manifest and immutable digest-addressed parts. Never attach school cookies,
 // follow redirects or let DNS resolve the destination again when connecting.
 export async function syncDav(body: Buffer, owner: string, signal?: AbortSignal) {
   let data;
   try { data=JSON.parse(body.toString()); } catch {throw bad();}
   if (!owner || data?.owner!==owner) throw new AppError('security','请重新打开本账号的同步设置');
   const {folder,user,pass,action,etag,ifNoneMatch}=data;
-  const target=davTarget(folder);
+  const target=davTarget(folder,data.part);
+  // This handoff intentionally has no login, password, device ID or credentials.
+  // The receiving client still authenticates independently and confirms its scope.
+  if(action==='handoff'){
+    if(!Number.isSafeInteger(data.flags)||data.flags<0||data.flags>127||data.part!==undefined)throw bad();
+    const expires=Math.floor(Date.now()/1000)+180;
+    const path=target.href.slice(0,-'campus-sync-v1.json'.length);
+    const text='CAMPUS-SYNC2 '+expires+' '+data.flags+' '+path;
+    return {text,modules:Buffer.byteLength(text)<=213?encodeQrMatrix(text).modules:null};
+  }
   if (![user,pass].every(s=>typeof s==='string' && s.length>0 && s.length<512 && !/[\r\n\0]/.test(s)) ||
       user.includes(':') || !['download','upload'].includes(action)) throw bad();
   const put=action==='upload';
   if (ifNoneMatch!==undefined && (put || typeof ifNoneMatch!=='string' || !strong.test(ifNoneMatch))) throw bad();
   if (put && etag!==null && (typeof etag!=='string' || !strong.test(etag))) throw bad();
   const bytes=put ? Buffer.from(JSON.stringify(checkedEnvelope(JSON.stringify(data.archive ?? null)))) : null;
+  if(data.part && bytes && (etag!==null || bytes.length>1500000 ||
+      createHash('sha256').update(bytes).digest('hex')!==data.part))throw bad();
   const failure=new AppError('service','同步未完成，请检查 WebDAV 地址、权限、网络和文件大小');
   if (signal?.aborted) throw failure;
   const addresses=await resolve4(target.hostname).catch(()=>[]);

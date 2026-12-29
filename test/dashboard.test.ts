@@ -4898,3 +4898,28 @@ it('keeps local model answers and encrypted history on the device', {skip:!brows
     pages['/api/ollama']={answer:'**本地答案** <img src=x> '};
   `);
 });
+
+it('previews, cancels and saves a home layout at desktop and mobile widths', {skip:!browser},()=>{
+  for(const width of [390,1440])exerciseWorkspace(`
+    const edit=field('editWorkbench'),area=field('editHomeRegion');
+    const tile=()=>q('#kpiStrip .tile');
+    edit.click();
+    expect(!area.hidden && q('.workspace-slot',area),'open editor');
+    expect(area.scrollWidth<=area.clientWidth+2,'editor overflows');
+    button('常规',area).click();
+    expect(tile().classList.contains('wide'),'preview size');
+    q('[data-pos="0"] input',area).click();
+    expect(tile().hidden,'preview visibility');
+    button('取消',area).click();
+    expect(area.hidden && !tile().hidden && !tile().classList.contains('wide'),'cancel preview');
+    edit.click();
+    q('[aria-label="宿舍电量后移"]',area).click();
+    expect(tile().style.order==='1','move');
+    button('保存布局',area).click();
+    edit.click();
+    expect(q('.workspace-slot',area).dataset.pos==='1','saved order');
+    button('恢复默认',area).click();
+    button('保存布局',area).click();
+    expect(tile().style.order==='0','reset order');
+  `,width);
+});

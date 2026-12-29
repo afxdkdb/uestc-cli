@@ -1,7 +1,13 @@
+import { devicePairing } from './devicePairing.js';
+import { deviceMerge } from './deviceMerge.js';
+import { deviceParts } from './deviceParts.js';
 import { deviceRecordsView } from './deviceRecordsView.js';
 
 export const deviceSync = String.raw`
   ${deviceRecordsView}
+  ${deviceParts}
+  ${devicePairing}
+  ${deviceMerge}
   // Retain the three previous encrypted local snapshots, including before restores.
   function historyOperation(account, add, reason='同步前') {
     return new Promise((resolve,reject)=>{
@@ -108,10 +114,10 @@ export const deviceSync = String.raw`
   }
   function saveDeviceSync(ctx,replace=false) {
     if(!ctx.remember)return Promise.resolve();
-    const {account,config,base,paused,conflict,lastAt}=ctx;
+    const {account,config,base,anchor,paused,conflict,lastAt}=ctx;
     const write=async()=>{
       if(ctx!==autoDevice || !ctx.remember)return;
-      const value=await sealDeviceSettings(account,{config,base,paused,conflict,lastAt});
+      const value=await sealDeviceSettings(account,{config,base,anchor,paused,conflict,lastAt});
       if(ctx!==autoDevice || !ctx.remember)return;
       await deviceConfigStore(account,{value,expected:replace?undefined:ctx.revision});
       ctx.revision=value.revision;
@@ -155,6 +161,7 @@ export const deviceSync = String.raw`
   }
   function devicePrivacyChanged() {
     if(layout.private || !owner || state.mode){
+      deviceBlocks.clear();
       if(!autoDevice && layout.private && owner)devicePending=true;
       interruptDeviceSync();
       clearDeviceFields();
@@ -191,6 +198,7 @@ export const deviceSync = String.raw`
   }));
   document.addEventListener('campus-signed-out',()=>{
     deviceEpoch++;deviceSuspended=true;devicePending=false;
+    deviceBlocks.clear();
     interruptDeviceSync();
     clearDeviceFields();
     autoDevice=null;
@@ -319,8 +327,13 @@ export const deviceSync = String.raw`
         if(projection(draft)!==local || $('taskForm') || $('selectionDialog')?.open)throw Error('edited');
       };
       check();
-      const conditional=fingerprint===ctx.base && ctx.etag;
-      const remote=await sendDeviceData(ctx,'download',conditional?{ifNoneMatch:ctx.etag}:{},signal);
+      const transfer=deviceTransfer(config,account,(action,details)=>sendDeviceData(ctx,action,details,signal),check,(label,n,total)=>{
+        ctx.status=label+' · '+Math.floor(n/total*100)+'%';
+        renderAutoSync();
+      });
+      const heartbeat=config.alias && (ctx.nextHeartbeat||0)<=Date.now();
+      const conditional=!heartbeat && fingerprint===ctx.base && ctx.etag;
+      const remote=await transfer('download',conditional?{ifNoneMatch:ctx.etag}:{});
       check();
       if(remote.unchanged && conditional){
         ctx.status='两端一致 · '+fmt(Date.now());
@@ -328,69 +341,84 @@ export const deviceSync = String.raw`
         return;
       }
       if(!remote.archive || !remote.etag)throw Error('conflict');
-      let file;
-      try {file=await recoverPlans(config.phrase,account,remote.archive,true);}
-      catch {throw Error('conflict');}
+      const file=remote.opened;
       const roster=deviceRoster(file.devices?.roster);
-      if(roster.some(t=>t.id===config.deviceId && t.state!=='active'))throw Error('disabled');
+      const me=roster.find(t=>t.id===config.deviceId);
+      if(me && me.state!=='active')throw Error('disabled');
       const cloud=deviceProjection(config,file.payload,file.devices);
       const cloudHash=await digest(cloud);
       check();
-      const direction=deviceDirection(ctx.base,fingerprint,cloudHash);
-      if(direction==='conflict' || direction==='push' && deviceRemoved(cloud,local) ||
-          direction==='pull' && deviceRemoved(local,cloud))throw Error('conflict');
+      let direction=deviceDirection(ctx.base,fingerprint,cloudHash);
+      if(direction==='push' && deviceRemoved(cloud,local) ||
+         direction==='pull' && deviceRemoved(local,cloud))throw Error('conflict');
+      let candidate;
       if(localRecords && direction!=='same'){
-        // Auto-sync only when the destination is a strict subset. Both edited
-        // a semester, or a device dropped an archive? Require manual review.
         try {
-          const candidate=await deviceRecords(config,account,'preview',localRecords,file.devices?.records,signal);
+          candidate=await deviceRecords(config,account,'preview',localRecords,file.devices?.records,signal);
           const source=direction==='push'?localRecords.records:scopedRecords(config,file.devices?.records);
-          if(!recordsEqual(candidate.records,source))throw Error();
+          if(direction!=='conflict' && !recordsEqual(candidate.records,source))throw Error();
         }catch{throw Error('conflict');}
         check();
       }
-      const extras={
-        at:Date.now(),
-        roster:direction==='push'?rosterUpdate(roster,config):undefined,
-        goals:config.goals?deviceGoals(prefs):direction==='push'?file.devices?.goals:undefined,
-        records:direction==='push'?deviceExtras(file.devices,localRecords?.records):localRecords?.records,
-        draft:config.plans ? draft??undefined : file.devices?.draft,
-        appearance:config.looks ? safeAppearance(layout) : file.devices?.appearance,
-      };
-      if(direction==='push'){
-        const archive=await sealPlans(config.phrase,account,JSON.parse(local)[0],extras);
-        check();
-        await historyOperation(account,remote.archive);
-        await stable();
-        await sendDeviceData(ctx,'upload',{etag:remote.etag,archive},signal);
-        check();
-        ctx.status='已自动上传 · '+fmt(Date.now());
-      }else if(direction==='pull'){
-        const backup=await sealPlans(config.phrase,account,JSON.parse(local)[0],{
-          ...extras,draft:config.plans?draft??undefined:undefined,appearance:config.looks?safeAppearance(layout):undefined
-        });
+      let target=file,goal=direction==='pull'?cloud:local;
+      if(direction==='conflict'){
+        target=mergeDeviceEdits(config,ctx.base,ctx.anchor,local,cloud,account,candidate?.records);
+        goal=deviceProjection(config,target.payload,target.devices);
+        direction='merge';
+      }
+      const post=direction==='push'||direction==='merge';
+      const receive=direction==='pull'||direction==='merge';
+      const sendPulse=direction==='same' && heartbeat && me && Date.now()-me.at>=15*60000;
+      const snapshot=async()=>sealPlans(config.phrase,account,JSON.parse(local)[0],{
+        at:Date.now(),goals:config.goals?deviceGoals(prefs):undefined,records:localRecords?.records,
+        draft:config.plans?draft??undefined:undefined,appearance:config.looks?safeAppearance(layout):undefined
+      });
+      if(receive){
+        const backup=await snapshot();
         check();
         await historyOperation(account,backup);
         await stable();
-
-        const next=mergePortable(prefs,file.payload,'replace');
-        if(config.goals)restoreGoals(next,file.devices?.goals,true);
+      }
+      if(post||sendPulse){
+        const merged=direction==='merge'?target.devices:undefined;
+        const extras={
+          at:post?Date.now():file.devices.at,
+          roster:rosterUpdate(roster,config),
+          goals:config.goals?merged?.goals||deviceGoals(prefs):file.devices?.goals,
+          records:deviceExtras(file.devices,merged?.records||localRecords?.records),
+          draft:config.plans?(merged?merged.draft:draft)??undefined:file.devices?.draft,
+          appearance:config.looks?merged?.appearance||safeAppearance(layout):file.devices?.appearance,
+        };
+        const archive=await sealPlans(config.phrase,account,JSON.parse(goal)[0],extras);
+        check();
+        if(post)await historyOperation(account,remote.archive);
+        await stable();
+        await transfer('upload',{etag:remote.etag,archive});
+        check();
+        ctx.status='已自动上传 · '+fmt(Date.now());
+      }
+      if(receive){
+        await stable();
+        const next=mergePortable(prefs,target.payload,'replace');
+        if(config.goals)restoreGoals(next,target.devices?.goals,true);
         await installDeviceVersion(account,next,()=>deviceEligible(ctx) && !signal.aborted && projection(draft)===local,
-          config.plans?selection:null,file.devices?.draft,config.looks && file.devices?.appearance,signal);
+          config.plans?selection:null,target.devices?.draft,config.looks && target.devices?.appearance,signal);
         check();
         if(localRecords){
-          try {await deviceRecords(config,account,'merge',localRecords,file.devices?.records,signal);}
+          try {await deviceRecords(config,account,'merge',localRecords,target.devices?.records,signal);}
           catch {throw Error('conflict');}
         }
-        ctx.status='已自动接收 · '+fmt(Date.now());
+        ctx.status=(post?'已合并两端修改':'已自动接收')+' · '+fmt(Date.now());
         notifyUI('已接收其他设备的修改，重新打开相关页面可查看。');
-      }else ctx.status='两端一致 · '+fmt(Date.now());
+      }else if(!post)ctx.status='两端一致 · '+fmt(Date.now());
       check();
       const before=ctx.base;
-      ctx.base=direction==='pull'?cloudHash:fingerprint;
-      ctx.etag=direction==='push'?undefined:remote.etag;
+      ctx.base=direction==='pull'?cloudHash:post&&receive?await digest(goal):fingerprint;
+      ctx.etag=post||sendPulse?undefined:remote.etag;
+      ctx.nextHeartbeat=post||sendPulse?Date.now()+15*60000:(me?.at||Date.now())+15*60000;
       ctx.failures=ctx.retryAt=0;
-      if(ctx.base!==before){
+      if(ctx.base!==before||!ctx.anchor){
+        ctx.anchor=deviceAnchor(config,goal,ctx.base);
         ctx.lastAt=Date.now();
         await saveDeviceSync(ctx);
       }
@@ -407,7 +435,7 @@ export const deviceSync = String.raw`
         delay=5000;
       }else if(e.message==='conflict' || e.message==='stale' || e.kind==='input' || e.kind==='config' || e.message==='size'){
         ctx.conflict=true;
-        ctx.status=e.message==='size'?'备份超过 2.8 MB，请减少勾选范围。':e.message==='stale'?'本机另一窗口已改动，请刷新后核对。':'两端同时更改、记录清空或云端版本异常，请手动对比后重新开启。';
+        ctx.status=e.message==='size'?'备份超过 20 MiB，请减少勾选范围。':e.message==='stale'?'本机另一窗口已改动，请刷新后核对。':'两端同时更改、记录清空或云端版本异常，请手动对比后重新开启。';
         notifyUI('跨设备同步已暂停，请打开设置核对两端数据。');
         if(e.message!=='stale')await saveDeviceSync(ctx);
       }else{
@@ -433,7 +461,7 @@ export const deviceSync = String.raw`
     const user=inp('text','',{autocomplete:'off','aria-label':'WebDAV 用户名'});
     const pass=inp('password','',{autocomplete:'new-password','aria-label':'WebDAV 应用密码'});
     const phrase=inp('password','',{autocomplete:'new-password','aria-label':'备份加密口令',minlength:10});
-    const plans=inp('checkbox','1'), looks=inp('checkbox','1');
+    const plans=inp('checkbox','1'), looks=inp('checkbox','1'), parts=inp('checkbox','1');
     const scopes=Object.fromEntries(Object.keys(archiveScopes).map(key=>[key,inp('checkbox','1')]));
     const flags=()=>Object.fromEntries(Object.entries(scopes).map(([key,field])=>[key,field.checked]));
     const goals=inp('checkbox','1'),register=inp('checkbox','1');
@@ -447,7 +475,14 @@ export const deviceSync = String.raw`
     let generation=0;
     const remember=inp('checkbox','1');
     const autoBox=box('plus-group');
+    const pairing=setupPairing(account,folder,{'选课草稿':plans,'界面偏好':looks,'成绩目标':goals,
+      '课表考表':scopes.tables,'成绩档案':scopes.grades,'学习资料与答题':scopes.library,'增量同步':parts},active,()=>{
+      user.value=pass.value=phrase.value='';
+      remember.checked=false;
+      invalidate();
+    });
     clearDeviceFields=()=>{
+      pairing.clear();
       generation++;
       folder.value=user.value=pass.value=phrase.value=alias.value='';
       register.checked=false;alias.disabled=true;
@@ -472,6 +507,8 @@ export const deviceSync = String.raw`
       try {
         await deviceConfigWrite;
         await deviceConfigStore(account,{value:null});
+        await deviceConfigStore(account+'-parts',{value:null});
+        deviceBlocks.clear();
         if(active())status.textContent='已关闭自动同步并删除本机连接设置，云端与历史记录保留。';
       }catch{
         if(active())status.textContent='已停止本页同步，清除连接设置失败。请在浏览器中清除本应用的网站数据。';
@@ -509,8 +546,8 @@ export const deviceSync = String.raw`
         btn('关闭并忘记连接',forget));
       autoBox.append(actions);
     };
-    const invalidate=()=>{generation++;result.replaceChildren();status.textContent='设置已修改，请重新对比。';};
-    const controls=[folder,user,pass,phrase,plans,looks,...Object.values(scopes),goals,register,alias];
+    const invalidate=()=>{pairing.clear();generation++;result.replaceChildren();status.textContent='设置已修改，请重新对比。';};
+    const controls=[folder,user,pass,phrase,plans,looks,parts,...Object.values(scopes),goals,register,alias];
     for(const field of controls)field.oninput=invalidate;
     const currentDraft=()=> plans.checked ? apiGet('/api/selection?op=open') : null;
     const drawHistory=async()=>{
@@ -553,7 +590,7 @@ export const deviceSync = String.raw`
         phrase.value='';
         await drawHistory();
       }catch(e){
-        if(active() && turn===generation)status.textContent=e.message==='size'||e.message?.includes('2.8 MB')?'档案过大，请减少勾选范围。':
+        if(active() && turn===generation)status.textContent=e.message==='size'||e.message?.includes('20 MiB')?'档案过大，请减少勾选范围。':
           '生成快照失败，请检查本机存储、档案与登录。';
       }
     }
@@ -565,6 +602,7 @@ export const deviceSync = String.raw`
         pass.value=phrase.value='';
         plans.checked=ctx.config.plans;
         looks.checked=ctx.config.looks;
+        parts.checked=!!ctx.config.parts;
         for(const [key,field] of Object.entries(scopes))field.checked=!!ctx.config[key];
         goals.checked=!!ctx.config.goals;
         alias.value=ctx.config.alias||'';
@@ -582,15 +620,18 @@ export const deviceSync = String.raw`
         status.textContent='请填完整信息，使用至少 10 位、与应用密码不同的加密口令。';return;
       }
       const valid=()=>active() && turn===generation && !deviceSuspended;
-      const dav=(action,data={})=>apiPost('/api/devices',{action,owner,folder:profile.folder,user:profile.user,pass:profile.pass,...data});
+      const dav=deviceTransfer({...profile,parts:parts.checked},account,
+        (action,data)=>sendDeviceData({config:profile,account},action,data),
+        ()=>{if(!valid())throw Error('inactive');},
+        (label,n,total)=>{if(valid())status.textContent=label+' · '+Math.floor(n/total*100)+'%';});
       status.textContent='正在读取加密版本…';
       try {
         const remote=snapshot?{archive:snapshot}:await dav('download');
         if(!valid())return;
-        const file=remote.archive ? await recoverPlans(syncPhrase,account,remote.archive,true):null;
+        const file=remote.opened||(remote.archive ? await recoverPlans(syncPhrase,account,remote.archive,true):null);
         if(!valid())return;
         const deviceId=snapshot?'':installationId(account,register.checked);
-        const config={...profile,plans:plans.checked,looks:looks.checked,goals:goals.checked,...flags(),deviceId,
+        const config={...profile,parts:parts.checked,plans:plans.checked,looks:looks.checked,goals:goals.checked,...flags(),deviceId,
           alias:!snapshot && register.checked?(alias.value.trim()||deskInfo?.channel||'我的设备').slice(0,32):''};
         const roster=snapshot?[]:deviceRoster(file?.devices?.roster);
         const me=roster.find(t=>t.id===deviceId);
@@ -748,7 +789,7 @@ export const deviceSync = String.raw`
                 if(!ok())return;
                 if(!remember.checked)await deviceConfigStore(account,{value:null});
                 if(!ok())return;
-                const ctx=autoDevice={account,config,base,etag:remote.etag,remember:remember.checked,
+                const ctx=autoDevice={account,config,base,anchor:deviceAnchor(config,baseline,base),etag:remote.etag,remember:remember.checked,
                   paused:false,conflict:false,lastAt:Date.now(),status:'已确认，同步将在此应用前台运行。'};
                 if(ctx.remember)await saveDeviceSync(ctx,true);
                 if(!ok())return;
@@ -763,7 +804,7 @@ export const deviceSync = String.raw`
               } finally {launch.disabled=false;}
             },'primary');
             result.append(box('plus-group',
-              help('确认后自动双向同步。后台、隐私模式、离线时暂停。两端同时修改或整组清空时需要再次核对。'),
+              help('确认后自动双向同步。后台、隐私模式、离线时暂停。两端独立修改将自动合并。同一字段冲突或整组清空时暂停核对。'),
               label('本浏览器加密记住连接，重启后继续',remember),
               help('默认仅本次使用。勾选会用浏览器不可导出的密钥加密保存两种口令，仅建议在个人设备使用。'),launch));
           }
@@ -798,7 +839,7 @@ export const deviceSync = String.raw`
       const turn=++generation;
       result.replaceChildren();
       try{
-        if(input.size>4000000)throw Error();
+        if(input.size>28*1024*1024)throw Error();
         const snapshot=JSON.parse(await input.text());
         if(!snapshot || typeof snapshot.body!=='string')throw Error();
         if(active() && turn===generation)await compare(snapshot,phrase.value?null:autoDevice);
@@ -808,10 +849,12 @@ export const deviceSync = String.raw`
       box('plus-group',node('h3','WebDAV 加密同步'),
         help('默认同步个人日程、复习、笔记、消费分类等备份项目。请使用可信的公网 HTTPS 目录，已存在的同名备份会在确认上传后替换。'),
         label('专用文件夹',folder),flex(label('用户名',user),label('应用密码',pass)),label('加密口令',phrase),
-        node('strong','可选迁移范围'),
+        pairing.view,node('strong','可选迁移范围'),
         flex(label('选课草稿',plans),label('界面偏好',looks),label('成绩目标与学业自查',goals),
           ...Object.entries(scopes).map(([k,field])=>label(archiveScopes[k],field))),
-        help('只迁移本账号已保存的档案，课程资料包含提取的正文。加密前每包最多 2.8 MB。未勾选的档案不新增，云端原有内容保留。'),
+        help('只迁移本账号已保存的档案，课程资料包含提取的正文。独立备份加密前最多 20 MiB。未勾选的档案不新增，云端原有内容保留。'),
+        label('分片增量同步（所有设备均需使用 v2.2.3 或更新版本）',parts),
+        help('大于约 2.8 MB 或已经分片的云端备份自动使用新格式。中断后重新对比可续传。请保留网盘中的分片，未引用的旧分片会占用空间。'),
         flex(label('在加密设备清单登记本机',register),label('设备昵称',alias)),
         help('确认上传或开启自动同步时登记。随机编号保存在本机，云端清单与备份一同加密。'),
         help('合并时保留本机草稿，替换时使用文件中的草稿。勾选外观会应用备份中的主题与布局。手动同步不保存口令，校园登录与助手密钥不参与同步。'),

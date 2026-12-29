@@ -64,9 +64,9 @@ it('calendar reconciles the Beijing 30-day window with stable keys and no seats,
   assert.doesNotMatch(JSON.stringify(data),/座位|私人日程|姓名|uestc-campus-v1/);
 });
 
-it('native launch requests can only open the three predefined campus views', () => {
+it('native launch requests can only open the six predefined campus views', () => {
   const calls:string[] = [];
-  const context = {state:{brief:null as object|null}, panels:{plan:true,revision:true,room:true,other:true},
+  const context = {state:{brief:null as object|null}, panels:{plan:true,revision:true,room:true,degree:true,knowledge:true,todos:true,other:true},
     open:(key:string)=>calls.push(key)};
   const commands = runInNewContext(mobileControls+'\n({ mobileReply, resume:()=>phoneLaunch(mobileShortcut) })',context);
   commands.mobileReply('route:plan');
@@ -76,5 +76,29 @@ it('native launch requests can only open the three predefined campus views', () 
   commands.mobileReply('route:revision');
   commands.mobileReply('route:other');
   commands.mobileReply('route:room');
-  assert.deepEqual(calls,['plan','revision','room']);
+  for(const key of ['degree','knowledge','todos'])commands.mobileReply('route:'+key);
+  assert.deepEqual(calls,['plan','revision','room','degree','knowledge','todos']);
+});
+
+it('opt-in calendar mirror coalesces changes, rejects missing exam data and does not cross accounts',async()=>{
+  const config={on:false,review:false};
+  const event={kind:'考试',date:'2026-12-28',from:'08:00',to:'09:30',name:'试课'};
+  let agenda=[event,{...event,kind:'课程',from:'10:00',to:'11:00'}];
+  let trigger:(()=>Promise<void>)|undefined;
+  let commands=0;
+  const context={owner:first,mobileGeneration:1,mobilePort:{},state:{health:'active'},stamps:{schedule:1,exams:1},
+    document:{hidden:false},layout:{private:false},crypto:webcrypto,TextEncoder,notifyUI:()=>{},
+    read:()=>config,store:(_key:string,next:object)=>Object.assign(config,next),
+    setTimeout:(callback:()=>Promise<void>)=>{trigger=callback;},clearTimeout:()=>{trigger=undefined;},
+    phoneAgenda:()=>agenda,when:(day:string,t:string)=>Date.parse(day+'T'+t+':00+08:00'),post:()=>{commands++;return true;}};
+  const schedule=runInNewContext(mobileControls+"\nDate.now=()=>Date.parse('2026-12-28T00:01+08:00');phoneCommand=post;scheduleCalendarMirror",context);
+  const run=async()=>{schedule();await trigger?.();};
+  await run();assert.equal(commands,0);
+  config.on=true;
+  await run();await run();assert.equal(commands,1);
+  agenda=[agenda[1]!];await run();assert.equal(commands,1);assert.ok(config.review);
+  agenda.push({...event,name:'调整'});context.layout.private=true;
+  await run();assert.equal(commands,1);
+  context.layout.private=false;schedule();context.owner=second;await trigger?.();assert.equal(commands,1);
+  context.owner=first;await run();assert.equal(commands,2);
 });

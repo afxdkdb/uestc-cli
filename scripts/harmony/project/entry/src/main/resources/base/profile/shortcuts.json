@@ -44,6 +44,21 @@
           }
         }
       ]
+    },
+    {
+      "shortcutId": "knowledge",
+      "label": "$string:shortcut_knowledge",
+      "icon": "$media:campus",
+      "wants": [
+        {
+          "bundleName": "io.github.uestccli.campus",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "campusTarget": "knowledge"
+          }
+        }
+      ]
     }
   ]
 }

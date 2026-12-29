@@ -305,13 +305,13 @@ ${navigation.directory}
     <div class="skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   </div>
   <section class="view active" id="view-today">
-    ${staticSnapshot ? '' : '<div id="examUpdate" hidden></div><section id="plusHome" class="desk-sensitive" hidden></section>'}
+    ${staticSnapshot ? '' : '<div id="examUpdate" hidden></div><section id="plusHome" class="desk-sensitive" hidden></section><section id="editHomeRegion" aria-label="编排首页" hidden></section>'}
     <div class="kpis" id="kpiStrip"></div>
     ${staticSnapshot ? '' : `<div class="day-board">
       <section class="card week-overview">
         <div class="section-head">
           <h2><i class="tint purple">${icon('calendar')}</i>本周日程</h2>
-          <button class="link" type="button" id="returnDay">回到今天</button>
+          <button class="link" type="button" id="editWorkbench" aria-controls="editHomeRegion" aria-expanded="false">编排首页</button><button class="link" type="button" id="returnDay">回到今天</button>
         </div>
         <div class="day-rail" id="overviewWeek" role="group" aria-label="选择本周日期"></div>
         <div id="dayPreview" aria-live="polite"></div>

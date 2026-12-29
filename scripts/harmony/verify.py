@@ -35,7 +35,7 @@ def verify(path, abi):
         require(any(m.get("name") == "ohos.ability.shortcuts" and m.get("resource") == "$profile:shortcuts"
                     for m in ability.get("metadata", [])), "Missing launcher shortcuts")
         shortcuts = json.loads(pkg.read("resources/base/profile/shortcuts.json"))["shortcuts"]
-        require(sorted(s["shortcutId"] for s in shortcuts) == ["plan", "revision", "room"],
+        require(sorted(s["shortcutId"] for s in shortcuts) == ["knowledge", "plan", "revision", "room"],
                 "Unexpected launcher shortcuts")
         for item in shortcuts:
             require(item["wants"] == [{"bundleName": app["bundleName"], "moduleName": "entry",
@@ -53,9 +53,13 @@ def verify(path, abi):
         require(sorted((e["name"], e["type"], e["exported"]) for e in extensions) ==
                 [("AgendaProvider", "form", True), ("AgendaWork", "workScheduler", False)],
                 "Unexpected native extensions")
-        card, = json.loads(pkg.read("resources/base/profile/campus_cards.json"))["forms"]
-        require(card["name"] == "CampusAgenda" and card["updateEnabled"] and card["isDynamic"]
-                and set(card["supportDimensions"]) == {"2*2", "2*4"}, "Missing agenda card")
+        cards = json.loads(pkg.read("resources/base/profile/campus_cards.json"))["forms"]
+        expected_cards = {"CampusAgenda": {"2*2", "2*4"}, "CampusExam": {"2*2", "2*4"}, "CampusOutlook": {"4*4"}}
+        require(len(cards) == len(expected_cards) and {c["name"] for c in cards} == set(expected_cards),
+                "Unexpected agenda cards")
+        for card in cards:
+            require(card["updateEnabled"] and card["isDynamic"] and
+                    set(card["supportDimensions"]) == expected_cards[card["name"]], "Missing agenda size")
         require("ets/modules.abc" in names and "resources/base/media/campus.png" in names, "Missing UI")
         expected = set(MACHINES) if abi == "universal" else {abi}
         require({n.split("/")[1] for n in names if n.startswith("libs/")} == expected, "Missing ABI")

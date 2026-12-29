@@ -268,9 +268,15 @@ export const studyPlanner = String.raw`
       if (!active.break) {
         const log = (prefs.focusLog ??= {});
         log[date] = (log[date] || 0) + 25;
+        if(active.course){
+          const subjects=(prefs.courseFocus??={});
+          const record=(subjects[active.course]??={});
+          record[date]=(record[date]||0)+25;
+        }
         prefs.restNext = true;
       } else prefs.restNext = false;
       save();
+      $('focusControls')?.dispatchEvent(new Event('study-finished'));
       notifyUI(active.break ? '休息结束，可以继续复习了' : '专注完成，已记录 25 分钟');
       alertOnce('ev-focus-' + active.end, '番茄钟', active.break ? '休息结束' : '专注完成，休息 5 分钟吧');
     }
@@ -297,16 +303,84 @@ export const studyPlanner = String.raw`
     focusTick();
     if (prefs.focus) focusTimer = setInterval(focusTick, 1000);
   }
-  function focusControls() {
+  function focusTotals(log,day){
+    const sum=(from,to)=>Object.entries(log).filter(([d])=>d>=from&&d<=to).reduce((s,[,n])=>s+n,0);
+    const today=log[day]||0;
+    const current=sum(dayShift(day,-6),day);
+    const previous=sum(dayShift(day,-13),dayShift(day,-7));
+    const streak=Array.from({length:56},(_,i)=>dayShift(day,i-55)).map(date=>({date,minutes:log[date]||0}));
+    return {today,current,previous,month:sum(day.slice(0,7)+'-01',day),streak};
+  }
+  function focusControls(course='',labelText='') {
     const action = btn('', () => {
       if (prefs.focus) delete prefs.focus;
-      else prefs.focus = { end: Date.now() + (prefs.restNext ? 5 : 25) * 60000, break: !!prefs.restNext };
+      else prefs.focus = { end: Date.now() + (prefs.restNext ? 5 : 25) * 60000, break: !!prefs.restNext,course };
       save();
       startFocusClock();
     });
     action.id = 'focusToggle';
-    const group = flex(el('b', { id: 'focusClock' }), el('small', { id: 'focusLog' }), action);
+    const summary=el('details',{className:'learn-tools'},[node('summary',course?'本课专注与复盘':'专注热力图与复盘')]);
+    const content=box('learn-list');
+    summary.append(content);
+    function report(){
+      const log=course?prefs.courseFocus?.[course]||{}:prefs.focusLog||{};
+      const day=bj().slice(0,10);
+      const {today,current,previous,month,streak}=focusTotals(log,day);
+      const grid=box('learn-heat');
+      const info=help('每格代表一天，颜色越深表示本日专注时间越长。');
+      for(const r of streak){
+        const title=r.date+' · '+r.minutes+' 分钟';
+        const cell=el('button',{type:'button',title,'aria-label':title,onclick:()=>info.textContent=title,
+          'data-fill':r.minutes>=100?4:r.minutes>=75?3:r.minutes>=50?2:r.minutes?1:0});
+        grid.append(cell);
+      }
+      const delta=current-previous;
+      content.replaceChildren(stats([['今天',today+' 分'],['近七天',current+' 分'],['本月',month+' 分']]),
+        help('近八周专注 · 最近七天较前七天'+(delta===0?'持平':(delta>0?'多':'少')+Math.abs(delta)+' 分钟')+
+          ' · 有 '+streak.slice(-7).filter(r=>r.minutes).length+' 天完成专注。'),grid,info);
+      if(layout.private)return;
+      const next=planningRows().find(r=>r.date>=day&&r.kind==='复习'&&!r.done&&(!labelText||r.name.includes(labelText)));
+      if(next)content.append(line('下一项复习 · '+next.name,next.date+' '+(next.from||''),btn('查看日程',()=>open('plan'))));
+      const nextDay=dayShift(day,1);
+      const free=chooseSessions(studyBlocks({day:nextDay,start:'23:59'},undefined,new Set(),0),25,80)
+        .filter(s=>s.date===day)[0];
+      if(free)content.append(line('今天的专注空档',free.from+'–'+free.to,
+        btn('预填日程',()=>open('reviewTask',{...free,kind:'复习',name:(labelText||'自主学习').slice(0,90)}))));
+    }
+    const immersive=btn('沉浸专注',async()=>{
+      if(layout.private)return;
+      const overlay=el('dialog',{className:'learn-immersive desk-sensitive','aria-label':'沉浸专注'});
+      const numeral=node('strong','');
+      const toggle=btn('',()=>{action.click();tick();},'primary');
+      const stop=btn('退出沉浸',()=>overlay.close());
+      overlay.append(node('p',prefs.focus&&prefs.focus.course!==course?'正在进行的专注':labelText||'学习时间'),numeral,
+        node('p','完成一轮记入 25 分钟 · 按 Esc 或点下方按钮退出'),flex(toggle,stop));
+      modal.append(overlay);
+      const close=()=>overlay.close();
+      const currentOwner=owner;
+      const tick=()=>{
+        if(!overlay.isConnected||!modal.open||layout.private||owner!==currentOwner){close();return;}
+        numeral.textContent=$('focusClock')?.textContent||'番茄钟';
+        toggle.textContent=action.textContent;
+      };
+      overlay.showModal();tick();
+      const timer=setInterval(tick,1000);
+      modal.addEventListener('close',close,{once:true});
+      overlay.addEventListener('close',()=>{
+        clearInterval(timer);modal.removeEventListener('close',close);overlay.remove();
+        if(document.fullscreenElement===document.documentElement&&entered)document.exitFullscreen().catch(()=>{});
+      },{once:true});
+      let entered=false;
+      if(!document.fullscreenElement&&document.documentElement.requestFullscreen){
+        try{await document.documentElement.requestFullscreen();entered=true;
+          if(!overlay.open)await document.exitFullscreen();
+        }catch{/* Full-viewport dialog remains usable without a fullscreen API. */}
+      }
+    });
+    const group = flex(el('b', { id: 'focusClock' }), el('small', { id: 'focusLog' }), action,immersive);
     group.id = 'focusControls';
-    return group;
+    group.addEventListener('study-finished',()=>{summary.open=true;report();});
+    summary.ontoggle=()=>{if(summary.open)report();};
+    return box('learn-list desk-sensitive',group,summary);
   }
 `;

@@ -179,6 +179,101 @@ const desk = (() => {
       };
     });
   }
+  // Keep the layout editor in the page so that the user can see card size changes immediately.
+  function bindHomeEdit(){
+    const launch=$('editWorkbench'), host=$('editHomeRegion');
+    if(!launch||!host)return;
+    const names=['宿舍电量','一卡通','考试','消息'];
+    let baseline;
+    const snapshot=()=>JSON.parse(JSON.stringify({order:layout.order||[0,1,2,3],sizes:layout.sizes||{},hidden:layout.hidden||[]}));
+    function apply(next,focus){
+      const before=[...$('kpiStrip').children].map(x=>x.getBoundingClientRect());
+      Object.assign(layout,next);
+      tiles();draw(focus);
+      if(!reducedMotion())Array.from($('kpiStrip').children).forEach((n,i)=>{
+        const a=before[i],b=n.getBoundingClientRect();
+        if(a?.width&&b.width)n.animate?.([{transform:'translate('+(a.x-b.x)+'px,'+(a.y-b.y)+'px)'},{transform:'none'}],
+          {duration:260,easing:'cubic-bezier(.2,.8,.25,1)'});
+      });
+    }
+    function finish(keep){
+      if(!keep)Object.assign(layout,baseline);
+      baseline=null;
+      host.hidden=true;host.replaceChildren();launch.setAttribute('aria-expanded','false');
+      $('kpiStrip').classList.remove('home-editing');
+      saveAppearance();launch.focus({preventScroll:true});
+    }
+    function draw(focus){
+      const next=snapshot();
+      const options=box('workspace-grid');
+      next.order.forEach((i,index)=>{
+        const move=delta=>{
+          next.order.splice(index,1);next.order.splice(index+delta,0,i);apply(next,i);
+        };
+        const size=btn(({wide:'双宽',normal:'常规',compact:'紧凑'})[next.sizes[i]]||'常规',()=>{
+          next.sizes[i]=({normal:'wide',wide:'compact',compact:'normal'})[next.sizes[i]||'normal'];
+          apply(next,i);
+        });
+        size.setAttribute('aria-label',names[i]+' · '+size.textContent+'，切换尺寸');
+        const moveBtn=(labelText,step)=>{
+          const b=btn('',()=>move(step));
+          b.append(icon(step<0?'left':'right'));b.disabled=index+step<0||index+step>=4;
+          b.setAttribute('aria-label',names[i]+labelText);return b;
+        };
+        const visible=inp('checkbox','');visible.checked=!next.hidden.includes(i);
+        visible.onchange=()=>{next.hidden=visible.checked?next.hidden.filter(n=>n!==i):next.hidden.concat(i);apply(next,i);};
+        const card=box('workspace-slot',label(names[i],visible),flex(moveBtn('前移',-1),size,moveBtn('后移',1)));
+        card.dataset.pos=String(i);card.draggable=true;
+        card.ondragstart=e=>e.dataTransfer.setData('application/x-home-order',String(index));
+        card.ondragover=e=>e.preventDefault();
+        card.ondrop=e=>{
+          e.preventDefault();
+          const text=e.dataTransfer.getData('application/x-home-order');
+          if(!/^[0-3]$/.test(text)||+text===index)return;
+          const [id]=next.order.splice(+text,1);
+          next.order.splice(index,0,id);
+          apply(next,id);
+        };
+        options.append(card);
+      });
+      host.replaceChildren(box('workspace-title',node('strong','编排首页'),
+        flex(btn('恢复默认',()=>apply({order:[0,1,2,3],sizes:{},hidden:[]})),btn('取消',()=>finish(false)),btn('保存布局',()=>finish(true),'primary'))),
+        options,help('拖动卡片或用箭头调整顺序，点中间的尺寸切换宽度。取消勾选可隐藏卡片。'));
+      if(focus!==undefined)options.querySelector('[data-pos="'+focus+'"] button:nth-child(2)')?.focus({preventScroll:true});
+    }
+    launch.onclick=()=>{
+      if(!host.hidden)return finish(false);
+      baseline=snapshot();host.hidden=false;launch.setAttribute('aria-expanded','true');
+      $('kpiStrip').classList.add('home-editing');draw();
+      host.scrollIntoView({block:'nearest'});
+    };
+    host.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false);}};
+  }
+  bindHomeEdit();
+  // A separate drag handle avoids stealing the scrolling gesture or closing active forms.
+  const sheetHandle=el('button',{type:'button',className:'sheet-pull','aria-label':'关闭面板，也可下拉关闭'});
+  modal.prepend(sheetHandle);
+  sheetHandle.onclick=()=>modal.close();
+  let pullStart;
+  sheetHandle.onpointerdown=e=>{
+    if(e.button!==0)return;
+    pullStart=e.clientY;sheetHandle.setPointerCapture(e.pointerId);
+  };
+  sheetHandle.onpointermove=e=>{
+    if(pullStart===undefined||!sheetHandle.hasPointerCapture(e.pointerId))return;
+    if(!reducedMotion())modal.style.translate='0 '+Math.max(0,(e.clientY-pullStart)*.72)+'px';
+  };
+  sheetHandle.onpointercancel=sheetHandle.onlostpointercapture=()=>{pullStart=undefined;modal.style.translate='';};
+  sheetHandle.onpointerup=e=>{
+    if(pullStart===undefined)return;
+    const delta=e.clientY-pullStart;pullStart=undefined;modal.style.translate='';
+    if(delta>72)modal.close();
+    if(Math.abs(delta)>5){
+      const suppress=e=>e.stopImmediatePropagation();
+      sheetHandle.addEventListener('click',suppress,{capture:true,once:true});
+      setTimeout(()=>sheetHandle.removeEventListener('click',suppress,true),400);
+    }
+  };
   const panels = {};
   function open(key, query) {
     if (!state.brief) return;
@@ -207,6 +302,7 @@ const desk = (() => {
     requestAnimationFrame(syncAllLeafGroups);
     main.scrollTop = 0;
     panels[key](query);
+    if(!reducedMotion())main.animate?.([{opacity:.55,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:190,easing:'ease-out'});
   }
   const titles = {
     pathway: '毕业路径推演',

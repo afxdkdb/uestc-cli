@@ -55,6 +55,29 @@ public final class NativeSmoke extends Activity {
             return c.getCount();
         }
     }
+    void widgetCheck(long now) throws Exception {
+        org.json.JSONObject event = new JSONObject().put("kind","exam").put("start",now+3600000)
+                .put("name","Test subject").put("place","Room B");
+        JSONObject snapshot = new JSONObject().put("widget",true).put("events",new JSONArray().put(event));
+        android.widget.FrameLayout host = new android.widget.FrameLayout(this);
+        android.view.View lock = CampusWidgets.render(this, CampusWidgets.Upcoming.class, snapshot).apply(this,host);
+        android.widget.TextView clock = lock.findViewById(R.id.widget_clock);
+        android.widget.TextView title = lock.findViewById(R.id.widget_title);
+        check(title.getText().toString().startsWith("考试") && !title.getText().toString().contains("Test") &&
+                lock.findViewById(R.id.widget_body)==null && clock.getVisibility()==android.view.View.VISIBLE,"widget-time-only");
+        android.view.View exam = CampusWidgets.render(this, CampusWidgets.Exam.class, snapshot).apply(this,host);
+        android.widget.TextView heading = exam.findViewById(R.id.widget_head);
+        check(heading.getText().toString().equals("Test subject"),"widget-exam");
+        android.view.View overview = CampusWidgets.render(this, CampusWidgets.Overview.class,snapshot).apply(this,host);
+        for (int target : new int[]{R.id.widget_knowledge,R.id.widget_degree,R.id.widget_todos}) {
+            check(overview.findViewById(target).hasOnClickListeners(),"widget-launch-target");
+        }
+        snapshot.put("widget",false);
+        CampusWidgets.render(this, CampusWidgets.Exam.class,snapshot).reapply(this,exam);
+        CampusWidgets.render(this, CampusWidgets.Upcoming.class,snapshot).reapply(this,lock);
+        check(heading.getText().toString().equals("详情已隐藏") && title.getText().toString().equals("详情已隐藏")
+                && clock.getVisibility()==android.view.View.GONE,"widget-opt-out");
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if (!getPackageName().endsWith(".smoketest") ||
@@ -81,13 +104,19 @@ public final class NativeSmoke extends Activity {
             check(CampusCalendar.reconcile(this,event) && count("Course B")==1,"calendar-isolation");
             event.put("account",account);
             check(CampusCalendar.reconcile(this,event) && count("Course B")==0,"calendar-clear");
-            check(getSystemService(android.content.pm.ShortcutManager.class).getManifestShortcuts().size()==3,"shortcuts");
-            JSONObject alarm = new JSONObject().put("at",now+day).put("start",now+day+900000).put("kind","exam").put("note","excluded");
+            check(getSystemService(android.content.pm.ShortcutManager.class).getManifestShortcuts().size()==4,"shortcuts");
+            for (String target : new String[]{"plan","revision","room","knowledge","degree","todos"})
+                check(target.equals(MainActivity.shortcutTarget("io.github.uestccli.campus." + target)), "app-route");
+            for (String blocked : new String[]{"plan","io.github.uestccli.campus.todos/","io.github.uestccli.campus.other","io.github.uestccli.campus.knowledge?x=1"})
+                check(MainActivity.shortcutTarget(blocked)==null, "invalid-app-route");
+            widgetCheck(now);
+            JSONObject alarm = new JSONObject().put("depart",true).put("at",now+day).put("start",now+day+900000).put("kind","exam").put("note","excluded");
             JSONObject snapshot = new JSONObject().put("alarms",new JSONArray()).put("reserve",new JSONArray().put(alarm))
                     .put("events",new JSONArray()).put("widget",false);
             check(CampusReminders.update(this,snapshot.toString()),"reminder-queue");
             JSONObject saved = CampusReminders.snapshot(this);
             check(saved.getJSONArray("alarms").length()==1 && !saved.toString().contains("excluded"),"reminder-rollover");
+            check(saved.getJSONArray("alarms").getJSONObject(0).optBoolean("depart"),"departure-kept");
             alarm.put("at",now+day*11).put("start",now+day*11+900000);
             check(CampusReminders.update(this,snapshot.toString()) && CampusReminders.snapshot(this).getJSONArray("reserve").length()==1,"reminder-reserve");
             snapshot.remove("reserve");

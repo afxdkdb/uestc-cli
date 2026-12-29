@@ -16,7 +16,7 @@ export const dormPower = String.raw`
     const title = el('summary',{},[icon('book'),'宿舍缴费簿与假期用电',icon('chevron')]);
     const tools = el('details',{className:'dorm-tools',open:''},[title]);
     tools.append(box('dorm-body',topupEstimate(info,art),box('dorm-pair',
-      paymentBook(info.latest?.roomName || ''),holidayUsage(info.bars))));
+      paymentBook(info.latest?.roomName || ''),holidayUsage([...info.daily],info.coverage))));
     return tools;
   }
 
@@ -98,6 +98,10 @@ export const dormPower = String.raw`
     const total = node('span','','dorm-badge');
     const log = box('dorm-log');
     const heading = billHeading('people','宿舍缴费簿',total);
+    const members=inp('text','',{placeholder:'如 小张、小王',maxlength:160,'aria-label':'未垫付成员'});
+    const net=box('dorm-log');
+    const settlement=el('details',{},[node('summary','按总额自动分摊'),help('按本宿舍全部记录均分，已登记的垫付人自动计入。未垫付的成员可临时补充，余分依次分配。'),members,net]);
+    members.oninput=draw;
     total.setAttribute('aria-live','polite');
     const add = btn('登记缴费',record,'primary');
     add.prepend(icon('sheet'));
@@ -117,6 +121,15 @@ export const dormPower = String.raw`
       const records = (prefs.payments || []).filter(p=>p.room===room);
       total.textContent = '合计 '+billMoney(records.reduce((sum,p)=>sum+p.cents,0));
       log.replaceChildren();
+      net.replaceChildren();
+      const names=[...new Set([...records.map(v=>v.who),...members.value.split(/[,，、\s]+/)].filter(Boolean))].sort();
+      const sum=records.reduce((s,v)=>s+v.cents,0);
+      if(names.length<2)net.append(help('至少需要两位不同的成员。'));
+      else names.forEach((name,i)=>{
+        const owed=Math.floor(sum/names.length)+Number(i<sum%names.length);
+        const delta=records.filter(v=>v.who===name).reduce((s,v)=>s+v.cents,0)-owed;
+        net.append(line(name,'应分 '+billMoney(owed)+' · '+(delta===0?'已平账':(delta>0?'应收 ':'应补 ')+billMoney(Math.abs(delta)))));
+      });
       if (!records.length) log.append(box('dorm-empty',icon('sheet'),'还没有缴费记录'));
       for (const p of records) {
         const remove = btn('',async()=>{
@@ -137,10 +150,10 @@ export const dormPower = String.raw`
     draw();
     return box('bill-panel dorm-book',heading,
       box('dorm-fields',dormField('缴费日期',date),dormField('缴费成员',who),dormField('缴费金额（元）',amount),add),
-      help('仅在本机记账，不会发起支付或改变电费余额。'),log);
+      help('仅在本机记账，不会发起支付或改变电费余额。'),settlement,log);
   }
 
-  function holidayUsage(samples) {
+  function holidayUsage(samples,coverage) {
     const start = inp('date',prefs.awayFrom || nowDay);
     const end = inp('date',prefs.awayTo || dayShift(nowDay,7));
     const limit = inp('number',prefs.awayLimit ?? 2,{min:0,max:1000,step:0.1,inputmode:'decimal'});
@@ -166,11 +179,17 @@ export const dormPower = String.raw`
         return false;
       }
       const range = samples.filter(([d])=>d>=start.value && d<=end.value);
+      const partial=range.filter(([d])=>(coverage?.get(d)??24)<23.99).length;
       const high = range.filter(([,k])=>k>limit.valueAsNumber);
       badge.textContent = !range.length ? '暂无采样' : high.length ? high.length+' 天超限' : '未见超限';
       badge.classList.toggle('is-high',!!high.length);
       badge.classList.toggle('is-unknown',!range.length);
       status.textContent = '最近 14 个采样日中，所选时段有 '+range.length+' 天记录。';
+      if(range.length){
+        const sum=range.reduce((v,p)=>v+p[1],0);
+        const expected=Math.floor((Date.parse(end.value)-Date.parse(start.value))/86400000)+1;
+        result.append(help('无人期间已采样 '+range.length+' / '+expected+' 天，共 '+sum.toFixed(2)+' 度。其中 '+partial+' 天覆盖不全，缺失时段不计为零。'));
+      }
       if (!range.length) result.append(box('dorm-empty',icon('calendar'),'所选时段暂无用电记录'));
       else if (!high.length) result.append(box('dorm-empty',icon('check'),'已采样时段用电未超过阈值'));
       else {

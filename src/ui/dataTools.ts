@@ -51,29 +51,46 @@ export const dataTools = String.raw`
       ['encrypt', 'decrypt']
     );
   }
-  async function sealPlans(secret, account, source, devices) {
+  const maxDeviceArchive=20*1024*1024;
+  async function sealDeviceObject(secret, data) {
     const salt = crypto.getRandomValues(new Uint8Array(16)),
       iv = crypto.getRandomValues(new Uint8Array(12));
-    const payload = Object.fromEntries(
-      backupKeys.filter((k) => Object.hasOwn(source, k)).map((k) => [k, archiveValue(k,source[k])])
-    );
-    const raw = new TextEncoder().encode(JSON.stringify({ account, payload, devices }));
-    if (raw.byteLength > 2800000) throw Error('size');
+    const raw = new TextEncoder().encode(JSON.stringify(data));
+    if (raw.byteLength > maxDeviceArchive) throw Error('size');
     const key = await archiveKey(secret, salt);
     const body = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, raw);
     return { version: 1, salt: binary64(salt), iv: binary64(iv), body: binary64(new Uint8Array(body)) };
   }
-  async function recoverPlans(secret, account, file, includeDevices = false) {
+  async function sealPlans(secret, account, source, devices) {
+    const payload = Object.fromEntries(
+      backupKeys.filter((k) => Object.hasOwn(source, k)).map((k) => [k, archiveValue(k,source[k])])
+    );
+    return sealDeviceObject(secret,{account,payload,devices});
+  }
+  async function openDeviceObject(secret,file) {
+    if(file?.version!==1 || typeof file.salt!=='string'||file.salt.length!==24 ||
+      typeof file.iv!=='string'||file.iv.length!==16 || typeof file.body!=='string' ||
+      file.body.length>4*Math.ceil((maxDeviceArchive+16)/3))throw Error('format');
     const salt = un64(file.salt),
       iv = un64(file.iv);
-    if (file.version !== 1 || salt.length !== 16 || iv.length !== 12 || file.body.length > 3900000)
+    if (salt.length !== 16 || iv.length !== 12)
       throw Error('format');
     const key = await archiveKey(secret, salt);
     const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, un64(file.body));
-    const data = JSON.parse(new TextDecoder().decode(raw), (k, v) => {
+    if(raw.byteLength>maxDeviceArchive)throw Error('size');
+    return parseDeviceObject(raw);
+  }
+  function parseDeviceObject(raw) {
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw), (k, v) => {
       if (['__proto__', 'constructor', 'prototype'].includes(k)) throw Error('format');
       return v;
     });
+  }
+  async function recoverPlans(secret, account, file, includeDevices = false) {
+    const data=await openDeviceObject(secret,file);
+    return checkedDevicePlans(account,data,includeDevices);
+  }
+  function checkedDevicePlans(account,data,includeDevices) {
     const p = data.payload;
     const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
     if (!account || data.account !== account || !record(p) || Object.keys(p).some((k) => !backupKeys.includes(k)))
@@ -283,7 +300,7 @@ export const dataTools = String.raw`
       try {
         if (restore) {
           const input = file.files[0];
-          if (!input || input.size > 4000000) throw Error('invalid');
+          if (!input || input.size > 28*1024*1024) throw Error('invalid');
           const data = await recoverPlans(password.value, account, JSON.parse(await input.text()));
           if (seq !== fetchId || account !== owner) return;
           if (layout.private || !preview.isConnected) return;

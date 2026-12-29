@@ -17,6 +17,8 @@ export interface CampusEvent {
 
 export interface CampusAlarm {
   at: number;
+  start?: number;
+  depart?: boolean;
   kind: string;
 }
 
@@ -39,4 +41,8 @@ export function beijingTime(timestamp: number): string {
   const date = new Date(timestamp + 28800000);
   return two(date.getUTCMonth() + 1) + '/' + two(date.getUTCDate()) + ' ' +
     two(date.getUTCHours()) + ':' + two(date.getUTCMinutes());
+}
+
+export function isCampusShortcut(target: string): boolean {
+  return ['plan', 'room', 'revision', 'knowledge', 'degree', 'todos'].includes(target);
 }
