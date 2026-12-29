@@ -21,4 +21,16 @@
     <TextView android:id="@+id/widget_stamp" android:textColor="#4F6285"
         android:textSize="10sp" android:maxLines="2" android:layout_marginTop="3dp"
         android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <LinearLayout android:id="@+id/widget_links" android:orientation="horizontal"
+        android:layout_width="match_parent" android:layout_height="40dp" android:visibility="gone">
+        <TextView android:id="@+id/widget_knowledge" android:text="知识库" android:gravity="center"
+            android:textColor="#4935BA" android:textSize="13sp" android:textStyle="bold" android:maxLines="1"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"/>
+        <TextView android:id="@+id/widget_degree" android:text="学业规划" android:gravity="center"
+            android:textColor="#4935BA" android:textSize="13sp" android:textStyle="bold" android:maxLines="1"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"/>
+        <TextView android:id="@+id/widget_todos" android:text="待办" android:gravity="center"
+            android:textColor="#4935BA" android:textSize="13sp" android:textStyle="bold" android:maxLines="1"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"/>
+    </LinearLayout>
 </LinearLayout>

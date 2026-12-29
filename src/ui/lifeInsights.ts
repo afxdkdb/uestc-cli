@@ -124,8 +124,11 @@ export const lifeInsights = String.raw`
         advice.dataset.tone = !dest || cross && !best ? 'warn' : cross ? 'ok' : 'same';
         if (cross) {
           total++;
-          const next = backup ? '下一班 ' + backup + ' 预计迟到' : '当天没有更晚的班车';
-          advice.append(node('small',best ? next : backup ? '最近一班 ' + backup + ' 无法按时到达' : '没有可乘班次'));
+          const deadline=minute(c.from),transit=+mins.value;
+          const next=backup?'错过后 '+backup+' 发车，预计晚 '+(minute(backup)+transit-deadline)+' 分钟':'当天没有更晚的班车';
+          advice.append(node('small',best?'最晚可乘，预留 '+(deadline-minute(best)-transit)+' 分钟 · '+next:
+            backup?'最近 '+backup+' 发车，预计晚 '+(minute(backup)+transit-deadline)+' 分钟':'没有可乘班次'));
+          if(backup||!best)advice.append(node('small',deadline>ready?'改乘其他交通，路程需在 '+(deadline-ready)+' 分钟内':'已无衔接时间，请核对上课安排'));
           route = route === 'sh-qsh' ? 'qsh-sh' : 'sh-qsh';
         }
         row.append(advice);

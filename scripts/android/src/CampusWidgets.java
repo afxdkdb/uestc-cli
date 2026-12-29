@@ -19,11 +19,22 @@ import org.json.JSONObject;
 /** Offline views only. The launcher never starts a WebView or a network sync. */
 public class CampusWidgets extends AppWidgetProvider {
     public static final class Next extends CampusWidgets {}
+    public static final class Upcoming extends CampusWidgets {}
+    public static final class Exam extends CampusWidgets {}
     public static final class Today extends CampusWidgets {}
     public static final class Overview extends CampusWidgets {}
 
     static PendingIntent open(Context c) {
+        return open(c,false);
+    }
+
+    static PendingIntent open(Context c, boolean exams) {
+        return open(c,exams ? "revision" : "plan");
+    }
+
+    private static PendingIntent open(Context c, String target) {
         return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class)
+                .setAction("io.github.uestccli.campus." + target)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE);
     }
@@ -40,12 +51,49 @@ public class CampusWidgets extends AppWidgetProvider {
         return stamp(ts, pattern) + " " + e.optString("name") + " " + e.optString("place");
     }
 
-    private static RemoteViews render(Context c, Class<?> type, JSONObject snapshot) {
+    // The optional lock-screen strip never binds a title, seat, classroom or balance.
+    private static RemoteViews timeOnly(Context c, JSONObject snapshot) {
+        RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.widget_time);
+        long now = System.currentTimeMillis();
+        long start = Long.MAX_VALUE;
+        boolean exams = false;
+        boolean enabled = snapshot.optBoolean("widget");
+        JSONArray events = enabled ? snapshot.optJSONArray("events") : null;
+        for (int i = 0; events != null && i < events.length(); i++) {
+            JSONObject e = events.optJSONObject(i);
+            if (e == null) continue;
+            String kind = e.optString("kind");
+            long at = e.optLong("start");
+            if (at <= now || at >= start || !("class".equals(kind) || "exam".equals(kind))) continue;
+            start = at;
+            exams = "exam".equals(kind);
+        }
+        views.setOnClickPendingIntent(R.id.widget_card, open(c, exams));
+        boolean timed = start != Long.MAX_VALUE && start - now < 86400000L;
+        String text = enabled ? "暂无近期安排" : "详情已隐藏";
+        if (start != Long.MAX_VALUE) {
+            text = (exams ? "考试  " : "上课  ") + stamp(start, "MM-dd HH:mm");
+        }
+        views.setTextViewText(R.id.widget_title, text);
+        views.setViewVisibility(R.id.widget_clock, timed ? View.VISIBLE : View.GONE);
+        views.setChronometerCountDown(R.id.widget_clock, true);
+        views.setChronometer(R.id.widget_clock, SystemClock.elapsedRealtime() + (timed ? start - now : 0), "%s 后", timed);
+        return views;
+    }
+
+    static RemoteViews render(Context c, Class<?> type, JSONObject snapshot) {
+        if (type == Upcoming.class) return timeOnly(c,snapshot);
         RemoteViews views = new RemoteViews(c.getPackageName(), R.layout.campus_widget);
-        views.setOnClickPendingIntent(R.id.widget_card, open(c));
+        views.setOnClickPendingIntent(R.id.widget_card, open(c, type == Exam.class));
         boolean small = type == Next.class, large = type == Overview.class;
-        views.setTextViewText(R.id.widget_title, c.getString(small ? R.string.widget_next :
+        views.setTextViewText(R.id.widget_title, c.getString(type == Exam.class ? R.string.widget_exam : small ? R.string.widget_next :
                 large ? R.string.widget_overview : R.string.widget_today));
+        views.setViewVisibility(R.id.widget_links, large ? View.VISIBLE : View.GONE);
+        if (large) {
+            views.setOnClickPendingIntent(R.id.widget_knowledge, open(c,"knowledge"));
+            views.setOnClickPendingIntent(R.id.widget_degree, open(c,"degree"));
+            views.setOnClickPendingIntent(R.id.widget_todos, open(c,"todos"));
+        }
         // Launchers may reapply actions to the existing view, so reset optional
         // fields even when switching to a hidden or empty snapshot.
         views.setViewVisibility(R.id.widget_power, View.GONE);
@@ -86,9 +134,13 @@ public class CampusWidgets extends AppWidgetProvider {
             }
         }
         String updated = "课表 " + stamp(snapshot.optLong("scheduleAt"), "MM-dd HH:mm");
-        if (small) {
-            views.setTextViewText(R.id.widget_head, first == null ? "暂无后续课次" : first.optString("name"));
-            if (first == null) views.setTextViewText(R.id.widget_body, "轻触查看课表");
+        if (small || type == Exam.class) {
+            if (type == Exam.class) {
+                first = exam;
+                updated = "考表 " + stamp(snapshot.optLong("examsAt"), "MM-dd HH:mm");
+            }
+            views.setTextViewText(R.id.widget_head, first == null ? (small ? "暂无后续课次" : "暂无考试记录") : first.optString("name"));
+            if (first == null) views.setTextViewText(R.id.widget_body, small ? "轻触查看课表" : "轻触查看考试");
             else {
                 long start = first.optLong("start");
                 views.setTextViewText(R.id.widget_body, stamp(start, "MM-dd HH:mm") + "\n" + first.optString("place"));
@@ -121,7 +173,7 @@ public class CampusWidgets extends AppWidgetProvider {
     static void refresh(Context c, JSONObject snapshot) {
         AppWidgetManager manager = AppWidgetManager.getInstance(c);
         if (manager == null) return;
-        for (Class<?> type : new Class<?>[]{Next.class, Today.class, Overview.class}) {
+        for (Class<?> type : new Class<?>[]{Next.class, Today.class, Overview.class, Upcoming.class, Exam.class}) {
             int[] ids = manager.getAppWidgetIds(new ComponentName(c, type));
             if (ids.length > 0) manager.updateAppWidget(ids, render(c, type, snapshot));
         }

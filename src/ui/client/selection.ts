@@ -98,6 +98,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     return t;
   }
   type Course = PlannerInput['courses'][number];
+  let rejectedSection:{term:string;id:string}|undefined;
   let activeLabel = '方案 A', activeTerm = '', saved: Scenario[] = [];
   let preference: Preference = preferences[0];
   const scenarios = el('section');
@@ -169,6 +170,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     controls.append(el('b','多方案试排'), name, duplicate, preferenceField);
     scenarios.append(controls,autoSchedule({
       draft:plan,term:activeTerm || term.value,preference,offline,saved,
+      rejected:rejectedSection?.term===activeTerm ? rejectedSection.id : '',
       lookup:(url,signal)=>request(url,undefined,signal),
       add:next=>selectScenario({label:uniqueLabel(),term:activeTerm || term.value,plan:next}),
     }));
@@ -588,6 +590,7 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     saved = [];
     activeLabel = '方案 A';
     activeTerm = '';
+    rejectedSection=undefined;
     preference = preferences[0];
     drawScenarios();
     for (const node of [term, summary, choices, grid, compare, result, week]) node.replaceChildren();
@@ -888,6 +891,8 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
     dialog.showModal();
     const intent = open.dataset.course;
     const requestedTerm = open.dataset.choiceTerm;
+    const excluded=open.dataset.rejected;
+    delete open.dataset.rejected;
     delete open.dataset.course;
     delete open.dataset.choiceTerm;
     const launch = start();
@@ -899,7 +904,16 @@ export function initSelection(offline: boolean, downloadFile: (blob: Blob, name:
       if (requestedTerm) {
         term.value = requestedTerm;
         if (!term.value) status.textContent = '未找到对应学期，请先核对后再查开课。';
-        else lookup('courses');
+        else if(excluded && activeTerm===requestedTerm && plan.courses.some(c=>c.id===excluded && c.platform!=='fixed')){
+          rejectedSection={term:requestedTerm,id:excluded};
+          drawScenarios();
+          const panel=scenarios.querySelector<HTMLDetailsElement>('details.learn-tools');
+          if(panel){
+            panel.open=true;
+            panel.scrollIntoView({block:'nearest'});
+            panel.querySelector<HTMLButtonElement>('[data-replace]')?.click();
+          }
+        } else lookup('courses');
       } else lookup('plan');
     });
   };

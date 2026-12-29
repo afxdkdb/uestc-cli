@@ -120,14 +120,19 @@ export const electResultsView = String.raw`
               [item.schedule || '时间待定',info].join(' · ')));
           }
           if (!sections.length) results.append(help('本次未查到其他班次，可进入选课规划继续查找。'));
-          results.append(btn('进入选课规划试排', () => {
+          const rejected=row.status==='dropped' && row.courseNo;
+          const trial=(skip=false) => {
             if (!active()) return;
             const planner = $('openSelection');
             planner.dataset.course = row.courseName;
             planner.dataset.choiceTerm = id;
+            if(skip&&rejected)planner.dataset.rejected=rejected;
+            else delete planner.dataset.rejected;
             modal.close();
             planner.click();
-          }));
+          };
+          results.append(btn('进入选课规划试排',()=>trial()));
+          if(rejected)results.append(btn('排除此班并试排备选',()=>trial(true)));
         } catch (e) {
           if (active()) results.replaceChildren(help(e.message));
         } finally { searchMore.disabled = false; }

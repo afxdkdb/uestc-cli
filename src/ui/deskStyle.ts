@@ -1380,4 +1380,44 @@ ${learningAdditionsStyle}
 ${searchStyle}
 ${roomFinderStyle}
 ${settingsStyle}
-`;
+/* The same surfaces, tints and type scale as the campus cards. */
+#editHomeRegion:not([hidden]){border:1px solid var(--border);background:linear-gradient(118deg,var(--accent-soft),var(--surface) 72%);padding:clamp(12px,2vw,22px);border-radius:22px;margin-block:14px}
+.workspace-title,.workspace-slot label,.workspace-slot .desk-flex{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.workspace-title>strong{font-size:18px}
+.workspace-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 9px}
+.workspace-slot{background:var(--surface);min-width:0;border:1px solid var(--border);padding:14px;border-radius:16px;cursor:grab}
+.workspace-slot label{font-weight:700;margin:0 0 10px}
+.workspace-slot .desk-btn{padding:6px 9px;min-height:36px}
+.workspace-slot .ic{width:16px;height:16px}
+.workspace-slot:has(input:not(:checked)){opacity:.72;border-style:dashed}
+.home-editing .tile{outline:2px dashed var(--accent);outline-offset:-3px;pointer-events:none}
+#dayPreview .upcoming-track{display:grid;flex-basis:100%;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:9px}
+.upcoming-track .track-entry{--rail:var(--accent);position:relative;min-width:0;text-align:left;border-radius:13px;display:grid;justify-items:start;gap:3px;overflow:hidden;padding:10px 12px 11px 15px;background:var(--surface-alt);color:var(--text);white-space:normal}
+.upcoming-track .track-entry:before{content:"";position:absolute;left:0;top:13px;bottom:13px;width:3px;border-radius:5px;background:var(--rail)}
+.upcoming-track [data-type=exam]{--rail:#df8b17}
+.upcoming-track [data-type=task]{--rail:#13a78a}
+.track-entry time{font-size:13px;color:var(--accent-text);font-weight:750;font-variant-numeric:tabular-nums}
+.track-entry strong,.track-entry small{max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.track-entry strong{font-size:14px}
+.service-progress,.service-track,.notice-digest{flex-basis:100%;background:var(--surface-alt);border-radius:15px;padding:14px 16px;line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.notice-digest p{white-space:pre-line;text-align:left}
+.service-track label,.service-progress small{display:block;margin:9px 0}
+.service-track textarea{width:100%;background:var(--surface);border-radius:12px;border:1px solid var(--border);padding:10px;color:var(--text)}
+.service-track summary,.notice-digest summary{font-weight:650;color:var(--accent-text);cursor:pointer}
+.sheet-pull{display:none}
+@media (max-width:900px){.workspace-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){
+  #campusDesk .sheet-pull{display:grid;place-items:center;touch-action:none;flex:0 0 25px;width:94px;border:0;background:transparent;padding:0;align-self:center;cursor:grab}
+  .sheet-pull:after{content:"";width:44px;height:5px;background:var(--border);border-radius:9px}
+  .workspace-grid{gap:7px}.workspace-slot{padding:9px}
+  .workspace-slot .desk-btn{padding:4px;min-width:28px;font-size:12px}
+  .workspace-slot .desk-flex{gap:3px}
+  .week-overview .section-head{flex-wrap:wrap;gap:6px}
+}
+@media (prefers-reduced-motion:no-preference){
+  html:not([data-motion=off]) :is(.workspace-slot,.track-entry,.rf-longest){transition:transform .19s ease,border-color .19s ease,box-shadow .19s ease}
+  html:not([data-motion=off]) :is(.workspace-slot,.track-entry):hover{transform:translateY(-2px);box-shadow:0 6px 16px #4d47ac14;border-color:var(--accent)}
+  html:not([data-motion=off]) :is(.workspace-slot,.track-entry):active{transform:scale(.98)}
+  html:not([data-motion=off]) :is(#editHomeRegion:not([hidden]),.rf-longest,.upcoming-track,.service-track[open],.notice-digest[open]){animation:campusReveal .26s cubic-bezier(.2,.8,.3,1)}
+}
+@keyframes campusReveal{from{opacity:.35;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}`;

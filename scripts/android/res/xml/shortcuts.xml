@@ -11,4 +11,8 @@
         <intent android:action="io.github.uestccli.campus.room"
             android:targetPackage="io.github.uestccli.campus" android:targetClass="io.github.uestccli.campus.MainActivity"/>
     </shortcut>
+    <shortcut android:shortcutId="knowledge" android:shortcutShortLabel="@string/shortcut_knowledge" android:icon="@drawable/ic_reminder">
+        <intent android:action="io.github.uestccli.campus.knowledge"
+            android:targetPackage="io.github.uestccli.campus" android:targetClass="io.github.uestccli.campus.MainActivity"/>
+    </shortcut>
 </shortcuts>

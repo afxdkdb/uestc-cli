@@ -3,7 +3,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
-import { createAssistant } from '../src/ui/assistant.js';
+import { createAssistant, readAssistantEvents } from '../src/ui/assistant.js';
 import { assistantPlan } from '../src/ui/assistantPlan.js';
 import { assistantCampus } from '../src/ui/assistantCampus.js';
 import { planner } from '../src/ui/planner.js';
@@ -217,4 +217,58 @@ it('respects study preferences, archived lessons and conflicts discovered after 
     agendaIndex.push({...picked[0].task,kind:'课程'});
     assert.equal(applyPlan(batch,picked),null);
   `);
+});
+
+it('plans two exam weeks without colliding with classes, validates model groups and checks again on apply',()=>{
+  check(`
+    const q='帮我安排接下来两周的期末复习，优先复习计算数学和编译原理，每天学习四小时，避开上课和吃饭时间，晚上十一点前结束。';
+    const batch=taskPlan(q);
+    assert.ok(batch.extended, batch.error);
+    const grouped=planForModel(batch,q);
+    assert.ok(grouped.share.limits.length<=12);
+    assert.equal(grouped.expand({steps:[]}),null);
+    const steps=grouped.share.limits.map((_,i)=>({job:i+1,choice:1}));
+    const chosen=choosePlan(batch.jobs,grouped.expand({steps}));
+    const dates=new Map();
+    for(const {task} of chosen){
+      assert.match(task.name,/计算数学|编译原理/);
+      assert.ok(!index.some(x=>planOverlap(x,task)));
+      assert.ok(task.to<='23:00'&&(task.to<='12:00'||task.from>='14:00'));
+      dates.set(task.date,(dates.get(task.date)||0)+minute(task.to)-minute(task.from));
+    }
+    assert.equal(dates.size,14);
+    for(const minutes of dates.values())assert.equal(minutes,240);
+    assert.equal(applyPlan(batch,chosen).length,prefs.tasks.length+chosen.length);
+    index.push({...chosen[0].task,kind:'课程'});
+    assert.equal(applyPlan(batch,chosen),null);
+    assert.ok(taskPlan('安排 15 天复习，每天学习四小时').error);
+  `);
+});
+
+it('reschedules only unfinished study items and leaves originals untouched until confirmed',()=>{
+  check(`
+    const tasks=[{...task('x','复习 · 汇编','19:00','20:00'),kind:'复习'},
+      {...task('y','复习 · 数学','20:00','21:00'),kind:'复习',done:true}];
+    prefs.tasks.push(...tasks);index.push(...tasks);
+    const batch=taskPlan('我今天的学习任务没完成，帮我重新安排剩下三天。');
+    assert.equal(batch.jobs.length,1);
+    const chosen=choosePlan(batch.jobs);
+    const updated=applyPlan(batch,chosen);
+    assert.equal(prefs.tasks[3].date,nowDay);
+    assert.equal(updated[3].id,'x');
+    assert.equal(updated[3].date,'2026-12-24');
+    assert.equal(updated[4].date,nowDay);
+    owner='other';
+    assert.equal(applyPlan(batch,chosen),null);
+  `);
+});
+
+it('reads only valid aggregate usage counts from streamed responses',async()=>{
+  const stream=(usage:unknown)=>new Response('data: {"choices":[{"delta":{"content":"答案"}}]}\n\ndata: '+JSON.stringify({usage,choices:[]})+'\n\ndata: [DONE]\n\n');
+  let recorded:unknown;
+  const reply=await readAssistantEvents(stream({prompt_tokens:24,completion_tokens:6,other:'ignore'}),'fixture',()=>{},value=>recorded=value);
+  assert.equal(reply,'答案');
+  assert.deepEqual(recorded,{input:24,output:6});
+  await readAssistantEvents(stream({prompt_tokens:-1,completion_tokens:3}),'fixture',()=>{},value=>recorded=value);
+  assert.equal(recorded,undefined);
 });

@@ -58,6 +58,18 @@ export const coursePlan = String.raw`
     c.weeks.join(',') +
     ' 周 · ' +
     [c.room, c.teacher].filter(Boolean).join(' · ');
+  // Keep the original 3 table columns. Metadata is only copied to this account's journal.
+  function lessonChange(c, cells, before) {
+    const keys = lesson => lesson.weeks.flatMap(w=>lesson.slots.map(s=>occurrence(lesson,w,s)));
+    const all=keys(c), old=new Set(before ? keys(before) : []);
+    const changed=all.filter(key=>!old.has(key));
+    // Dropping one week does not change the other weeks' room, time or teacher.
+    const changedDetails=before && (before.room!==c.room || before.teacher!==c.teacher || before.courseName!==c.courseName);
+    const targets=changedDetails?all:changed;
+    if(targets.length && targets.length<=200)
+      cells.target={sectionId:c.courseId||'', keys:targets, room:c.room||'', teacher:c.teacher||''};
+    return cells;
+  }
   function comparePlans(before, after) {
     const rest = [...after],
       report = [],
@@ -71,11 +83,14 @@ export const coursePlan = String.raw`
       else missing.push(c);
     }
     for (const c of missing) {
-      const i = rest.findIndex((d) => id(c) === id(d) || c.courseName === d.courseName);
-      const next = i < 0 ? null : rest.splice(i, 1)[0];
-      report.push([c.courseName, lessonText(c), next ? lessonText(next) : '已移除']);
+      const matches = rest.filter(d=>id(c)===id(d));
+      const next = matches.length===1 && missing.filter(d=>id(c)===id(d)).length===1 ? matches[0] : null;
+      if (next) {
+        rest.splice(rest.indexOf(next),1);
+        report.push(lessonChange(next,[next.courseName,lessonText(c),lessonText(next)],c));
+      } else report.push([c.courseName, lessonText(c), '已移除']);
     }
-    for (const c of rest) report.push([c.courseName, '新增', lessonText(c)]);
+    for (const c of rest) report.push(lessonChange(c,[c.courseName,'新增',lessonText(c)]));
     return report;
   }
   function changeNotice(diff, synced = false) {
@@ -123,8 +138,10 @@ export const coursePlan = String.raw`
     const changed = adding ? next.at(-1) : old.find(r => !next.includes(r));
     if (changed) {
       const kind = changed.remove ? changed.slots ? '调课' : '停课' : '补课';
-      rememberChanges('课表', [[changed.courseName || changed.prior, (adding ? '' : '撤销') + kind,
-        [changed.prior, changed.slots ? lessonText(changed) : ''].filter(Boolean).join(' → ')]], '本机');
+      const fields=[changed.courseName || changed.prior, (adding ? '' : '撤销') + kind,
+        [changed.prior, changed.slots ? lessonText(changed) : ''].filter(Boolean).join(' → ')];
+      if (!adding && changed.remove) fields.target={keys:[changed.remove]};
+      rememberChanges('课表', [adding && changed.slots ? lessonChange(changed,fields) : fields], '本机');
     }
     prefs.lessons ??= {};
     prefs.lessons[currentTerm()] = next;

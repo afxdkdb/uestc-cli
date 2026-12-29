@@ -4,6 +4,33 @@ import { degreeCoursesStyle } from './degreeCoursesStyle.js';
 
 export const degreeStyle = String.raw`
 ${knowledgeStyle}
+.merit-planner {padding:16px;border:1px solid var(--border);border-radius:20px;background:var(--surface)}
+.merit-planner>summary {cursor:pointer;color:var(--accent-text);font-weight:700}
+.merit-planner[open]>summary {padding-bottom:10px;border-bottom:1px solid var(--border)}
+.merit-fields,.merit-rules {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+.merit-weight,.merit-report {padding:14px;border-radius:15px;background:var(--accent-soft);min-width:0}
+.merit-weight:nth-child(2) {background:var(--sky)}
+.merit-weight:nth-child(3) {background:var(--mint)}
+.merit-weight>.merit-fields {grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:0}
+#campusDesk .merit-fields>label {display:grid;gap:6px;color:var(--sub);font-size:13px;min-width:0}
+#campusDesk .merit-fields :is(input,select) {box-sizing:border-box;min-width:0;width:100%;max-width:100%;color:var(--text);background:var(--surface)}
+.merit-lines {margin-block:12px;overflow-wrap:anywhere}
+.merit-report {margin-block:12px;background:linear-gradient(112deg,var(--accent-soft),var(--sky))}
+.merit-report p {margin:0}
+@container degree (max-width:760px){
+  .merit-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .merit-rules {grid-template-columns:1fr}
+}
+@container degree (max-width:430px){
+  .merit-fields {grid-template-columns:1fr}
+  .merit-planner {padding:12px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .merit-planner[open]>.merit-rules .merit-weight {animation:degree-rise .22s ease-out both}
+  .merit-planner[open]>.merit-rules .merit-weight:nth-child(2){animation-delay:45ms}
+  .merit-planner[open]>.merit-rules .merit-weight:nth-child(3){animation-delay:90ms}
+  @keyframes degree-rise {from {opacity:0;transform:translateY(5px)}}
+}
 .degree-loading, .degree-title, .degree-audit, .degree-private, .degree-blank,
 .degree-editor .degree-headline, .degree-forecast > div, .degree-module-tools, .degree-state,
 .degree-gap, .degree-switch > button, .degree-save, .degree-module-id {

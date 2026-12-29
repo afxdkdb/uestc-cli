@@ -43,8 +43,9 @@ export const examWatch = String.raw`
       const key = examKey(e, after),
         old = previous.get(key);
       previous.delete(key);
+      const bind=cells=>Object.assign(cells,{target:{examId:key,date:e.day,from:e.start}});
       if (!old) {
-        out.push([e.courseName, '新增考试', [e.day, e.timeRange, e.address, e.seat].filter(Boolean).join(' · ')]);
+        out.push(bind([e.courseName, '新增考试', [e.day, e.timeRange, e.address, e.seat].filter(Boolean).join(' · ')]));
         continue;
       }
       for (const [title, field] of [
@@ -55,7 +56,7 @@ export const examWatch = String.raw`
       ]) {
         const a = field(old) || '待定',
           b = field(e) || '待定';
-        if (a !== b) out.push([e.courseName, title, a + ' → ' + b]);
+        if (a !== b) out.push(bind([e.courseName, title, a + ' → ' + b]));
       }
     }
     for (const e of previous.values())

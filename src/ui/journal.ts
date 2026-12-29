@@ -4,12 +4,16 @@ export const journal = String.raw`
     if (!owner || prefs.historyOff || !rows?.length) return;
     const items = prefs.activity || [];
     const added = [];
-    for (const [name, field, detail, changeId] of rows) {
+    for (const row of rows) {
+      const [name,field,detail,changeId]=row;
+      const active=books.find(t=>t.current);
+      const target=row.target, term=currentTerm(), termKey=active?.key || state.calendarLabel;
+      const termStart=kind==='课表' ? active?.calendar?.startDate : undefined;
       const title = String(name || kind).slice(0,100);
       const note = [context, field, detail].filter(Boolean).join(' · ').slice(0,360);
-      const last = [...added, ...items].find(x => x.kind === kind && x.title === title && x.field === field);
+      const last = [...added, ...items].find(x => x.kind===kind && x.term===term && x.termStart===termStart && x.title===title && x.field===field && JSON.stringify(x.target)===JSON.stringify(target));
       if (last?.note === note && last.changeId === changeId) continue;
-      added.push({ term:currentTerm(), kind, title, note, field, changeId, at: Date.now(), id: crypto.randomUUID() });
+      added.push({ term, termKey, termStart, target, kind, title, note, field, changeId, at: Date.now(), id: crypto.randomUUID() });
     }
     if (!added.length) return;
     prefs.activity = [...added, ...items].slice(0,120);

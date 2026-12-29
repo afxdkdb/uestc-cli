@@ -165,6 +165,118 @@ export const assistantCampus = String.raw`
     }
     return report.join('\n');
   }
+  function assistantDropImpact(q,plan) {
+    const courses=plan?.courses||[];
+    if(!courses.length)return '未能取得培养方案明细，无法核实退课影响。请在学业规划中心刷新。';
+    const ranked=courses.map(c=>({c,rank:courseMatchRank(q,c.name,c.code)}));
+    const best=Math.max(0,...ranked.map(r=>r.rank));
+    const matches=ranked.filter(r=>best&&r.rank===best);
+    if(matches.length!==1)return (matches.length?'匹配到多门课程或多个模块':'未找到对应课程')+'，请提供培养方案中的准确课号。';
+    const {c}=matches[0];
+    const selected=state.courses.some(row=>{
+      const code=gradeText(row.courseCode).replace(/\.\d+$/,'');
+      return code&&c.code?code===gradeText(c.code):gradeText(row.courseName||row.name)===gradeText(c.name);
+    });
+    const credit=numeric(c.credits),recognized=numeric(c.earnedCredits);
+    const passed=/^(是|已通过|通过)$/.test(c.passed)||recognized>0;
+    const items=[c.name+' · '+(credit==null?'学分未核实':credit+' 学分')+' · '+(c.group||'归属模块待核实'),
+      selected?'当前课表中有这门课。':'当前课表未核实在修状态，以下仅作假设。'];
+    const gap=(item)=>{
+      const required=numeric(item?.requiredCredits),earned=numeric(item?.earnedCredits);
+      return required==null||earned==null?null:Math.max(0,Number((required-earned).toFixed(2)));
+    };
+    const groups=(plan.groups||[]).filter(g=>c.group&&gradeText(g.title)===gradeText(c.group));
+    const moduleGap=groups.length===1?gap(groups[0]):null;
+    const totalGap=gap(plan.summary);
+    if(totalGap!=null)items.push('按已认定学分，毕业总学分还差 '+totalGap+' 学分。');
+    items.push(moduleGap==null?'模块剩余学分未核实。':'所属模块还差 '+moduleGap+' 学分。');
+    if(passed)items.push('已有通过或学分认定记录，重修和替代认定需单独核对，不能直接扣减已获学分。');
+    else {
+      if(credit>0&&totalGap!=null)items.push('若保留、通过并全额认定，总缺口可降至 '+
+        Number(Math.max(0,totalGap-credit).toFixed(2))+' 学分。退掉后仍差 '+totalGap+' 学分（其他课程不变）。');
+      if(/必修/.test(c.group||'')&&!/非必修|选修/.test(c.group))
+        items.push('该模块标为必修，退课有毕业风险，请先确认是否需要补修或能否替代。');
+      else items.push('请先确认同模块可替代课程、最低门数与开课时间。');
+    }
+    items.push('仅作退课影响测算，能否毕业以学校审核为准。未执行退课。');
+    return items.join('\n');
+  }
+  async function assistantStudyRoom(q,range,query) {
+    const date=range?.from||nowDay;
+    if(range&&range.from!==range.to||date<nowDay)return '请指定今天或之后的某一天和自习时长。';
+    const length=/(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*(?:个)?\s*(小时|分钟)/.exec(q);
+    const amount=length?(Number(length[1])||'〇一二三四五六七八九十'.indexOf(length[1].replace('两','二'))):2;
+    const duration=amount*(length?.[2]==='分钟'?1:60);
+    const [begin,end]=/下午/.test(q)?[840,1110]:/上午|早上/.test(q)?[510,750]:/晚上|晚间/.test(q)?[1140,1365]:[510,1365];
+    const time=/(\d{1,2})[:：](\d{2})/.exec(q);
+    const earliest=date===nowDay?minute(nowTime):0;
+    const from=time?(+time[1]+(/下午|晚上/.test(q)&&+time[1]<12?12:0))*60+(+time[2]):Math.max(begin,earliest);
+    const to=from+duration;
+    if(!Number.isInteger(duration)||duration<1||from<earliest||from<begin||to>end||(time&&+time[2]>59))
+      return '所选时段没有足够的后续时间，请调整日期、开始时间或自习时长。';
+    const sections=PERIODS.filter(([,t])=>minute(t)<to&&minute(t)+45>from).map(([n])=>+n);
+    if(!sections.length)return '这段时间未覆盖教学节次，无法通过排课核实教室开放情况。';
+    const first=sections[0],last=sections[sections.length-1];
+    const interval=date+' '+clock(from)+'–'+clock(to)+' · 第 '+first+'–'+last+' 节';
+    const data=await query('rooms',{date,sections:first+'-'+last});
+    if(!Array.isArray(data?.rooms))return interval+'，暂未取得教室排课，请在自习室页面核对。';
+    const clean=s=>String(s).normalize('NFKC').toUpperCase().replace(/[\s()·._—-]/g,'')
+      .replace(/品(?:学楼?|楼)/g,'品').replace(/品([A-D])(?:区|座)?/g,'品$1');
+    const building=clean(q).match(/品[A-D]\d*|立人楼|教学楼/)?.[0];
+    const campus=q.match(/清水河|沙河|海南/)?.[0];
+    const choices=new Set();
+    for(const r of data.rooms){
+      const name=r['教室名称'],area=r['校区']||'';
+      if(!name||r['状态']!=='未排课'||campus&&!area.includes(campus)||building&&!clean(name).includes(building))continue;
+      if(['有课','考区','借用','考试'].some(k=>String(r[k+'节次']||'').split(',').some(n=>sections.includes(+n))))continue;
+      if((prefs.roomHolds||[]).some(h=>h.date===date&&clean(h.name)===clean(name)&&
+        (!area||!h.campus||h.campus===area)&&h.start<=last&&h.end>=first))continue;
+      choices.add([area,name].filter(Boolean).join(' '));
+      if(choices.size>=5)break;
+    }
+    return [interval,choices.size?'覆盖时段内各教学节次均未排课：'+[...choices].join('、'):'没有核实到符合整段要求的教室。',
+      '仅核对已知排课和占用。课间、午晚休及临时借用需现场确认，无法保证连续开放。'].join('\n');
+  }
+  async function assistantMonthChange(query,available) {
+    const [year,month,day]=nowDay.split('-').map(Number);
+    const count=Math.min(day,new Date(Date.UTC(year,month-1,0)).getUTCDate());
+    async function read(offset){
+      const from=dayOf(new Date(Date.UTC(year,month-1-offset,1))),to=dayShift(from,count-1);
+      const result=await query('bills',{from,to});
+      if(!available())return null;
+      const records=Array.isArray(result?.bills)?billRows(result.bills):bills;
+      const rows=records.filter(r=>r.date>=from&&r.date<=to);
+      const days=new Set(rows.map(r=>r.date.slice(8,10)));
+      return {rows,days,partial:!result||result.recentOnly||rows.some(r=>r.expense&&r.amt==null)};
+    }
+    const current=await read(0);
+    if(!current)return '';
+    const previous=await read(1);
+    if(!previous)return '';
+    const dates=[...current.days].filter(d=>previous.days.has(d)).sort();
+    const notes=['两月前 '+count+' 天中，本月有流水 '+current.days.size+' 天，上月 '+previous.days.size+' 天。'];
+    if(!dates.length)return notes[0]+'没有两月都有记录的同日，无法核实支出是否上升。缺失日期不按零支出处理。';
+    const changes=new Map();
+    function sum(rows,sign){
+      let total=0;
+      for(const row of rows){
+        if(!dates.includes(row.date.slice(8,10))||!row.expense||!Number.isSafeInteger(row.amt))continue;
+        const category=row.autoCat||'其他';
+        total+=row.amt;
+        changes.set(category,(changes.get(category)||0)+sign*row.amt);
+      }
+      return total;
+    }
+    const here=sum(current.rows,1),last=sum(previous.rows,-1),delta=here-last;
+    notes.push('仅按同日都有记录的 '+dates.length+' 天比较已知支出。本月 '+money(here/100)+'，上月 '+money(last/100)+
+      (delta===0?'，持平。':(delta>0?'，增加 ':'，减少 ')+money(Math.abs(delta)/100)+'。'));
+    for(const [name,value] of [...changes].sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))){
+      if(value)notes.push(name+(value>0?'多支出 ':'少支出 ')+money(Math.abs(value)/100));
+    }
+    if(current.partial||previous.partial||dates.length<count)notes.push('流水覆盖不完整，缺失日期不补零，不能据此推断整月变化。');
+    notes.push('按商户文字估算分类，差额只能说明支出分布，不能确认个人消费原因。');
+    return notes.join('\n');
+  }
   // Only explicit read operations. No DOM scraping, mail opens or writes through the assistant.
   async function campusFacts(q, scope, signal) {
     const brief = state.brief,
@@ -199,6 +311,21 @@ export const assistantCampus = String.raw`
       if (text) parts.push({ title, text, share });
     };
     const range = requestedDays(q);
+    if (!available()) return [];
+    if (wanted('plan', /毕业|培养方案|学分/) && /退掉|退选|退课|退了|不再修|不修/.test(q)) {
+      const plan=await query('plan');
+      if(available())add('退课影响 · 培养方案',assistantDropImpact(q,plan),!!plan?.courses?.length);
+      return parts;
+    }
+    if (scope==='auto' && /教室|品\s*(?:学楼?)?\s*[A-D]/i.test(q) && /自习|空教室|连续.*小时/.test(q)) {
+      add('自习室 · 排课核对',await assistantStudyRoom(q,range,query),false);
+      return parts;
+    }
+    if (wanted('spending', /消费|花费|支出|开销|花销|花了|账单/) &&
+        /本月|这[个]?月/.test(q) && /上个?月|环比/.test(q)) {
+      add('本月与上月 · 同日消费',await assistantMonthChange(query,available));
+      return parts;
+    }
     const term = assistantTerm(q);
     const otherTerm = term && term !== assistantTerm('本学期');
     let terms;

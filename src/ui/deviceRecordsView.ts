@@ -144,9 +144,9 @@ export const deviceRecordsView = String.raw`
         btn('移除',()=>manage(entry,'removed')),
       ]:[];
       view.append(line(entry.label+(mine?' · 本机':''),
-        [paused?'已暂停':'已登记',entry.version,'最近上传 '+fmt(entry.at)].filter(Boolean).join(' · '),...ops));
+        [paused?'已暂停':Date.now()-entry.at<20*60000?'近期活跃':'已登记',entry.version,'上次活动 '+fmt(entry.at)].filter(Boolean).join(' · '),...ops));
     }
-    view.append(help('暂停或移除将在该设备下次联网检查时生效。不会清除对方本地文件。设备遗失时请在 WebDAV 服务端撤销权限，并更换目录与口令。'));
+    view.append(help('注册设备前台同步时约每 15 分钟更新活动时间，不代表实时在线。暂停或移除将在该设备下次联网检查时生效。不会清除对方本地文件。设备遗失时请在 WebDAV 服务端撤销权限，并更换目录与口令。'));
     return view;
   }
 `;

@@ -48,7 +48,8 @@ def prepare():
     for file in ("Info.plist", "WidgetInfo.plist", "Campus.entitlements", "project.yml", "App/main.m",
                  "App/School.m", "App/Reminders.m", "App/Campus.h", "App/WidgetBridge.swift",
                  "App/Device.m", "App/Refresh.m", "App/Vault.m", "App/Calendar.m", "App/Shortcuts.swift",
-                 "Shared/CampusActivity.swift", "Widget/Countdown.swift", "Shared/CampusSnapshot.swift", "Widget/CampusWidget.swift"):
+                 "Shared/CampusActivity.swift", "Widget/Countdown.swift", "Shared/CampusSnapshot.swift", "Widget/CampusWidget.swift",
+                 "Widget/CampusExams.swift"):
         copy(HERE / file, PROJECT / file)
     with zipfile.ZipFile(sdk) as archive:
         for entry in archive.namelist():

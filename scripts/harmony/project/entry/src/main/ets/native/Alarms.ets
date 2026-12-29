@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { reminderAgentManager, workScheduler } from '@kit.BackgroundTasksKit';
-import { APP, DAY, store, CampusAlarm, Snapshot, kindAllowed } from './LocalData';
+import { APP, DAY, store, CampusAlarm, Snapshot, kindAllowed, beijingTime } from './LocalData';
 
 const work: workScheduler.WorkInfo = {
   workId: 221, bundleName: APP, abilityName: 'AgendaWork',
@@ -34,19 +34,20 @@ export async function countAlarms(): Promise<number> {
 }
 
 function keyFor(item: CampusAlarm): string {
-  return GROUP + item.kind + '-' + item.at;
+  return GROUP + item.kind + '-' + item.at + '-' + (item.start || 0) + (item.depart ? '-depart' : '');
 }
 
 async function addAlarm(item: CampusAlarm): Promise<void> {
   const seconds = Math.ceil((item.at - Date.now()) / 1000);
   if (seconds < 1) return;
+  const what = item.kind === 'task' ? '日程' : item.kind === 'exam' ? '考试' : '上课';
+  const text = item.start ? what + ' · 北京时间 ' + beijingTime(item.start) + ' 开始' : what + '提醒，请查看安排';
   // Timer offsets are absolute, independent of the device's local timezone.
   const request: reminderAgentManager.ReminderRequestTimer = {
     reminderType: reminderAgentManager.ReminderType.REMINDER_TYPE_TIMER,
     triggerTimeInSeconds: seconds,
-    title: '成电校园',
-    content: item.kind === 'task' ? '有一项待办即将开始' :
-      item.kind === 'exam' ? '你有一场考试，请查看安排' : '你有一节课即将开始',
+    title: item.depart ? '成电校园 · 出发提醒' : '成电校园',
+    content: text,
     notificationId: 222001 + Math.floor(item.at / 60000) % 20000,
     groupId: keyFor(item),
     tapDismissed: true, ringDuration: 0, snoozeTimes: 0,
@@ -95,7 +96,11 @@ export async function receiveAlarms(context: common.Context, data: Snapshot): Pr
   const clean: CampusAlarm[] = [];
   for (const item of data.alarms.concat(data.reserve || [])) {
     if (!Number.isSafeInteger(item.at) || item.at <= now || item.at > now + 30 * DAY || !kindAllowed(item.kind)) continue;
-    clean.push({ at: item.at, kind: item.kind });
+    const entry: CampusAlarm = { at: item.at, kind: item.kind };
+    if (item.start !== undefined && Number.isSafeInteger(item.start) &&
+      item.start > item.at && item.start <= item.at + 7 * DAY) entry.start = item.start;
+    if (item.depart === true && item.kind !== 'task' && entry.start !== undefined) entry.depart = true;
+    clean.push(entry);
   }
   clean.sort((a: CampusAlarm, b: CampusAlarm) => a.at - b.at);
   const rows = clean.slice(0, extend ? 360 : MAX_ALARMS).map((a: CampusAlarm) => JSON.stringify(a));

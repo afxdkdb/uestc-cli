@@ -3,6 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).navigation</string>
+        <key>CFBundleURLSchemes</key><array><string>uestc-campus</string></array>
+    </dict></array>
     <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
     <key>CFBundleDisplayName</key><string>成电校园</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

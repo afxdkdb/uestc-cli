@@ -195,6 +195,13 @@ export const assistantStyle = String.raw`
 .helper-pending>.helper-copy {color:var(--muted);font-size:13px}
 .helper-references {font-size:13px;color:var(--sub);margin-top:7px}
 .helper-references summary {color:var(--accent-text);padding:4px 1px;cursor:pointer}
+.helper-tools{display:flex;align-items:center;gap:4px;flex:none}
+.helper-tools .helper-stop{color:var(--accent-text);background:var(--accent-soft);padding:7px;font-size:12px}
+.helper-tools [hidden],.helper-file-list[hidden]{display:none!important}
+.helper-file-list{display:flex;gap:5px;overflow-x:auto;padding-bottom:6px}
+.helper-file-list button{max-width:148px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:none;font-size:12px}
+.chat-token-row{display:flex;align-items:center;gap:10px;font-size:12px}
+.chat-token-row meter{flex:1;min-width:0;accent-color:var(--accent)}
 .helper-foot {padding:12px var(--helper-gutter) 18px;flex:none}
 .helper-compose {
   background:var(--surface);border:1px solid var(--border);border-radius:19px;padding:10px 10px 9px 14px;

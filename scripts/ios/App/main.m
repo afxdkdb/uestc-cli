@@ -162,7 +162,7 @@ static BOOL validExportName(NSString *name) {
 - (void)launchShortcut:(NSNotification *)notification {
     if (!self.web || self.web.hidden || ![self local:self.web.URL]) return;
     NSString *route = [NSUserDefaults.standardUserDefaults stringForKey:@"campus.route"];
-    if (!campusMatches(route, @"plan|revision|room")) return;
+    if (!campusMatches(route, @"plan|revision|room|knowledge|degree|todos")) return;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"campus.route"];
     [self.web callAsyncJavaScript:@"document.dispatchEvent(new CustomEvent('campus-launch', {detail:route}));"
         arguments:@{@"route":route} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
@@ -327,6 +327,22 @@ static BOOL validExportName(NSString *name) {
     self.device = [[CampusDevice alloc] initWithWindow:self.window];
     campus.device = self.device;
     [self.window makeKeyAndVisible];
+    UIOpenURLContext *initial = options.URLContexts.anyObject;
+    [self handleWidgetURL:initial.URL];
+}
+- (void)handleWidgetURL:(NSURL *)url {
+    // No dynamic parameters or user data. Only the two read-only destinations
+    // used by our widgets can be opened via a URL.
+    NSString *page = nil;
+    if ([url.absoluteString isEqualToString:@"uestc-campus://agenda"]) page = @"plan";
+    if ([url.absoluteString isEqualToString:@"uestc-campus://exams"]) page = @"revision";
+    if (!page) return;
+    [NSUserDefaults.standardUserDefaults setObject:page forKey:@"campus.route"];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"CampusRoute" object:nil];
+}
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts {
+    UIOpenURLContext *context = contexts.anyObject;
+    if (contexts.count == 1) [self handleWidgetURL:context.URL];
 }
 - (void)sceneWillResignActive:(UIScene *)scene { [self.device inactive]; }
 - (void)sceneDidEnterBackground:(UIScene *)scene { [self.device background]; }

@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import winreg
 
 from win32com.client import Dispatch
@@ -195,7 +196,7 @@ def check_installed(path):
                        env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1'),
                        creationflags=subprocess.CREATE_NO_WINDOW)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError('新版本的本机启动检查失败，已取消安装并回退。') from exc
+        raise RuntimeError('新版本的本机启动检查失败，已取消安装。') from exc
 
 
 def configure_runtime(exe):
@@ -283,33 +284,43 @@ class Changes:
             except OSError:
                 original.unlink(missing_ok=True)
                 raise
+        if original:
+            # A failed rename must still participate in the common recovery path.
+            self.changes.append((dest, original, new))
         if new:
-            try:
-                new.rename(dest)
-            except OSError:
-                if original:
-                    original.replace(dest)
-                raise
-        self.changes.append((dest, original, new))
+            new.rename(dest)
+        if not original:
+            self.changes.append((dest, original, new))
 
     def __enter__(self):
         return self
 
     def __exit__(self, error, *_):
+        failed = 0
         for dest, original, staged in reversed(self.changes):
             if error:
-                if original:
-                    original.replace(dest)
-                elif staged:
-                    # Return new files and the copied data tree to the temporary workspace.
-                    dest.rename(staged)
-                else:
-                    dest.unlink(missing_ok=True)
+                # A locked shortcut must not prevent restoring the executable.
+                for attempt in range(3):
+                    try:
+                        if original:
+                            original.replace(dest)
+                        elif staged:
+                            dest.rename(staged)
+                        else:
+                            dest.unlink(missing_ok=True)
+                        break
+                    except OSError:
+                        if attempt == 2:
+                            failed += 1
+                        else:
+                            time.sleep(.15)
             elif original:
                 try:
                     original.unlink()
                 except OSError:
                     pass
+        if failed:
+            raise RuntimeError(f'有 {failed} 项未能回退，请关闭占用文件的程序并检查原目录中的备份。')
 
 
 def install(source, value, old, shortcut, local_data, migrate, progress, custom=None, probe=None):
@@ -386,7 +397,7 @@ def install(source, value, old, shortcut, local_data, migrate, progress, custom=
 
 # Purge only known campus files. Never recursively delete a user-selected tree.
 PROFILE_FILE = re.compile(r'(?:local\.key|session\.enc\.json|power_history\.json|academic_cache\.enc\.json|'
-                          r'(?:watch|vault|history|assistant|workspace|selection|local-plan)-[0-9a-f]{64}\.enc\.json)')
+                          r'(?:watch|vault|history|assistant|workspace|courseLibrary|courseVault|selection|local-plan)-[0-9a-f]{64}\.enc\.json)')
 
 
 def profile_files(folder):

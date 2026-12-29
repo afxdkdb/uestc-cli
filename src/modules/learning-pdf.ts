@@ -1,5 +1,5 @@
-// A bounded reader for text-layer PDFs. No embedded documents, images, actions,
-// scripts or external resources are loaded. Unsupported pages are never OCR-guessed.
+// Text layer first. Only explicitly supported JPEG scans are passed to the local
+// recognizer. No links, scripts, attachments or remote resources are loaded.
 const latin=(bytes:Uint8Array)=>{
   let result='';
   for(let i=0;i<bytes.length;i+=16384)result+=String.fromCharCode(...bytes.subarray(i,i+16384));
@@ -59,10 +59,11 @@ function pageText(text:string,fonts:Map<string,Map<string,string>>){
   return out.replace(/[ \t]+/g,' ').trim();
 }
 
-export async function pdfText(bytes:Uint8Array,expand:(data:Uint8Array,raw:boolean)=>Promise<Uint8Array>){
+export async function pdfText(bytes:Uint8Array,expand:(data:Uint8Array,raw:boolean)=>Promise<Uint8Array>,recognize?:(data:ArrayBuffer)=>Promise<string>){
   const raw=latin(bytes);
   if(!raw.startsWith('%PDF-')||/\/Encrypt\b/.test(raw))throw Error('不支持加密或损坏的 PDF。');
   const objects=new Map<string,string>(),streams=new Map<string,string>();
+  const scans=new Map<string,Uint8Array>();
   const maps=new Map<string,Map<string,string>>();
   const budget={left:100000};
   for(const obj of raw.matchAll(/\b(\d{1,10})\s+\d{1,6}\s+obj\b([\s\S]*?)\bendobj\b/g)){
@@ -71,7 +72,7 @@ export async function pdfText(bytes:Uint8Array,expand:(data:Uint8Array,raw:boole
     const start=/\bstream\r?\n/.exec(body);
     const meta=body.slice(0,start?.index);
     objects.set(id,meta);
-    if(!start||/\/(?:Image|FontFile\d?|Length1|Metadata|XRef)\b/.test(meta))continue;
+    if(!start||/\/(?:FontFile\d?|Length1|Metadata|XRef)\b/.test(meta))continue;
     const left=obj.index!+whole.indexOf(body)+start.index+start[0].length;
     const end=body.lastIndexOf('endstream');
     if(end<=start.index)continue;
@@ -79,6 +80,12 @@ export async function pdfText(bytes:Uint8Array,expand:(data:Uint8Array,raw:boole
     const contentLength=end-start.index-start[0].length;
     const trim=body[end-1]==='\n'?(body[end-2]==='\r'?2:1):0;
     const buffer=bytes.subarray(left,left+(length>0 && length<=contentLength?length:contentLength-trim));
+    if(/\/Subtype\s*\/Image\b/.test(meta)){
+      const width=Number(/\/Width\s+(\d+)/.exec(meta)?.[1]),height=Number(/\/Height\s+(\d+)/.exec(meta)?.[1]);
+      if(recognize&&/\/Filter\s*\/DCTDecode\b/.test(meta)&&width>=320&&height>=320&&width*height<=12000000
+        &&buffer[0]===255&&buffer[1]===216)scans.set(id,buffer);
+      continue;
+    }
     let content:string;
     if(/\/FlateDecode\b/.test(meta)){
       try{content=latin(await expand(buffer,false));}
@@ -122,6 +129,7 @@ export async function pdfText(bytes:Uint8Array,expand:(data:Uint8Array,raw:boole
   if(!pages.length)throw Error('无法确认 PDF 页面顺序，请另存为文本后导入。');
   const result=[];
   let remaining=16e6;
+  let recognized=0;
   for(const [i,id] of pages.entries()){
     const page=objects.get(id)!;
     let source=page;
@@ -151,6 +159,15 @@ export async function pdfText(bytes:Uint8Array,expand:(data:Uint8Array,raw:boole
       text+=pageText(stream,lookup)+'\n';
     }
     if(text.trim())result.push({ref:'第 '+(i+1)+' / '+pages.length+' 页',text});
+    else if(recognize&&scans.size){
+      const source=objects.get(resources.match(/\/XObject\s+(\d+)/)?.[1]||'')||resources;
+      const images=refs(source).filter(key=>scans.has(key));
+      if(images.length===1){
+        if(++recognized>20)throw Error('扫描件一次最多识别 20 页，请先拆分。');
+        const scan=await recognize(Uint8Array.from(scans.get(images[0]!)!).buffer);
+        if(scan.trim())result.push({ref:'第 '+(i+1)+' / '+pages.length+' 页 · 识别',text:scan});
+      }
+    }
   }
   return result;
 }

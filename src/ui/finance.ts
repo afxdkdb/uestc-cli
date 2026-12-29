@@ -19,6 +19,10 @@ export const finance = String.raw`
         ['含今日可用 · 元/天', available === null ? '—' : available.toFixed(2)],
       ])
     );
+    if(known&&prefs.budget>0&&Number(current)>=prefs.budget*.8){
+      const pct=Math.floor(Number(current)*100/prefs.budget);
+      out.append(help('本月预算已使用 '+pct+'%'+(pct>=100?'，已达预算上限。':'，剩余 '+(prefs.budget-Number(current)).toFixed(2)+' 元。')));
+    }
     const tip = help('按商户文字识别食堂。月度比较按同月前相同天数计算，缺少完整区间时不作推算。');
     const compare = btn('查看本月同比和环比', async () => {
       compare.disabled = true;

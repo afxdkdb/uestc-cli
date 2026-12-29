@@ -150,4 +150,8 @@ export const roomFinderStyle = String.raw`
 @media (prefers-reduced-motion:reduce) {
   .room-finder *,.room-finder *::before {animation:none!important;transition:none!important;transform:none!important}
 }
+
+.rf-longest{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:15px 18px;border-radius:18px;background:linear-gradient(107deg,var(--accent-soft),var(--surface-alt));color:var(--text)}
+.rf-longest strong,.rf-longest small{display:block;margin-block:3px}.rf-longest .desk-help{margin:2px 0}
+.rf-longest small,.rf-duration{color:var(--accent-text);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
 `;

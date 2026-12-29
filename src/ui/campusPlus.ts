@@ -76,6 +76,21 @@ export const campusPlus = String.raw`
       i.at > Math.max(prefs.impactSeen || 0,Date.now()-14*86400000) && (!i.term || i.term === currentTerm()));
     return changes;
   }
+  function matchChanges(change, rows, now) {
+    const ref=change.target;
+    // Old title-only entries can be ambiguous, even when only one future row remains.
+    if(!ref || !change.termKey || /未列出|已移除/.test(change.note))return [];
+    const matches=rows.filter(r=>{
+      if(r.termKey!==change.termKey || !r.from || !r.to || r.date+r.from<now)return false;
+      if(change.kind==='考表')return r.kind==='考试' && ref.examId && r.examId===ref.examId &&
+        r.date===ref.date && r.from===ref.from;
+      return r.kind==='课程' && change.termStart===r.termStart && Array.isArray(ref.keys) && ref.keys.includes(r.occurrenceKey) &&
+        (!ref.sectionId || ref.sectionId===r.sectionId) && (ref.room==null || ref.room===(r.place||'')) &&
+        (ref.teacher==null || ref.teacher===(r.teacher||''));
+    });
+    const unique=new Set(matches.map(r=>r.occurrenceKey||r.examId));
+    return matches.length===unique.size ? matches : [];
+  }
   panels.impact = () => {
     const changes = impacts();
     const panel = box('desk-sensitive plus-results');
@@ -83,16 +98,18 @@ export const campusPlus = String.raw`
     panel.append(help('对照最近两周的变化和当前课表，班车按内置时刻估算。'+updatesQuality()));
     if (!changes.length) panel.append(help('暂无未读的课表或考表变化。'));
     for (const change of changes) {
-      const row = planningRows().find(r => r.name === change.title && r.kind === (change.kind === '考表' ? '考试':'课程') &&
-        r.date+(r.from || '23:59') >= nowDay+nowTime);
+      const affected=matchChanges(change,planningRows(),nowDay+nowTime);
+      const row=affected[0];
       const block = box('plus-group',node('strong',change.title),help(fmt(change.at)+' · '+change.note));
       if (!row?.from || !row.to || /未列出|已移除/.test(change.note)) {
         block.append(help('请核对原安排及相关提醒。'),btn('查看日程',()=>open('plan')));
       } else {
-        const clash = planningRows().filter(t=>t!==row && t.date===row.date && !t.done && t.from && t.from<row.to && t.to>row.from);
+        const clash = planningRows().filter(t=>!t.done && t.from && affected.some(r=>t!==r &&
+          t.date===r.date && t.from<r.to && t.to>r.from));
+        if(affected.length>1)block.append(help('涉及 '+affected.length+' 次上课，下方列出最近一次和全部冲突。'));
         const late = row.examId ? planningRows().filter(t=>t.exam===row.examId && !t.done && t.date+t.to>row.date+row.from) : [];
         block.append(line(row.date+' '+row.from+'–'+row.to+' · '+(row.place || '地点待定'), nextTravel(row)));
-        for (const t of new Set([...clash,...late])) block.append(line(t.name, late.includes(t)?'复习晚于考试时间':'时间冲突 · '+t.from+'–'+t.to,
+        for (const t of new Set([...clash,...late])) block.append(line(t.name, late.includes(t)?'复习晚于考试时间':'时间冲突 · '+t.date+' '+t.from+'–'+t.to,
           t.id ? btn('编辑安排',()=>open('reviewTask',t)) : btn('查看日程',()=>open('plan'))));
         block.append(flex(btn('查看班车',()=>{modal.close();navigate('bus');}),
           btn('调整复习',()=>open(row.examId?'studyPlan':'revision',row.examId)),
@@ -167,12 +184,12 @@ export const campusPlus = String.raw`
       if(slots && slots.some(s=>!current(s))) {notifyUI('空档已变化，请重新选择。');return;}
       studyRoom=createStudyRoom({
         slots,dorm,resume,active,leave:leaveStudyRoom,free:s=>!!current(s),
-        save(board,id) {
+        save(board,id,edits) {
           if(!active() || !account)return false;
           const previous=prefs.roomHistory||[];
           const key=board.roomId||resume?.key;
           if(!key)return false;
-          const copy={key,board:JSON.parse(JSON.stringify(board)),id,at:Date.now()};
+          const copy={key,board:JSON.parse(JSON.stringify(board)),edits:structuredClone(edits),id,at:Date.now()};
           prefs.roomHistory=[copy,...previous.filter(v=>v.key!==key || v.id!==id)].slice(0,8);
           if(!store(account,prefs)){prefs.roomHistory=previous;return false;}
           return true;
@@ -255,7 +272,7 @@ export const campusPlus = String.raw`
       const roles=r.board.members.map(m=>m.name).filter(Boolean);
       recent.append(line(title+' · '+(r.id?'成员':'发起人'),
         [fmt(r.at),r.board.members.length+' 人',r.board.tasks.length+' 项任务',
-          r.board.dorm?r.board.dorm.length+' 笔记录':'',roles.join('、')].filter(Boolean).join(' · '),
+          r.board.dorm?r.board.dorm.length+' 笔记录':'',r.edits?.length?r.edits.length+' 项离线修改':'',roles.join('、')].filter(Boolean).join(' · '),
         btn(r.id?'查看并重连':'恢复房间',()=>startStudyRoom(undefined,false,r)),
         btn('删除历史',()=>{
           if(!confirm('仅从本机删除这条房间历史？'))return;

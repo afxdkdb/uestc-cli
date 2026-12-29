@@ -1,6 +1,7 @@
 import { UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { isCampusShortcut } from '../native/LocalData';
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want): void {
@@ -9,7 +10,7 @@ export default class EntryAbility extends UIAbility {
 
   onNewWant(want: Want): void {
     const target = want.parameters?.['campusTarget'];
-    if (target === 'plan' || target === 'room' || target === 'revision') {
+    if (typeof target === 'string' && isCampusShortcut(target)) {
       AppStorage.setOrCreate('campusTarget', target);
     }
   }

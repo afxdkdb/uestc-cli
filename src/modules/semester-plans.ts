@@ -60,7 +60,7 @@ export function planMetrics(plan: PlannerInput, weeks: number, coverage?: number
     trips += visits.filter((v, i) => i > 0 && v.campus !== visits[i - 1]!.campus).length;
   }
   return {
-    credits: summary.credits, early: first.size / weeks, free: 7 - summary.occupiedDays / weeks,
+    credits: summary.credits, gapSections:summary.gapSections, early: first.size / weeks, free: 7 - summary.occupiedDays / weeks,
     trips: trips / weeks, unknownCampus, coverage, conflicts: summary.conflicts.length,
     unknown: summary.unknownSchedule.length, overLimit: summary.overLimit,
   };

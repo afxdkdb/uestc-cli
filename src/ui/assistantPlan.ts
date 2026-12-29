@@ -58,13 +58,99 @@ export const assistantPlan = String.raw`
     const name=action==='改名'?split[1]?.replace(/[「」『』“”"]/g,'').trim():needle;
     return {action,target:matches.length===1?matches[0]:null,name,time:planTime(split[1]||'')};
   }
+  function extendedReview(raw){
+    const q=raw.replace(/\s+/g,'').replace(/(?:十四|14)天/g,'两周');
+    const duration=/(?:每天|每日)(?:学习|复习|安排)?([一二两三四五六七八九十]|\d+)(?:个)?(小时|分钟)/.exec(q);
+    const range=/(?:未来|接下来|接下来的)?([一二两三四五六七八九十]|\d+)(?:个)?(周|天)/.exec(q);
+    if(!/复习|学习|备考/.test(q)||!range||(!duration&&!/两周|2周/.test(q)))return null;
+    if(/(?:改期|删除|新增|改名|标记|完成待办|(?:添加|创建)日程|明天开始|下周开始|[;；])/.test(q))return {error:'请单独指定从今天起的学习天数和每天时长，其他变更另行预览。'};
+    const num=s=>Number(s)||'一二三四五六七八九十'.indexOf(s.replace('两','二'))+1;
+    const days=num(range[1])*(range[2]==='周'?7:1);
+    const total=duration?num(duration[1])*(duration[2]==='小时'?60:1):rememberedStudy().minutes||50;
+    const cap=/(?:每天|晚上|夜里|晚)?(十[一二]?|[一二三四五六七八九]|\d{1,2})(?:点|:00)(?:前|之前)/.exec(q);
+    let hour=cap?({'十一':11,'十二':12}[cap[1]]||num(cap[1])):24;
+    if(cap&&hour<12&&/(?:晚上|夜里|晚)\d*[\u4e00-\u9fff]{0,3}(?:点|:)/.test(cap[0]))hour+=12;
+    if(days<1||days>14||total<10||total>480||hour<1||hour>24)
+      return {error:'请安排未来 1 至 14 天，每天 10 分钟至 8 小时。'};
+    const subjects=new Set(planningRows().filter(t=>['课程','考试'].includes(t.kind)&&t.name&&q.includes(t.name)).map(t=>t.name));
+    const named=q.match(/(?:优先|重点)(?:学习|复习)?([^，,。；;]{2,48})/)?.[1];
+    if(named)for(const n of named.split(/、|和|与/))if(n&&![...subjects].some(s=>s.includes(n)))subjects.add(n);
+    const exams=planningRows().filter(t=>t.kind==='考试'&&t.from&&when(t.date,t.from)>Date.now()&&t.name);
+    if(!subjects.size)for(const e of exams)subjects.add(e.name);
+    if(!subjects.size)subjects.add('自主学习');
+    const end=dayShift(nowDay,days-1),jobs=[],gaps=[];
+    const free=studyBlocks({day:end,start:'23:59'},prefs.studyWindows||studyDefaults,new Set(),0);
+    let cursor=0;
+    for(let day=nowDay;day<=end;day=dayShift(day,1)){
+      let remaining=total;
+      for(const window of free.filter(w=>w.date===day)){
+        const limit=Math.min(window.end,hour*60);
+        let t=Math.ceil(window.start/5)*5;
+        while(t<limit&&remaining>0){
+          const span=Math.min(remaining,limit-t,60);
+          if(span<10)break;
+          const slot={date:day,from:clock(t),to:clock(t+span)};
+          if(planningRows().some(x=>planOverlap(slot,x))||jobs.some(x=>planOverlap(slot,x.options[0]))){t+=5;continue;}
+          const options=[];
+          for(const name of subjects){
+            const related=exams.filter(e=>e.name===name);
+            const e=related.find(x=>when(day,slot.to)+(prefs.travel??30)*60000<=when(x.date,x.from));
+            if(related.length&&!e)continue;
+            options.push({...slot,name:'复习 · '+name,kind:'复习',done:false,...(e?.examId?{exam:e.examId}:{})});
+          }
+          if(!options.length)break;
+          const i=cursor++%options.length;
+          jobs.push({action:'复习',options:[...options.slice(i),...options.slice(0,i)].slice(0,4)});
+          remaining-=span;t+=span+10;
+          if(jobs.length>112)return {error:'本次可用时段过于零散，请缩短规划范围。'};
+        }
+      }
+      if(remaining)gaps.push(day.slice(5)+' 少 '+remaining+' 分钟');
+    }
+    return jobs.length?{jobs,account:owner,before:taskStamp(prefs.tasks),extended:true,
+      note:'已避开已有安排，每段最长 60 分钟。'+(gaps.length?'未排满的日期：'+gaps.join('、'):'已满足每日目标。')}:
+      {error:'未找到足够的可用时段。请核对考试时间和学习偏好。'};
+  }
+  function moveUnfinished(q){
+    const range=/(?:剩下|剩余|未来|接下来)([一二两三四五六七八九十]|\d+)天/.exec(q);
+    if(!range||!/(未完成|没完成|没做完|未做完)/.test(q)||!/(重排|重新安排|重新规划|重新排)/.test(q)||!/学习|复习/.test(q))return null;
+    if(/[;；]|删除|同时|新增|改名|标记|调整为|从今天/.test(q))return {error:'请单独请求重排今天未完成的学习任务，其他操作另行确认。'};
+    const days=+range[1]||'一二三四五六七八九十'.indexOf(range[1].replace('两','二'))+1;
+    if(days<1||days>14)return {error:'重排天数应为 1 至 14 天。'};
+    const targets=(prefs.tasks||[]).filter(t=>t.id&&t.date===nowDay&&!t.done&&
+      (t.kind==='复习'||/^学习|^复习/.test(t.name))&&t.from&&t.to&&t.to>t.from);
+    if(!targets.length||targets.length>12)return {error:'可重排今天 1 至 12 项未完成且有起止时间的学习或复习日程。其他待办保持原样。'};
+    const end=dayShift(nowDay,days);
+    const blocks=studyBlocks({day:end,start:'23:59'},prefs.studyWindows||studyDefaults,new Set(),0)
+      .filter(b=>b.date>nowDay);
+    const jobs=[];
+    for(const t of targets.sort((a,b)=>Number(!!b.exam)-Number(!!a.exam))){
+      const duration=minute(t.to)-minute(t.from), options=[];
+      const exam=t.exam&&planningRows().find(e=>e.examId===t.exam&&e.kind==='考试');
+      for(const block of blocks){
+        for(let start=block.start;start+duration<=block.end&&options.length<12;start+=duration+10){
+          const slot={...t,date:block.date,from:clock(start),to:clock(start+duration)};
+          if(t.exam&&(!exam?.from||when(slot.date,slot.to)+(prefs.travel??30)*60000>when(exam.date,exam.from)))continue;
+          if(!planningRows().some(x=>planOverlap(slot,x)))options.push(slot);
+        }
+      }
+      if(!options.length)return {error:'未来时段不足或考试已临近，暂时无法全部重排。原日程未改。'};
+      jobs.push({action:'改期',target:t,options});
+    }
+    return {jobs,account:owner,before:taskStamp(prefs.tasks),note:'将今天未完成的学习和复习安排移至明天起的 '+days+' 天内。保留原时长和考试关联。'};
+  }
   function taskPlan(question) {
     const pieces=question.split(/[,，。；;\n]+|(?:然后|并且|同时|并|再)(?=(?:帮我|新增|添加|创建|新建|安排|把|将|完成|标记))/).filter(s=>s.trim());
     const requests=pieces.map(taskRequest);
-    if(!requests.some(Boolean))return null;
+    if(!requests.some(Boolean)&&!/重排|重新安排|重新规划|重新排/.test(question))return null;
     if(/不要|不用|别帮|取消|无需|不想|暂不|先不|假如|如果|如何|怎么|[?？]/.test(question))return null;
     if(/https?:|[<>]|执行|命令|脚本|删除|退课|抢课|选课|教务|登录|提交成绩|修改成绩|转账|支付|发送邮件|打开网页/i.test(question))
       return {error:'仅能规划本机个人日程与复习，不支持本次请求。没有更改记录。'};
+    const moved=moveUnfinished(question);
+    if(moved)return moved;
+    if(!requests.some(Boolean))return null;
+    const extended=extendedReview(question);
+    if(extended)return extended;
     if(question.length>1200||requests.length>12||requests.includes(null))
       return {error:'请把每个操作用分号隔开，每批最多 12 项。'+planExample};
     const ignore=new Set(),seen=new Set();
@@ -136,7 +222,41 @@ export const assistantPlan = String.raw`
     if(jobs.length>12)return {error:'任务较多，请拆成每批最多 12 项。'};
     return {jobs,account:owner,before:taskStamp(prefs.tasks)};
   }
+  // Compress a long plan to rotation preferences. Only options allocated locally can be selected.
+  function planForModel(batch,q){
+    const jobs=batch.jobs;
+    if(!batch.extended||jobs.length<=12)return {share:planSummary(jobs,q),expand:p=>p};
+    const groups=[];
+    const indices=jobs.map(job=>{
+      const names=job.options.map(t=>t.name);
+      const signature=JSON.stringify(names);
+      let group=groups.find(g=>g.signature===signature);
+      if(!group){group={signature,job,items:[]};groups.push(group);}
+      group.items.push(job);
+      return groups.indexOf(group);
+    });
+    if(groups.length>12)return {};
+    const share=planSummary(groups.map(g=>g.job),q+'。仅为各组示例空档选择复习科目，同组其他时段轮换科目。');
+    return {share,expand:plan=>{
+      if(!plan?.steps||!choosePlan(groups.map(g=>g.job),plan))return null;
+      const order=groups.map((g,i)=>plan.steps.find(s=>s.job===i+1).choice-1);
+      // Preserve different priorities across repeated windows.
+      const used=new Map();
+      return {steps:jobs.map((j,i)=>{
+        const day=j.options[0].date, n=j.options.length;
+        const counts=used.get(day)||new Map();
+        used.set(day,counts);
+        const start=order[indices[i]];
+        const choices=Array.from({length:n},(_,offset)=>(start+offset)%n);
+        const count=k=>counts.get(j.options[k].name)||0;
+        choices.sort((a,b)=>count(a)-count(b));
+        const k=choices[0];counts.set(j.options[k].name,count(k)+1);
+        return {job:i+1,choice:k+1};
+      })};
+    }};
+  }
   function planSummary(jobs,question) {
+    if(jobs.length>12)return null;
     const text=jobs.map(({action,options},i)=>{
       const names=[...new Set(options.map(t=>t.name))];
       return '任务 '+(i+1)+' '+action+' '+options[0].date+' '+names.join(' / ')+' 候选 '+
@@ -202,6 +322,7 @@ export const assistantPlan = String.raw`
     const proposed=proposal && choosePlan(batch.jobs,proposal);
     const chosen=proposed || choosePlan(batch.jobs);
     const card=box('plus-results');
+    if(batch.note)answer.append(help(batch.note));
     answer.append(box('plus-answer',card));
     if(!chosen){
       card.append(help('各项之间存在时间冲突或可用时段不足。请调整后重试，没有更改记录。'));
@@ -214,13 +335,15 @@ export const assistantPlan = String.raw`
     const stale=()=>card.replaceChildren(help('日程已变化、时段已过或发生冲突，请重新规划。'));
     const title=t=>t.name+' · '+t.date+' '+t.from+(t.to!==t.from?'–'+t.to:'');
     // Commit or undo a whole batch in a single owner-scoped storage write.
-    async function commit(rows,onSaved){
+    async function commit(rows,onSaved,count,undo=false){
       if(!valid() || busy)return;
       const issue=taskGraphError(rows);
       if(issue){card.replaceChildren(help(issue));return;}
       if(!vault && stored!==taskStamp(read(owner,{}).tasks))return stale();
       busy=true;
       const target=prefs,previous=target.tasks,locked=vault;
+      const beforeLog=target.assistantEdits;
+      target.assistantEdits=[{when:Date.now(),count,undo},...(Array.isArray(beforeLog)?beforeLog:[])].slice(0,30);
       target.tasks=rows;
       let ok=false;
       try {
@@ -229,7 +352,7 @@ export const assistantPlan = String.raw`
         // Restore the previous list even if snapshot serialization failed.
       }
       busy=false;
-      if(!ok && target.tasks===rows)target.tasks=previous;
+      if(!ok && target.tasks===rows){target.tasks=previous;target.assistantEdits=beforeLog;}
       if(prefs!==target || owner!==batch.account || vault!==locked)return;
       if(!ok){
         card.replaceChildren(help('未能保存这批修改，请检查设备存储。'));
@@ -255,10 +378,10 @@ export const assistantPlan = String.raw`
             card.replaceChildren(help('日程已被修改，请在日程中核对。'));
             return;
           }
-          commit(original,()=>card.replaceChildren(help('已撤销本次'+(adding?'添加':'修改')+'。')));
+          commit(original,()=>card.replaceChildren(help('已撤销本次'+(adding?'添加':'修改')+'。')),picks.length,true);
         });
         card.replaceChildren(help(adding?'已加入日程。':'已更新个人日程。'),undo);
-      });
+      },picks.length);
     },'primary');
     confirm.disabled=!owner;
     const cancel=btn('取消',()=>{if(!busy)card.replaceChildren(help('已取消，没有更改记录。'));});

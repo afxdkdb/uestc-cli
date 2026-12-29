@@ -1,3 +1,6 @@
+import { knowledgeExam } from './knowledgeExam.js';
+import { knowledgeCoach } from './knowledgeCoach.js';
+
 export const knowledgeView=String.raw`
   // Material leaves this view only through explicit sharing/export or separately enabled library sync.
   const temporaryBooks = new Map();
@@ -88,7 +91,8 @@ export const knowledgeView=String.raw`
         {book:temporaryBooks.get(key)||{files:[],marks:{}}}:access({action:'read'}), feature('degree')]);
       let data=shelf.book,rev=shelf.rev;
       if(!active())return;
-      const uploader=inp('file','',{accept:'.docx,.pptx,.pdf,.md,.txt,.png,.jpg,.jpeg,.webp','aria-label':'导入课程资料'});
+      const role=select([['','按名称识别'],['book','教材 / 课件'],['notes','课堂笔记'],['paper','历年试卷']],'','资料类型');
+      const uploader=inp('file','',{multiple:true,accept:'.docx,.pptx,.pdf,.md,.txt,.png,.jpg,.jpeg,.webp','aria-label':'导入课程资料'});
       const paste=el('textarea',{rows:4,maxlength:30000,'aria-label':'粘贴课程资料',placeholder:'粘贴文字，例如「进程是正在运行的程序实例」。'});
       paste.value=prefs.courseNotes?.[noteKey]?.notes||'';
       const addText=btn('导入文字',async()=>{
@@ -97,15 +101,15 @@ export const knowledgeView=String.raw`
       });
       const upload=el('details',{className:'learn-tools',open:data.files.length?undefined:true},[
         node('summary','导入课程资料'),help('仅保存提取文字和答题记录，按本机账号、学期与课程隔离。每份最多 12 MB，支持 PPTX、DOCX、文本型 PDF、UTF-8 TXT 与 Markdown。'),
-        uploader,help('可识别部分 Office 表格、上下标和分式。支持系统文字识别的设备可另选 JPG、PNG、WebP。扫描页请先转成文字，复杂公式与图表需对照原文。'),paste,addText]);
+        flex(role,uploader),help('支持多选文件。可提取部分公式、上下标、根号与分式。支持系统文字识别时，可识别图片和单幅 JPEG 扫描页。导入前请按页核对。'),paste,addText]);
       const workspace=box('learn-list');
-      let saving=false,chapter='',questions=10,minutes=10,weakFirst=true,form='mixed';
+      let saving=false,chapter='',questions=10,minutes=10,weakFirst=true,form='mixed',level=0;
       async function saveLibrary(next,change){
         if(!active()||saving)return false;
         saving=true;
         try{
           if(temporary)temporaryBooks.set(key,next);
-          else rev=(await access({rev,...change})).rev;
+          else {rev=(await access({rev,...change})).rev;scheduleDeviceChange();}
           if(!active())return false;
           data=next;
           return true;
@@ -114,18 +118,50 @@ export const knowledgeView=String.raw`
           return false;
         }finally{saving=false;}
       }
+      async function proofread(passages,name){
+        return new Promise(resolve=>{
+          let pos=0;
+          const editor=el('textarea',{rows:8,maxlength:300000,'aria-label':'校对原文'});
+          const where=node('strong','');
+          const preview=box('learn-block',node('strong','核对识别结果 · '+name),where,editor);
+          const shift=delta=>{
+            passages[pos].text=editor.value.trim();
+            pos+=delta;
+            show();
+          };
+          const back=btn('上一页',()=>shift(-1)),next=btn('下一页',()=>shift(1));
+          const show=()=>{
+            editor.value=passages[pos].text;where.textContent=passages[pos].ref+' · '+(pos+1)+' / '+passages.length;
+            back.disabled=pos===0;next.disabled=pos===passages.length-1;
+          };
+          const end=ok=>{preview.remove();modal.removeEventListener('close',abort);resolve(ok);};
+          const abort=()=>end(false);
+          modal.addEventListener('close',abort,{once:true});
+          preview.append(flex(back,next,btn('取消',abort),btn('确认导入',()=>{
+            shift(0);end(true);
+          },'primary')));
+          upload.open=true;upload.append(preview);show();editor.focus();
+        });
+      }
       async function add(name,buffer){
         if(!active()||saving)return;
         if(data.files.length>=24){notice.textContent='每门课最多 24 份资料，请先移除不再使用的资料。';return;}
         uploader.disabled=addText.disabled=true;
         notice.textContent='正在本机提取正文…';
         try{
-          const passages=await module.readLearningFile(name,buffer);
+          const kind=role.value;
+          let passages=await module.readLearningFile(name,buffer);
+          if(!active())return;
+          if(passages.some(p=>p.ref.includes('识别'))){
+            if(!await proofread(passages,name)||!active()){notice.textContent='已取消导入。';return;}
+            passages=passages.filter(p=>p.text);
+            if(!passages.length||passages.reduce((n,p)=>n+p.text.length,0)>300000)throw Error('校对后的内容为空或超过 30 万字。');
+          }
           const text=passages.map(p=>p.text).join('\n');
           const fingerprint=await digest(text);
           if(!active())return;
           if(data.files.some(f=>f.id===fingerprint))throw Error('相同正文已经导入。');
-          const imported={name,id:fingerprint,passages};
+          const imported={name,id:fingerprint,passages,...(kind?{kind}:{})};
           const files=[...data.files,imported];
           if(!await saveLibrary({...data,files},{action:'add',add:imported}))return;
           notice.textContent=name+' · 提取 '+passages.length+' 个出处，'+text.length+' 字。请核对正文。';
@@ -137,20 +173,29 @@ export const knowledgeView=String.raw`
         finally{uploader.disabled=addText.disabled=false;}
       }
       uploader.onchange=async()=>{
-        const file=uploader.files[0];
-        if(!file)return;
+        const files=Array.from(uploader.files);
         uploader.value='';
-        if(file.size>12*1024*1024){notice.textContent='请选择 12 MB 以内的文件。';return;}
-        try{await add(file.name,await file.arrayBuffer());}
-        catch{if(active())notice.textContent='文件不可读，请重新选择。';}
+        if(files.length+data.files.length>24){notice.textContent='每门课最多 24 份资料。';return;}
+        const issues=[];
+        for(const file of files){
+          if(!active())return;
+          if(file.size>12*1024*1024){issues.push(file.name+' 超过 12 MB');continue;}
+          const before=data.files.length;
+          try{await add(file.name,await file.arrayBuffer());}
+          catch{notice.textContent='无法读取此文件，请重新选择。';}
+          if(before===data.files.length)issues.push(file.name+' · '+notice.textContent);
+        }
+        if(active()&&(files.length>1||issues.length))notice.textContent='已导入 '+(files.length-issues.length)+' / '+files.length+' 份。'+issues.join('；');
       };
       root.append(upload,workspace);
       notice.textContent=temporary?'演示和离线模式仅供本页试用，关闭或刷新页面后清空资料。':
         '正文与练习按本机账号加密保存，总容量 12 MB。不随偏好备份，请保留原文件。';
+      let topicSources=null,cachedTopics;
       function draw(){
         if(!active())return;
         const {chapters,locate}=module.reviewChapters(data.files);
         if(!chapters.has(chapter))chapter='';
+        const templates=module.paperTemplates(data.files);
         const choices=Array.from(chapters).slice(0,500);
         if(chapter&&!choices.some(([key])=>key===chapter))choices.push([chapter,chapters.get(chapter)]);
         const section=select([['','全部章节'],...choices],chapter,'选择学习章节');
@@ -159,6 +204,11 @@ export const knowledgeView=String.raw`
           .map((c,i)=>({...c,id:f.id+'-'+i,name:f.name,chapter:locate(f.id,c.ref)})));
         const cards=chapter?allCards.filter(c=>c.chapter===chapter):allCards;
         const current=module.studySummary(cards,data.marks,nowDay);
+        if(topicSources!==data.files){
+          cachedTopics=module.paperTopics(data.files,allCards);
+          topicSources=data.files;
+        }
+        const topics=cachedTopics;
         const grouped=new Map();
         for(const c of allCards){
           if(!grouped.has(c.chapter))grouped.set(c.chapter,[]);
@@ -214,11 +264,13 @@ export const knowledgeView=String.raw`
         for(const f of data.files){
           const remove=btn('移除',async()=>{
             if(!active()||!confirm('移除「'+f.name+'」及其全部错题与复习记录？'))return;
-            const next={files:data.files.filter(item=>item!==f),
+            const next={...data,files:data.files.filter(item=>item!==f),
               marks:Object.fromEntries(Object.entries(data.marks).filter(([k])=>!k.startsWith(f.id+'-')))};
+            if(next.draft?.questions?.some(q=>q.id.startsWith(f.id+'-')))next.draft={at:Math.max(Date.now(),next.draft.at+1),removed:true};
+            if(next.progress?.file===f.id)next.progress={at:Math.max(Date.now(),next.progress.at+1),removed:true};
             if(await saveLibrary(next,{action:'remove',remove:f.id})){notice.textContent='已移除。';draw();}
           });
-          library.append(line(f.name,f.passages.length+' 个出处 · '+allCards.filter(c=>c.id.startsWith(f.id+'-')).length+' 个知识点',remove));
+          library.append(line(f.name,(f.kind==='paper'?'历年试卷 · ':f.kind==='book'?'教材 · ':'')+f.passages.length+' 个出处 · '+allCards.filter(c=>c.id.startsWith(f.id+'-')).length+' 个知识点',remove));
         }
         const search=inp('search','',{placeholder:'查找知识点或原文','aria-label':'在本课程中检索'});
         const result=box('learn-rows');
@@ -226,7 +278,7 @@ export const knowledgeView=String.raw`
         const menu=flex();
         const metadata=c=>c.name+' · '+c.ref;
         const book=data.files.flatMap(f=>f.passages.filter(p=>!chapter||locate(f.id,p.ref)===chapter)
-          .map(p=>({...p,name:f.name})));
+          .map(p=>({...p,name:f.name,file:f.id})));
         let category='知识点',page=0;
         function browse(){
           const token=gradeText(search.value);
@@ -239,7 +291,18 @@ export const knowledgeView=String.raw`
             const quote=node('p',c.source||c.text);
             const detail=el('details',{className:'learn-tools'},[node('summary',title),quote,
               help(metadata(c)+(mark?' · 累计答错 '+mark.wrong+' 次 · 下次复习 '+mark.due:''))]);
+            const file=c.file||c.id.split('-')[0];
+            const bookmark=btn('记录阅读位置',async()=>{
+              const progress={file,ref:c.ref,at:Math.max(Date.now(),(data.progress?.at||0)+1)};
+              if(await saveLibrary({...data,progress},{action:'checkpoint',progress})){
+                bookmark.textContent='已记录';refreshBookmark();
+              }
+            });
+            detail.append(bookmark);
             if(c.answer){
+              const hits=topics.get(c.answer.normalize('NFKC').toLowerCase().replace(/\s+/g,''));
+              detail.append(help(module.learningType(c.source)+' · '+['基础','进阶','挑战'][module.cardLevel(c)-1]+
+                (hits?' · 试卷中出现词条「'+c.answer+'」 · '+[...hits].join('、'):'')));
               const attempt=el('textarea',{rows:3,maxlength:800,placeholder:'用自己的话解释「'+c.answer+'」',
                 'aria-label':'复述 '+c.answer});
               const feedback=help('');
@@ -295,6 +358,18 @@ export const knowledgeView=String.raw`
           if(rows.length)result.append(flex(prev,help((page+1)+' / '+Math.ceil(rows.length/8)+' 页 · '+rows.length+' 条'),next));
           else result.append(help('本栏暂无匹配内容。可切换到原文查看，或补充带定义的句子。'));
         }
+        const bookmarks=box('learn-bookmark');
+        function refreshBookmark(){
+          bookmarks.replaceChildren();
+          const prior=data.progress;
+          const file=data.files.find(f=>f.id===prior?.file);
+          const row=file?.passages.find(p=>p.ref===prior.ref);
+          if(!row){bookmarks.hidden=true;return;}
+          bookmarks.hidden=false;
+          bookmarks.append(el('details',{className:'learn-tools'},[node('summary','接着读 · '+file.name+' · '+row.ref),
+            node('p',row.text),btn('回到本章',()=>{chapter=locate(file.id,prior.ref);draw();})]));
+        }
+        refreshBookmark();
         const tabs=flex();
         for(const title of ['知识点','原文','错题本','待巩固','到期复习']){
           const tab=btn(title,()=>{
@@ -305,109 +380,34 @@ export const knowledgeView=String.raw`
           tabs.append(tab);
         }
         search.oninput=()=>{page=0;browse();};
-        function drillDown(pool,mock){
-          if(!pool.length || !active())return;
-          const chosen=pool.slice();
-          for(let i=chosen.length-1;i>0;i--){
-            const j=Math.floor(Math.random()*(i+1));
-            [chosen[i],chosen[j]]=[chosen[j],chosen[i]];
-          }
-          if(weakFirst){
-            const rank=c=>{
-              const mark=data.marks[c.id];
-              return !mark?2:!mark.last?0:mark.due<=nowDay?1:3;
-            };
-            chosen.sort((a,b)=>rank(a)-rank(b));
-          }
-          chosen.length=Math.min(mock?questions:Math.min(questions,5),chosen.length);
-          const results=box('learn-list');
-          const banner=help('');
-          const deadline=Date.now()+minutes*60000;
-          const controls=chosen.map((c,i)=>{
-            const title=node('b',(i+1)+'. '+c.prompt);
-            const norm=s=>s.normalize('NFKC').replace(/\s/g,'').toLowerCase();
-            const options=[...new Map(cards.filter(x=>norm(x.answer)!==norm(c.answer)).map(x=>[norm(x.answer),x.answer])).values()];
-            let field;
-            let expected=c.answer;
-            if(form==='compare'&&options.length){
-              const same=Math.random()<0.5;
-              const choice=same?c.answer:options[Math.floor(Math.random()*options.length)];
-              expected=same?'一致':'不同';
-              title.textContent=(i+1)+'. 与 '+metadata(c)+' 的对应原句是否一致？ '+c.prompt.replaceAll('______',()=>choice);
-              field=select([['','请选择'],['一致','一致'],['不同','不同']],'','第 '+(i+1)+' 题答案');
-            }else if((form==='choice'||(form==='mixed'&&i%2===0))&&options.length>=3){
-              const start=Math.floor(Math.random()*(options.length-2));
-              const answers=options.slice(start,start+3);
-              answers.splice(Math.floor(Math.random()*4),0,c.answer);
-              field=select([['','请选择'],...answers.map(a=>[a,a])],'','第 '+(i+1)+' 题答案');
-            }else field=inp('text','',{placeholder:'填写原文中的词语',maxlength:100,'aria-label':'第 '+(i+1)+' 题答案'});
-            const feedback=help('');
-            results.append(box('learn-block',title,field,feedback));
-            return {c,field,feedback,expected};
-          });
-          const submit=btn('交卷批改',async()=>{
-            if(!active() || !submit.isConnected || submit.disabled || saving)return;
-            submit.disabled=true;
-            clearInterval(timer);
-            let correct=0;
-            const marks={...data.marks};
-            const missed=[];
-            for(const {c,field,feedback,expected} of controls){
-              field.disabled=true;
-              const current=marks[c.id]=module.markStudyCard(marks[c.id],expected,field.value,nowDay);
-              if(!current.last)missed.push(c);
-              correct+=Number(current.last);
-              feedback.textContent=(current.last?'正确':(!field.value?'未作答':current.wrong>1?'重复答错':'首次答错')+' · 答案 '+expected)+' · '+metadata(c)+'\n'+c.source+'\n下次复习 '+current.due;
-            }
-            leave.disabled=true;
-            const updated=Object.fromEntries(controls.map(({c})=>[c.id,marks[c.id]]));
-            const ok=await saveLibrary({...data,marks},{action:'grade',marks:updated});
-            leave.disabled=false;
-            banner.textContent='答对 '+correct+' / '+controls.length+' · '+Math.round(100*correct/controls.length)+' 分'+(ok?' · 已更新错题和复习日期':' · 本次未保存');
-            if(active()){
-              submit.hidden=true;
-              const actions=flex();
-              if(missed.length&&ok)actions.append(btn('只重练本轮错题',()=>drillDown(missed,false),'primary'));
-              actions.append(reviewExports({module,active,course,cards:chosen,due:chosen.filter(c=>marks[c.id].due<=nowDay),wrong:missed}));
-              drill.append(actions);
-              drill.scrollIntoView({block:'start'});
-            }
-          },'primary');
-          const tick=()=>{
-            if(!active() || !banner.isConnected){clearInterval(timer);return;}
-            const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));
-            banner.textContent='模拟考试 · 剩余 '+Math.floor(seconds/60)+' 分 '+two(seconds%60)+' 秒 · 到时自动交卷';
-            if(!seconds)submit.click();
-          };
-          const timer=mock?setInterval(tick,1000):0;
-          const leave=btn('返回资料库',()=>{clearInterval(timer);draw();});
-          drill.replaceChildren(flex(leave,banner),help('按原文作答，填空忽略空格、大小写和全半角。备选词不足时改为填空。未答按错题记录。'),results,submit);
-          workspace.replaceChildren(drill);
-          top.hidden=upload.hidden=true;
-          if(mock)tick();
-          drill.scrollIntoView({block:'start'});
-        }
+        ${knowledgeExam}
         for(const [title,pool] of [['随堂练习',cards],['模拟考试',cards],['重练错题',wrong],['复习到期',due]]){
-          const start=btn(title,()=>drillDown(pool,title.startsWith('模拟')),title==='随堂练习'?'primary':'');
+          const start=btn(title,()=>assemble(pool,title.startsWith('模拟')),title==='随堂练习'?'primary':'');
           start.disabled=!pool.length;
           menu.append(start);
         }
-        const count=select(Array.from({length:10},(_,i)=>[i+1,i+1+' 题']),questions,'出题数');
+        const count=select(Array.from({length:40},(_,i)=>[i+1,i+1+' 题']),questions,'出题数');
         const duration=select([5,10,15,20,30,45,60,90].map(n=>[n,n+' 分钟']),minutes,'模拟考试时长');
-        const format=select([['mixed','填空与单选'],['blank','填空'],['choice','单选优先'],['compare','原文辨析']],form,'练习题型');
-        format.onchange=()=>{form=format.value;};
+        const format=select([['mixed','填空与单选'],...Object.entries(module.questionNames),['custom','自定义试卷']],form,'练习题型');
+        const difficulty=select([[0,'全部难度'],[1,'基础'],[2,'进阶'],[3,'挑战']],level,'难度筛选');
+        difficulty.onchange=()=>level=+difficulty.value;
+        format.onchange=()=>{form=format.value;custom.open=form==='custom';};
+        custom.open=form==='custom';
         const weakness=inp('checkbox','');
         weakness.checked=weakFirst;
         count.onchange=()=>{questions=+count.value;};
         duration.onchange=()=>{minutes=+duration.value;};
         weakness.onchange=()=>{weakFirst=weakness.checked;};
+        ${knowledgeCoach}
         const scope=box('learn-block',label('学习范围',section),progress,reviewPlan);
         if(chapters.size>500)scope.append(help('下拉展示前 500 章，可展开章节掌握度选择其他章节。'));
-        const options=flex(label('题型',format),label('题量上限',count),label('模拟时长',duration),label('优先练薄弱项',weakness));
+        const options=flex(label('题型',format),difficulty,label('题量上限',count),label('模拟时长',duration),label('优先练薄弱项',weakness));
         const exports=reviewExports({module,active,course,cards,due,wrong});
         top.hidden=upload.hidden=false;
-        workspace.replaceChildren(highlights,library,scope,options,menu,exports,help('每份资料最多抽取 300 个知识点，非模拟限 5 题。答错可立即重练，连续答对后按 1、3、7、14、30 天间隔复习。'),tabs,search,result);
+        workspace.replaceChildren(resume,highlights,bookmarks,coach,library,scope,options,custom,menu,exports,
+          help('每份最多 300 个知识点。快捷练习上限 5 题，模拟或自定义试卷最多 40 题。混合题可在备选词不足时改为填空。难度依据原文形式与长度估计。'),tabs,search,result);
         browse();
+        if(allCards.length)focusTick();
       }
       draw();
     }catch{if(active())notice.textContent='无法打开本机资料库，请核对账号和本机加密服务。原资料未被覆盖。';}

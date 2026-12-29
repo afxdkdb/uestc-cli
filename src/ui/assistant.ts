@@ -2,7 +2,16 @@ import { generateKeyPair, privateDecrypt, randomUUID, type KeyObject } from 'nod
 import { AppError } from '../core/errors.js';
 
 // SSE records may span chunks or UTF-8 boundaries. Never expose a partial secret.
-export async function readAssistantEvents(response: Response, credential: string, send: (text:string)=>void) {
+// Return only aggregate provider counts. Raw upstream fields need not be trusted or persisted.
+function modelUsage(value: unknown) {
+  if(!value || typeof value!=='object')return;
+  const {prompt_tokens:input,completion_tokens:output}=value as Record<string,unknown>;
+  if(typeof input==='number' && typeof output==='number' &&
+    [input,output].every(n=>Number.isSafeInteger(n)&&n>=0&&n<100000000)) return {input,output};
+}
+
+export async function readAssistantEvents(response: Response, credential: string, send: (text:string)=>void,
+  meter?: (usage: ReturnType<typeof modelUsage>)=>void) {
   if(!response.body)throw Error('missing answer');
   const reader=response.body.getReader(), decoder=new TextDecoder();
   let buffer='', answer='', count=0, ended=false, sent=0;
@@ -22,6 +31,7 @@ export async function readAssistantEvents(response: Response, credential: string
         if(!payload)continue;
         const chunk=JSON.parse(payload);
         if(chunk.error)throw Error('incomplete');
+        if(chunk.usage)meter?.(modelUsage(chunk.usage));
         const text=chunk.choices?.[0]?.delta?.content;
         if(typeof text!=='string')continue;
         answer+=text;
@@ -247,7 +257,7 @@ export function createAssistant(call: typeof fetch = fetch) {
       exchange.clear();
       for (const id of configs.keys()) drop(id);
     },
-    async request(client: string, owner: string, body: Buffer, storage?: Storage, preview?: (text:string)=>void) {
+    async request(client: string, owner: string, body: Buffer, storage?: Storage, preview?: (text:string)=>void, disconnect?: AbortSignal) {
       const state = (c?: Config) => ({
         configured: !!c,
         encrypted: !!storage,
@@ -355,7 +365,10 @@ export function createAssistant(call: typeof fetch = fetch) {
           storage.save({ ...saved, enabled: false });
       };
       const ctrl = (old.busy = new AbortController());
-      const timer = setTimeout(() => ctrl.abort(), 18000);
+      const stop=()=>ctrl.abort();
+      if(disconnect?.aborted)stop();
+      else disconnect?.addEventListener('abort',stop,{once:true});
+      const timer = setTimeout(stop, 45000);
       try {
         const authorization = 'Bearer ' + credential;
         const res = checking
@@ -377,6 +390,7 @@ export function createAssistant(call: typeof fetch = fetch) {
               body: JSON.stringify({
                 model: old.model,
                 stream: !planning && !!preview,
+                ...(!planning && preview ? {stream_options:{include_usage:true}} : {}),
                 ...(planning ? { response_format: { type: 'json_object' } } : {}),
                 max_tokens: 750,
                 thinking: { type: 'disabled' },
@@ -418,26 +432,29 @@ export function createAssistant(call: typeof fetch = fetch) {
           return { ...state(old), balances: result.balances, insufficientBalance: !result.available };
         }
         if (!planning && preview && res.headers?.get?.('content-type')?.includes('text/event-stream')) {
+          let usage: ReturnType<typeof modelUsage>;
           const answer=await readAssistantEvents(res,credential,text=>{
             if (configs.get(client)!==old || ctrl.signal.aborted) throw Error('stale');
             preview(text);
-          });
+          },value=>{usage=value;});
           if (configs.get(client)!==old || !answer.trim()) return fallback('未收到有效回答');
-          return { ...state(old), answer:answer.trim() };
+          return { ...state(old), answer:answer.trim(), ...(usage?{usage}:{}) };
         }
-        const data = (await res.json()) as { choices?: { finish_reason?: string; message?: { content?: unknown } }[] };
+        const data = (await res.json()) as { usage?: unknown; choices?: { finish_reason?: string; message?: { content?: unknown } }[] };
         const text = data?.choices?.[0]?.message?.content;
+        const usage=modelUsage(data?.usage);
         if (old !== configs.get(client) || typeof text !== 'string' || !text.trim())
           return fallback('未收到有效回答');
         if (planning) {
           const plan = data?.choices?.[0]?.finish_reason === 'stop' && parsePlan(text, req.limits);
-          return plan ? { ...state(old), plan } : fallback('未收到有效的完整计划');
+          return plan ? { ...state(old), plan, ...(usage?{usage}:{}) } : fallback('未收到有效的完整计划');
         }
-        return { ...state(old), answer: text.trim().slice(0, 6000).replaceAll(credential, '[已隐藏]') };
+        return { ...state(old), ...(usage?{usage}:{}), answer: text.trim().slice(0, 6000).replaceAll(credential, '[已隐藏]') };
       } catch {
         return fallback(ctrl.signal.aborted ? 'DeepSeek 等待超时或已取消' : 'DeepSeek 连接失败');
       } finally {
         clearTimeout(timer);
+        disconnect?.removeEventListener('abort',stop);
         delete old.busy;
       }
     },

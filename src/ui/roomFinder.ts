@@ -112,6 +112,24 @@ export const roomFinder = String.raw`
       if (campus.value && !r.campus && !custom.value || /未知|待定/.test(r.status)) return 'unknown';
       return '';
     }
+    const longest=inp('checkbox','');
+    longest.onchange=()=>{page=1;render();};
+    const uninterrupted=new Map();
+    function freeRun(room,marked){
+      if(!room.schedule||availability(room))return null;
+      const start=+first.value;
+      let end=start-1;
+      for(let n=start;n<=12;n++){
+        if(room.slots.has(n)||marked.some(h=>matches(room,h)&&h.start<=n&&h.end>=n))break;
+        end=n;
+      }
+      if(end<+last.value)return null;
+      const stop=minute(periodStart(end))+45;
+      const from=Math.max(minute(session?.from||periodStart(start)),requested.date===nowDay?minute(nowTime):0);
+      if(from>=stop)return null;
+      const crosses=start<=4&&end>4||start<=8&&end>8;
+      return {end,until:clock(stop),duration:stop-from,crosses};
+    }
     function card(r,marked,fav){
       const flag = availability(r);
       const slots = new Map(r.slots);
@@ -133,6 +151,8 @@ export const roomFinder = String.raw`
       const next = PERIODS.find(([n])=>+n>+last.value && slots.has(+n));
       const description = r.schedule ? [r.campus, next ? next[1]+' 起'+slots.get(+next[0]) : '之后未见排课'].filter(Boolean).join(' · ') : r.text;
       const item = box('rf-card',box('rf-card-head',node('strong',r.name),stamp,star),node('div',description,'rf-detail'));
+      const run=uninterrupted.get(r);
+      if(run)item.append(node('small','排课空档至 '+run.until+' · '+run.duration+' 分钟'+(run.crosses?'（含用餐时段）':''),'rf-duration'));
       if(!flag){
         const details = roomTimeline(r.name,requested,first.value,last.value,r.schedule?slots:null);
         const summary = details.querySelector('summary');
@@ -177,7 +197,13 @@ export const roomFinder = String.raw`
         clean(r.schedule?r.name:r.text).includes(key));
       const list = filtered.filter(r=>scope==='fav'?fav.includes(r.name):scope==='c'?isC(r):true);
       const rank = r => (availability(r)?4:0)+(session?.near&&!r.name.includes(session.near)?2:0)+(isC(r)?0:1);
-      list.sort((a,b)=>rank(a)-rank(b));
+      uninterrupted.clear();
+      for(const room of list){
+        const run=freeRun(room,marked);
+        if(run)uninterrupted.set(room,run);
+      }
+      const duration=r=>uninterrupted.get(r)?.duration||0;
+      list.sort((a,b)=>(longest.checked?duration(b)-duration(a):0)||rank(a)-rank(b));
       if(marked.length){
         const hidden = box('rf-holds',node('strong','本机已标记'));
         for(const h of marked)
@@ -200,6 +226,17 @@ export const roomFinder = String.raw`
         },'selected'));
         out.append(empty);
         return;
+      }
+      if(uninterrupted.size){
+        const sorted=[...uninterrupted.keys()].sort((a,b)=>duration(b)-duration(a)||rank(a)-rank(b));
+        const firstRoom=sorted[0];
+        const run=uninterrupted.get(firstRoom);
+        const same=sorted.slice(1).filter(r=>r.campus===firstRoom.campus&&r.name!==firstRoom.name).slice(0,2);
+        const tip=box('rf-longest',
+          box('',node('small','最长排课空档'),node('strong',firstRoom.name+' · 至 '+run.until),
+          help(same.length?'备选  '+same.map(r=>r.name+' 至 '+uninterrupted.get(r).until).join('、'):'暂无同校区备选教室')),
+          label('按空档时长排序',longest));
+        out.append(tip,help('按当天排课和已知借用估算，含课间和午晚休。教室是否开放请现场确认。'));
       }
       const floors=new Map();
       for(const row of list){

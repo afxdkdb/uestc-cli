@@ -54,15 +54,22 @@ public final class CampusReminders extends BroadcastReceiver {
 
     private static void remind(Context c, JSONObject event) {
         if (!allowed(c)) return;
-        String title = category(event.optString("kind")) + "提醒";
-        Notification note = new Notification.Builder(c, CHANNEL)
+        long start = event.optLong("start");
+        long until = start - System.currentTimeMillis();
+        if (until <= 0) return;
+        String title = category(event.optString("kind")) + (event.optBoolean("depart") ? "出发提醒" : "提醒");
+        boolean exams = "exam".equals(event.optString("kind"));
+        Notification.Builder note = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_reminder)
                 .setContentTitle("成电校园 · " + title)
-                .setContentText("轻触查看即将开始的安排")
-                .setContentIntent(CampusWidgets.open(c))
+                .setContentText(event.optBoolean("depart") ? "请预留路程时间，轻触查看安排" : "轻触查看即将开始的安排")
+                .setContentIntent(CampusWidgets.open(c, exams))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setAutoCancel(true).build();
-        c.getSystemService(NotificationManager.class).notify(70, note);
+                .setAutoCancel(true).setTimeoutAfter(until);
+        if (!"task".equals(event.optString("kind")) && until <= 2 * 3600000L) {
+            note.setWhen(start).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);
+        }
+        c.getSystemService(NotificationManager.class).notify(70, note.build());
     }
 
     private static void refresh(Context c, JSONObject data, boolean fire) throws JSONException {
@@ -120,8 +127,10 @@ public final class CampusReminders extends BroadcastReceiver {
                     if (at <= previous || at > maximum || at >= alarm.getLong("start") ||
                             !alarm.getString("kind").matches("class|task|exam")) return false;
                     previous = at;
-                    batch.put(i, new JSONObject().put("at",at).put("start",alarm.getLong("start"))
-                            .put("kind",alarm.getString("kind")));
+                    JSONObject entry = new JSONObject().put("at",at).put("start",alarm.getLong("start"))
+                            .put("kind",alarm.getString("kind"));
+                    if (alarm.optBoolean("depart") && !"task".equals(alarm.getString("kind"))) entry.put("depart",true);
+                    batch.put(i, entry);
                 }
             }
             if (!data.getBoolean("widget")) data = new JSONObject().put("alarms", alarms).put("reserve",reserve);

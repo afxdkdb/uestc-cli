@@ -25,7 +25,7 @@ export const mobileControls = String.raw`
     });
   }
   function phoneLaunch(key) {
-    if (!['plan','revision','room'].includes(key)) return;
+    if (!['plan','revision','room','knowledge','degree','todos'].includes(key)) return;
     if (!state.brief) { mobileShortcut = key; return; }
     mobileShortcut = undefined;
     if (typeof open === 'function' && typeof panels !== 'undefined' && panels[key]) open(key);
@@ -55,6 +55,50 @@ export const mobileControls = String.raw`
       if (data.events.length > 250) throw Error('30 天内超过 250 项，已停止写入。');
     }
     return data;
+  }
+  // A calendar write replaces a whole 30-day range. Never mirror partial loads or an account switch.
+  let calendarTimer,calendarWriting=false,calendarPending=false,calendarEpoch=0;
+  const calendarSetting=a=>a+'-phone-calendar-v2';
+  const calendarReady=()=>!!owner&&!state.mode&&state.health==='active'&&!layout.private&&!document.hidden&&
+    !!(mobilePort||mobileIos())&&!!stamps.schedule&&
+    (typeof pendingModules==='undefined'||(!pendingModules.has('schedule')&&!pendingModules.has('exams')))&&
+    (typeof moduleErrors==='undefined'||(!moduleErrors.has('schedule')&&!moduleErrors.has('exams')));
+  function scheduleCalendarMirror(){
+    clearTimeout(calendarTimer);
+    if(!calendarReady()||!read(calendarSetting(owner),{})?.on)return;
+    const account=owner, generation=mobileGeneration,epoch=calendarEpoch;
+    const alive=()=>account===owner&&generation===mobileGeneration&&calendarEpoch===epoch&&calendarReady()&&read(calendarSetting(account),{})?.on;
+    calendarTimer=setTimeout(async()=>{
+      if(!alive())return;
+      if(calendarWriting){calendarPending=true;return;}
+      calendarWriting=true;
+      try{
+        const data=await phoneCalendar(phoneAgenda(),account,false,Date.now());
+        if(!alive()||!data.events.length)return;
+        const saved=read(calendarSetting(account),{});
+        const shape=await calendarShape(data);
+        if(!alive()||shape.hash===saved.hash)return;
+        if((saved.classes&&!shape.classes)||(saved.exams&&(!shape.exams||!stamps.exams))){
+          if(!saved.review)notifyUI('本次安排缺少整类课程或考试，已保留系统日历。请手动核对。');
+          store(calendarSetting(account),{...saved,review:true});return;
+        }
+        if(!await phoneCommand('calendar',data))throw Error();
+        if(alive())store(calendarSetting(account),{on:true,...shape,at:Date.now()});
+      }catch{
+        if(alive()){
+          store(calendarSetting(account),{on:false});
+          notifyUI('自动更新系统日历已暂停，请检查权限和课表后重新开启。');
+        }
+      }finally{
+        calendarWriting=false;
+        if(calendarPending){calendarPending=false;scheduleCalendarMirror();}
+      }
+    },1800);
+  }
+  async function calendarShape(data){
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(data)));
+    return {hash:Array.from(new Uint8Array(bytes)).join('-'),classes:data.events.some(e=>e.title.startsWith('课程')),
+      exams:data.events.some(e=>e.title.startsWith('考试'))};
   }
   function phoneDeviceControls(group, account, generation, available) {
     const current = () => account === owner && generation === mobileGeneration;
@@ -129,21 +173,43 @@ export const mobileControls = String.raw`
     const erase = btn('清除此范围', () => write(true));
     sync.disabled = !available || layout.private;
     erase.disabled = !available;
-    group.append(node('h3','系统日历'),result,flex(sync,erase));
-    async function write(clear) {
+    const mirror=inp('checkbox','');
+    const last=available?read(calendarSetting(account),{}):{};
+    mirror.checked=last?.on===true;
+    mirror.disabled=!available||layout.private;
+    if(last?.review)result.textContent='部分安排缺失，自动更新已保留原记录。请核对后手动更新。';
+    else if(last?.at)result.textContent+=' 上次写入 '+fmt(last.at);
+    mirror.onchange=()=>{
+      if(!current())return;
+      if(!mirror.checked){calendarEpoch++;clearTimeout(calendarTimer);store(calendarSetting(account),{on:false});}
+      else {mirror.checked=false;write(false,true);}
+    };
+    group.append(node('h3','系统日历'),result,flex(sync,erase),label('前台自动更新系统日历',mirror),
+      help('仅在登录有效、应用可见时跟随本地安排更新。隐私模式暂停，清除此范围会同时关闭自动更新。'));
+
+    async function write(clear,enable=false) {
       if (!current() || !available || (!clear && layout.private)) return;
-      sync.disabled = erase.disabled = true;
+      if(calendarWriting)return notifyUI('正在更新系统日历，请稍候。');
+      calendarWriting=true;calendarEpoch++;clearTimeout(calendarTimer);
+      sync.disabled = erase.disabled = mirror.disabled = true;
       try {
         const data = await phoneCalendar(phoneAgenda(),account,clear,Date.now());
         if (!current() || (!clear && layout.private)) return;
         const n = data.events.length;
         if (!clear && !n) { notifyUI('未找到时间完整的课程或考试，已保留原日历。'); return; }
         if (!confirm(clear ? '清除从今天起 30 天内本应用为当前账号写入的课程和考试？' :
-                '按本地课表和考表更新 '+ n +' 项，替换从今天起 30 天内本应用为当前账号写入的安排。请先确认数据完整。系统日历可能同步至云端。继续吗？')) return;
+                (enable?'开启自动更新并':'')+'按本地课表和考表更新 '+ n +' 项，替换从今天起 30 天内本应用为当前账号写入的安排。请先确认数据完整。系统日历可能同步至云端。继续吗？')) return;
         if (!await phoneCommand(clear ? 'clear' : 'calendar',data)) throw Error();
+        if(current()){
+          const shape=clear?null:await calendarShape(data);
+          if(!current())return;
+          const on=!clear&&(enable||mirror.checked);
+          if(store(calendarSetting(account),clear?{on:false}:{on,...shape,at:Date.now()}))mirror.checked=on;
+          else notifyUI('未能保存自动更新设置，请核对本机存储。');
+        }
         if (current()) result.textContent = clear ? '已清除此账号未来 30 天的导入记录。' : '已更新系统日历，共 '+n+' 项。重复更新将按来源去重。';
       } catch { if (current()) notifyUI('日历操作未完成，请检查读写授权和可写日历。单次最多 250 项。'); }
-      finally { sync.disabled = !available || layout.private; erase.disabled = !available; }
+      finally { calendarWriting=false;sync.disabled = mirror.disabled = !available || layout.private; erase.disabled = !available; scheduleCalendarMirror(); }
     }
     return status;
   }

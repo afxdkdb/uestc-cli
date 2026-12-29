@@ -2,4 +2,5 @@
     <string name="shortcut_plan">校园日程</string>
     <string name="shortcut_revision">考试安排</string>
     <string name="shortcut_room">自习室查询</string>
+    <string name="shortcut_knowledge">课程知识库</string>
 </resources>

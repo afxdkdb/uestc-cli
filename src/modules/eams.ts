@@ -1578,7 +1578,16 @@ export class EamsService {
       const timeIdx = idx('上课时间');
       const roomIdx = idx('上课地点');
 
+      // Applicant counts and actual enrolment are distinct. Only use unambiguous headers.
+      const exactColumn=(pattern:RegExp)=>table.headers.findIndex(h=>pattern.test(h.replace(/\s+/g,'')));
+      const capacity=exactColumn(/^(?:容量|课程容量|班级容量|人数上限|限选人数)$/);
+      const applicants=exactColumn(/^(?:申请人数|报名人数|选课申请人数)$/);
+      const enrolled=exactColumn(/^(?:已选人数|已选中人数|已选课人数)$/);
+      const count=(row:string[],i:number)=>i>=0 && /^\d{1,6}$/.test(row[i]?.trim()??'') ? row[i]!.trim() : '';
       const items: EamsPublicCourseItem[] = table.rows.map((row) => ({
+        ...(count(row,capacity)?{capacity:count(row,capacity)}:{}),
+        ...(count(row,applicants)?{applicants:count(row,applicants)}:{}),
+        ...(count(row,enrolled)?{enrolled:count(row,enrolled)}:{}),
         courseNo: noIdx >= 0 ? row[noIdx] ?? '' : '',
         courseCode: codeIdx >= 0 ? row[codeIdx] ?? '' : '',
         courseName: nameIdx >= 0 ? row[nameIdx] ?? '' : '',
@@ -1823,6 +1832,9 @@ export interface EamsPlanCourse {
 }
 
 export interface EamsPublicCourseItem {
+  capacity?: string;
+  applicants?: string;
+  enrolled?: string;
   courseNo: string;
   courseCode: string;
   courseName: string;

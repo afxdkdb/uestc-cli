@@ -171,12 +171,18 @@ export const billCharts = String.raw`
       visits.set(key,item);
     }
     const list = box('bill-shops');
-    for (const [i,[name,item]] of [...visits].sort(([,a],[,b])=>b.times-a.times||b.total-a.total).slice(0,10).entries()) {
-      const row = btn('',()=>drill(name,r=>r.expense && r.amt!==null && (r.desc||'商户未注明')===name),'bill-shop');
-      row.append(node('i',two(i+1)),node('span',name),node('small',item.times+' 次'),node('b',billMoney(item.total)),icon('right'));
-      list.append(row);
-    }
-    if (!visits.size) list.append(box('bill-zero',icon('list'),'暂无已识别的消费商户'));
-    return box('bill-panel',billHeading('pin','常去商户',node('small','按消费次数排序')),list);
+    const order=select([['visits','按消费次数排序'],['amount','按已知支出排序']],'visits','商户排名方式');
+    order.onchange=()=>{
+      list.replaceChildren();
+      for (const [i,[name,item]] of [...visits].sort(([,a],[,b])=>order.value==='amount'?b.total-a.total||b.times-a.times:b.times-a.times||b.total-a.total).slice(0,10).entries()) {
+        const row = btn('',()=>drill(name,r=>r.expense && r.amt!==null && (r.desc||'商户未注明')===name),'bill-shop');
+        row.append(node('i',two(i+1)),node('span',name),node('small',item.times+' 次'),node('b',billMoney(item.total)),icon('right'));
+        list.append(row);
+      }
+      if (!visits.size) list.append(box('bill-zero',icon('list'),'暂无已识别的消费商户'));
+    };
+    order.onchange();
+    return box('bill-panel',billHeading('pin','常去商户',order),list);
+
   }
 `;

@@ -27,11 +27,13 @@ public final class CampusWidgetBridge: NSObject {
                 Task { @MainActor in await CampusActivities.update(snapshot) }
             }
             WidgetCenter.shared.reloadTimelines(ofKind: CampusSnapshot.kind)
+            WidgetCenter.shared.reloadTimelines(ofKind: CampusSnapshot.examKind)
             return true
         } catch {
             Task { @MainActor in await CampusActivities.update(nil) }
             try? files.removeItem(at: url)
             WidgetCenter.shared.reloadTimelines(ofKind: CampusSnapshot.kind)
+            WidgetCenter.shared.reloadTimelines(ofKind: CampusSnapshot.examKind)
             return false
         }
     }

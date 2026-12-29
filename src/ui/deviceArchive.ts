@@ -3,14 +3,14 @@ import type { AcademicCacheStore, ConfigStore } from '../core/config.js';
 import { AppError } from '../core/errors.js';
 import { parseIsoDate } from '../core/ics.js';
 import { examDay } from '../modules/examData.js';
-import { material } from './courseLibrary.js';
+import { material, safeCheckpoint, mergeCheckpoint, type StudyCheckpoint } from './courseLibrary.js';
 import { pickCourses, pickExams } from './academicSnapshot.js';
 import type { StudyMark } from '../modules/learning.js';
 
 type Schedule = NonNullable<AcademicCacheStore['schedule']>;
 type Exams = NonNullable<AcademicCacheStore['exams']>;
 type Grade = {term:string; at:number; rows:string[][]};
-type Book = {files:ReturnType<typeof material>[]; marks:Record<string,StudyMark>};
+type Book = StudyCheckpoint & {files:ReturnType<typeof material>[]; marks:Record<string,StudyMark>};
 type Library = Record<string,Book>;
 type Records = { schedules?:Schedule[]; papers?:Exams[]; grades?:Grade[]; library?:Library };
 type Term = {id:string; label:string};
@@ -53,7 +53,7 @@ function safeBook(book:Book):Book {
     parseIsoDate(m.due);
     marks[key]={due:m.due,attempts:m.attempts,wrong:m.wrong,streak:m.streak,last:m.last};
   }
-  return {files:files.sort((a,b)=>compare(a.id,b.id)),marks:Object.fromEntries(Object.entries(marks).sort(([a],[b])=>compare(a,b)))};
+  return {files:files.sort((a,b)=>compare(a.id,b.id)),marks:Object.fromEntries(Object.entries(marks).sort(([a],[b])=>compare(a,b))),...safeCheckpoint(book)};
 }
 function libraryEntries(shelf:Library) {
   check(shelf && typeof shelf==='object' && !Array.isArray(shelf));
@@ -69,6 +69,7 @@ function combineBooks(current:Library, other:Library) {
   for(const [id,remote] of Object.entries(other)){
     const book=out[id]??={files:[],marks:{}};
     for(const file of remote.files)if(!book.files.some(f=>f.id===file.id))book.files.push(file);
+    Object.assign(book,mergeCheckpoint(book,remote));
     for(const [key,mark] of Object.entries(remote.marks)){
       const local=book.marks[key];
       if(!local || local.attempts<mark.attempts)book.marks[key]=mark;
@@ -149,7 +150,7 @@ export function deviceArchive(store:Store,principal:string,body:Buffer,known:Ter
   const grades:Grade[]=scope.grades?store.desktopRecord(principal,'history')??[]:[];
   const local=project({schedules:schedules.filter(r=>r.courses.length),papers:papers.filter(r=>r.exams.length),grades,library:shelf?.courses});
   const checkSize=(data:Records)=>{
-    if(Buffer.byteLength(JSON.stringify(data))>2800000)throw new AppError('input','迁移档案超过 2.8 MB，请减少勾选范围。');
+    if(Buffer.byteLength(JSON.stringify(data))>20*1024*1024)throw new AppError('input','迁移档案超过 20 MiB，请减少勾选范围。');
   };
   checkSize(local);
   const revision=fingerprint(JSON.stringify([local,shelf?.rev,scope.tables?[schedules,papers]:null]));
@@ -163,6 +164,8 @@ export function deviceArchive(store:Store,principal:string,body:Buffer,known:Ter
     ...(scope.library?{library:combineBooks(local.library!,incoming.library!)}:{}),
   });
   checkSize(next);
+  if(scope.library && Buffer.byteLength(JSON.stringify({rev:'x'.repeat(36),courses:next.library}))>12*1024*1024)
+    throw new AppError('input','合并后将超过本机课程资料 12 MiB 上限，请先整理资料。');
   // Rebind a term to the destination's ID, without changing the local calendar,
   // sync preferences or the selected term. Never prune an unselected record.
   const updated={...cache,principal};
