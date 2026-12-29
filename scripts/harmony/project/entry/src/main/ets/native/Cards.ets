@@ -14,6 +14,9 @@ class AgendaCard {
   following: string = '';
   last: string = '';
   stamp: string = '';
+  today: string = '详情已隐藏';
+  date: string = '成电校园';
+  syncHint: string = '偏好 · 手机提醒与隐私';
 }
 
 function clean(text?: string): string {
@@ -70,6 +73,14 @@ export function renderCard(context: common.Context): formBindingData.FormBinding
       .sort((a: CampusEvent, b: CampusEvent) => a.start - b.start);
     const tasks = events.filter((e: CampusEvent) => e.kind === 'task' &&
       Math.floor((e.start + 28800000) / DAY) === Math.floor((now + 28800000) / DAY));
+    const today = events.filter((e: CampusEvent) =>
+      Math.floor((e.start + 28800000) / DAY) === Math.floor((now + 28800000) / DAY));
+    const lectures = today.filter((e: CampusEvent) => e.kind === 'class').length;
+    const tests = today.filter((e: CampusEvent) => e.kind === 'exam').length;
+    info.date = '今日 · ' + beijingTime(now).slice(0, 5);
+    info.syncHint = info.stamp;
+    info.today = now - updated > 7 * DAY ? '请打开应用更新' :
+      lectures + ' 节课  ·  ' + tests + ' 场考试  ·  ' + tasks.length + ' 项待办';
     if (next.length > 0 && now - updated <= 7 * DAY) {
       const item = next[0];
       info.heading = item.kind === 'exam' ? '下一场考试' : '下一节课';

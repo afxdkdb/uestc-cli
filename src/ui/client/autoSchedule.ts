@@ -130,7 +130,7 @@ export function autoSchedule(input:Selection){
     else{reset();tools.remove();}
   };
   tools.append(teacher,campus,day,avoid,fridayLabel,maximum,walk.label,journey.label,strictLabel,solve,more,cancel);
-  root.append(heading,make('p','将意向课程加入草稿，自动组合备选班次。保留所有课程和预排课，排除未排完整的班次。按上方比较偏好排序，毕业优先时尽量保留原班。连续节次按节号计算，跨午休也计入。班车按周内及周末参考时刻估算，节假日和临时调整请另行核实。'),sectionList,status,list);
+  root.append(heading,make('p','将意向课程加入草稿，自动组合备选班次。保留所有课程和预排课，排除未排完整的班次。按上方比较偏好排序，毕业优先时尽量保留原班。连续节次按节号计算，跨午休也计入。班车按周内及周末参考时刻估算，节假日和临时调整请另行核实。'),make('small','均衡学习降低单日高峰，科研优先保留工作日整上午或整下午，考研优先保留每周同一时间的工作日双节空档。通勤优先按跨校区时长及已知同校区换楼每次 10 分钟估算，不含等车。'),sectionList,status,list);
   // Only mount form controls when visible. A dropped-section launch opens it immediately.
   if(input.rejected)status.before(tools);
   async function run(online:boolean){
@@ -183,8 +183,11 @@ export function autoSchedule(input:Selection){
         const title=(rejected.size?'替换方案 ':'方案 ')+(i+1)+' · 换 '+changes+' 个班';
         const meta='周均早八 '+metrics.early.toFixed(1)+' 次 · 空闲 '+metrics.free.toFixed(1)+' 天 · 跨校区 '+
           (metrics.unknownCampus?'待核对':metrics.trips.toFixed(1)+' 次')+' · 空档 '+gaps.toFixed(1)+' 节';
+        const daily='周均 '+metrics.load.toFixed(1)+' 节 · 单日最多 '+metrics.peak+' 节 · 教学日最长连空 '+metrics.spare+
+          ' 节 · 工作日周均空闲 '+metrics.research.toFixed(1)+' 个半天 · 固定双节自习 '+metrics.fixedPairs+
+          ' 段/周 · 周均通勤 '+(metrics.unknownCampus?'校区待确认':(metrics.trips*(+walk.n.value+ +journey.n.value)+metrics.moves*10).toFixed(0)+' 分钟');
         const summary='最长连续 '+commute.longest+' 节 · 无可达班车 '+commute.missed+' 次 · 待核实衔接 '+commute.unknown+' 次';
-        descriptions.push(title+' '+meta+' · '+summary);
+        descriptions.push(title+' '+meta+' · '+summary+' · '+daily);
         const timetable=make('details');
         timetable.append(make('summary','核对班车 · '+summary));
         for(const ride of commute.transfers){
@@ -202,7 +205,7 @@ export function autoSchedule(input:Selection){
         use.disabled=!changes || input.saved.length+1>=maxScenarios;
         if(!changes)use.textContent='当前班次';
         else if(use.disabled)use.textContent='对比方案已满';
-        row.append(make('b',title),make('p',meta),timetable,courses,use);
+        row.append(make('b',title),make('p',meta),make('small',daily),timetable,courses,use);
         list.append(row);
       });
       if(!offline){

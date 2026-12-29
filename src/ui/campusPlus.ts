@@ -1,4 +1,7 @@
+import { impactActions } from './impactActions.js';
+
 export const campusPlus = String.raw`
+  ${impactActions}
   function groupSettings(privacy, entries, previous) {
     const nav = box('plus-menu'), rail = box('pref-rail'), sections = box('plus-sections');
     const search = inp('search',previous?.query || '', {placeholder:'搜索设置', 'aria-label':'搜索偏好设置'});
@@ -97,6 +100,7 @@ export const campusPlus = String.raw`
     main.append(panel);
     panel.append(help('对照最近两周的变化和当前课表，班车按内置时刻估算。'+updatesQuality()));
     if (!changes.length) panel.append(help('暂无未读的课表或考表变化。'));
+    const flexible=new Set();
     for (const change of changes) {
       const affected=matchChanges(change,planningRows(),nowDay+nowTime);
       const row=affected[0];
@@ -109,6 +113,14 @@ export const campusPlus = String.raw`
         if(affected.length>1)block.append(help('涉及 '+affected.length+' 次上课，下方列出最近一次和全部冲突。'));
         const late = row.examId ? planningRows().filter(t=>t.exam===row.examId && !t.done && t.date+t.to>row.date+row.from) : [];
         block.append(line(row.date+' '+row.from+'–'+row.to+' · '+(row.place || '地点待定'), nextTravel(row)));
+        const routes=el('details',{className:'lesson-ledger'},[node('summary','逐次核对通勤 · '+affected.length+' 次')]);
+        for (const r of affected) {
+          const legs=atlasDay(planningRows(),r.date);
+          for(const leg of legs.filter(l=>l.event===r||l.before===r))
+            routes.append(line(r.date+' · '+leg.event.name+' · '+leg.title,leg.detail));
+        }
+        block.append(routes);
+        for(const r of [...clash,...late])if(r.id)flexible.add(r);
         for (const t of new Set([...clash,...late])) block.append(line(t.name, late.includes(t)?'复习晚于考试时间':'时间冲突 · '+t.date+' '+t.from+'–'+t.to,
           t.id ? btn('编辑安排',()=>open('reviewTask',t)) : btn('查看日程',()=>open('plan'))));
         block.append(flex(btn('查看班车',()=>{modal.close();navigate('bus');}),
@@ -117,6 +129,7 @@ export const campusPlus = String.raw`
       }
       panel.append(block);
     }
+    impactPreview(panel,flexible);
     panel.append(flex(btn('完整时间线',()=>open('timeline')),btn('标为已阅',()=>{
       prefs.impactSeen = Math.max(prefs.impactSeen || 0, ...changes.map(c=>c.at));
       save();renderIntelligence();open('impact');

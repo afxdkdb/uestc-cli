@@ -86,10 +86,11 @@ export const termPicker = String.raw`
       if (current) courses = state.courses;
       else if (table?.courses?.length) {
         const changes = prefs.lessons?.[id] || prefs.lessons?.[key] || [];
-        courses = withAdjustments(table.courses, changes);
+        courses = withAdjustments(lessonVersion(table)?.courses || table.courses, changes);
       }
       byKey.set(key, {
         key, current, label:key, calendar:cal.get(key), semesterId:id || existing?.semesterId, courses,
+        source:table?.courses?.length ? table : existing?.source,
         syncedAt:table?.syncedAt || existing?.syncedAt || (current ? stamps.schedule : undefined),
         papers:current ? state.exams : table?.papers?.filter(__uestcClient.isActiveExam) || existing?.papers,
         paperTime:current ? stamps.exams : table?.paperTime || existing?.paperTime,
@@ -121,10 +122,11 @@ export const termPicker = String.raw`
     fillTerms.textContent = loadingTerms ? '正在获取…' : '补齐课表';
     toAgenda.disabled = !t.calendar?.startDate;
     fixDates.hidden = !!t.calendar?.startDate || !!state.mode;
-    termStatus.textContent = note || (!t.saved ? '课表尚未获取' : t.calendar?.startDate
+    const restored=lessonVersion(t.source);
+    termStatus.textContent = (restored?'本机历史课表 · '+lessonStamp(restored.syncedAt)+' · 管理课表可返回最新。':'')+(note || (!t.saved ? '课表尚未获取' : t.calendar?.startDate
       ? (t.courses?.length || 0) + ' 条课程 · ' + t.calendar.startDate + ' 起 · ' +
         books.filter(row => row.saved && row.calendar).length + ' 个学期已排入日程'
-      : '缺少第一周日期，设置校历后可排入日程。');
+      : '缺少第一周日期，设置校历后可排入日程。'));
   }
   function viewTable(t) {
     archive = t.current ? null : t;

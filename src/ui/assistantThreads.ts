@@ -1,5 +1,61 @@
 export const assistantThreads = String.raw`
-    // A thread is local display history. Only the current question and approved evidence can leave it.
+    // Only previous approved model exchanges are eligible. Local facts, files and plans stay out.
+    let turns=[],replyCache=null;
+    function resetTurns(){
+      turns=[];replyCache=null;
+    }
+    function saveTurn(q,a){
+      if(!q||!a||!owner||layout.private||state.mode||secretLine.test(q)||secretLine.test(a))return;
+      turns=[...turns.slice(-3),{q,a}];
+    }
+    function threadProperties(rows,key,patch){
+      let found=false;
+      const next=rows.map(r=>{
+        if((r.thread||'legacy')!==key)return r;
+        found=true;return {...r,...patch};
+      });
+      return found?next:null;
+    }
+    function modifyThread(key,patch){
+      const account=owner,id=historyVersion;
+      const live=()=>account&&account===owner&&!state.mode&&!layout.private&&prefs.chatRemember&&id===historyVersion;
+      if(!live())return;
+      writing=writing.catch(()=>{}).then(async()=>{
+        if(!live())return;
+        const k=historyKey(account),rows=threadProperties(retained(await readHistory(account)),key,patch);
+        if(!rows||!live())return;
+        const value=await sealDeviceSettings(k,rows);
+        if(live())await deviceConfigStore(k,{value});
+      }).catch(()=>{if(live())memoryState.textContent='保存对话信息失败，请检查本机存储。';});
+      showSaved();
+    }
+    function threadControls(key,items){
+      const first=items[0],title=inp('text',first.caption||'',{maxlength:40,placeholder:'对话名称','aria-label':'对话名称'});
+      const course=inp('text',first.topic||'',{maxlength:40,placeholder:'所属课程（可选）','aria-label':'对话所属课程'});
+      return box('helper-thread-edit',title,course,flex(
+        btn('保存名称与课程',()=>{
+          if(secretLine.test(title.value+course.value))return notifyUI('请勿填写登录信息。');
+          modifyThread(key,{caption:title.value.trim().slice(0,40),topic:course.value.trim().slice(0,40)});
+        }),
+        btn(first.pinned?'取消置顶':'置顶',()=>modifyThread(key,{pinned:!first.pinned}))));
+    }
+    function renderSourceLinks(answer,parts,docs){
+      for(const [index,part] of parts.entries()){
+        const doc=docs[index];
+        if(!doc||!part.snippets?.length)continue;
+        const excerpt=help('点开出处后可在本机核对全文。');
+        const chips=box('helper-source-chips');
+        for(const item of part.snippets){
+          chips.append(btn(item.ref,()=>{
+            excerpt.textContent=doc.passages[item.index]?.text||'暂无原文。';
+            excerpt.scrollTop=0;
+          }));
+        }
+        answer.append(el('details',{className:'helper-references helper-source'},[
+          node('summary',part.title+' · '+doc.name+' · '+part.snippets.length+' / '+part.total+' 段'+
+            (part.matched?'':' · 无直接匹配，按位置抽样')),chips,excerpt]));
+      }
+    }
     let threadKey='', files=[], attachmentsVersion=0;
     const discardFiles=()=>{
       files=[];attachmentsVersion++;fileList.replaceChildren();fileList.hidden=true;
@@ -7,10 +63,14 @@ export const assistantThreads = String.raw`
     };
     function newThread(rows=[],id=''){
       generation++;reading?.abort();reading=null;
-      threadKey=id; discardFiles(); messages.replaceChildren();
+      resetTurns();threadKey=id; discardFiles(); messages.replaceChildren();
       send.disabled=false;stopAnswer.hidden=true;send.hidden=false;
       question.value='';showPage('chat',false);showThread(false);
-      for(const r of rows.slice(0,24).reverse())say(r.who,r.text,[],false);
+      let previous;
+      for(const r of rows.slice(0,24).reverse()){
+        if(r.contextAllowed&&previous?.who==='我')saveTurn(previous.text,r.text);
+        say(r.who,r.text,[],false);previous=r;
+      }
       question.focus();
     }
     function removeThread(key){
@@ -69,20 +129,11 @@ export const assistantThreads = String.raw`
       finally{if(ready())attach.disabled=false;}
     };
     function evidence(q){
-      const tokens=Array.from(new Set(q.toLowerCase().match(/[a-z\d]{2,}|[\u4e00-\u9fff](?=[\u4e00-\u9fff])/g)||[]));
-      return files.map((file,i)=>{
-        const ranked=file.passages.map((p,n)=>{
-          const text=p.text.toLowerCase();
-          return {p,n,hits:tokens.reduce((sum,t)=>sum+Number(text.includes(t)),0)};
-        }).sort((a,b)=>b.hits-a.hits||a.n-b.n);
-        const lines=ranked.slice(0,3).sort((a,b)=>a.n-b.n).map(({p,n})=>
-          '['+(p.ref||'第 '+(n+1)+' 段')+'] '+p.text.slice(0,Math.floor(870/files.length)));
-        return {title:'资料 '+(i+1),text:lines.join('\n'),share:true};
-      });
+      return rankAssistantFiles(files,q);
     }
     function recordUsage(row,reply){
       const u=reply?.usage;
       if(!u||!row||!owner||layout.private||state.mode||!prefs.modelCalls?.includes(row))return;
-      row.input=u.input;row.output=u.output;save();
+      if(assistantUsageReceipt(prefs,row,u))save();
     }
 `;

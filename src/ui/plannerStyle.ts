@@ -1,5 +1,29 @@
 // Shared by the quick-tools dialog and the full schedule page.
 export const plannerStyle = String.raw`
+.lesson-ledger {
+  padding:16px; margin:12px 0; border-radius:18px; border:1px solid var(--border);
+  background:linear-gradient(120deg,color-mix(in srgb,var(--accent-soft) 54%,var(--surface)),var(--surface) 72%);
+  overflow-wrap:anywhere; min-width:0;
+}
+.lesson-ledger summary {cursor:pointer;font-weight:700;color:var(--accent-text);line-height:1.5}
+.lesson-ledger summary::marker {color:var(--accent)}
+.lesson-ledger[open]>summary {padding-bottom:12px;border-bottom:1px solid var(--border)}
+.lesson-ledger .desk-flex>* {max-width:100%;min-width:0}
+.lesson-ledger .desk-flex[hidden] {display:none!important}
+.lesson-ledger .desk-flex label {flex-wrap:wrap}
+.lesson-ledger select,.lesson-ledger input {max-width:100%;min-width:0}
+.lesson-ledger .lesson-ledger-list {max-height:16rem;overflow:auto}
+.lesson-ledger .desk-stats>div {background:var(--surface)}
+.lesson-ledger .desk-stats>div:nth-child(2) {background:var(--accent-soft)}
+.lesson-ledger .desk-line small {white-space:normal}
+@media (hover:hover) {
+  .lesson-ledger:hover {border-color:var(--accent)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-motion=normal] .lesson-ledger {transition:border-color .2s}
+  html[data-motion=normal] .lesson-ledger[open]>div {animation:lesson-reveal .24s ease-out}
+  @keyframes lesson-reveal {from {opacity:0;transform:translateY(-4px)}}
+}
 #campusDesk .desk-head {
   gap: 5px;
   padding: 13px 22px;

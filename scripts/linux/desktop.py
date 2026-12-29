@@ -43,6 +43,32 @@ def quiet(clock, pair):
     return start <= clock < end if start <= end else clock >= start or clock < end
 
 
+def notify_args(text):
+    # No markup is accepted from the campus feed or schedule.
+    return ('成电校园', 0, str(BASE / 'assets' / 'uestc-light.png'), '成电校园',
+            html.escape(text), [], {}, 8000)
+
+
+def dbus_notify(bus, glib, gio, text):
+    bus.call_sync('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
+                  'org.freedesktop.Notifications', 'Notify',
+                  glib.Variant('(susssasa{sv}i)', notify_args(text)), glib.VariantType.new('(u)'),
+                  gio.DBusCallFlags.NONE, 4500, None)
+
+
+def tray_summary(data, now):
+    if not data or data.get('private') or not data.get('details'):
+        return '成电校园'
+    events = [row for row in data.get('events', []) if len(row) == 6 and
+              row[0] in ('上课', '考试', '日程') and row[5] > now]
+    if not events:
+        return '成电校园'
+    kind, start, title, _, _, end = min(events, key=lambda row: row[1])
+    countdown = ('剩 ' + str((end-now+59999)//60000) + ' 分钟' if start <= now else
+                 bj(start).strftime('%m-%d %H:%M'))
+    return f'{kind} · {countdown} · {title}'[:88]
+
+
 class Reminders:
     def __init__(self):
         self.owner = None
@@ -101,7 +127,7 @@ def desktop():
     try:
         import gi
         gi.require_version('Gtk', '3.0')
-        from gi.repository import Gtk, GLib
+        from gi.repository import Gtk, GLib, Gio
         if not Gtk.init_check()[0]:
             return False
     except (ImportError, ValueError, RuntimeError, TypeError):
@@ -109,8 +135,13 @@ def desktop():
     # GtkStatusIcon works on XEmbed desktops. Use a visible window where the
     # desktop does not support a tray, so closing the process is always possible.
     notify_send = shutil.which('notify-send')
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error:
+        bus = None
+    has_notify = bool(bus or notify_send)
     environment = dict(os.environ, UESTC_CAMPUS_TRAY='1', UESTC_CAMPUS_TRAY_VERSION='2',
-                       UESTC_CAMPUS_NOTIFY='1' if notify_send else '0')
+                       UESTC_CAMPUS_NOTIFY='1' if has_notify else '0')
     proc = subprocess.Popen([str(BASE / 'node'), 'dist/bin/uestc.js', 'ui', '--port', '0', '--reopen-on-stdin'],
                             cwd=BASE, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
                             stdout=subprocess.DEVNULL, env=environment)
@@ -125,7 +156,8 @@ def desktop():
     schedule = Gtk.Label(label='正在启动…')
     schedule.set_line_wrap(True)
     layout.add(schedule)
-    status = Gtk.Label(label='提醒使用北京时间' if notify_send else '通知不可用，请安装 notify-send')
+    status = Gtk.Label(label='提醒使用北京时间' if has_notify else '通知不可用，请安装 notify-send')
+    status.set_line_wrap(True)
     layout.add(status)
     menu = Gtk.Menu()
     tray = Gtk.StatusIcon.new_from_file(icon)
@@ -188,6 +220,8 @@ def desktop():
 
     action('打开成电校园', launch)
     action('近期安排', show)
+    if has_notify:
+        action('测试桌面通知', lambda *_: notify('测试成功，桌面提醒使用北京时间。'))
     update, update_item = action('检查更新', check)
     preference = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'uestc-campus'/'check-updates'
     periodic = Gtk.CheckButton(label='每日检查 GitHub 正式版')
@@ -225,17 +259,28 @@ def desktop():
         GLib.idle_add(stop)
 
     def notify(text):
-        if notify_send:
-            def deliver():
+        def deliver():
+            if bus:
+                try:
+                    dbus_notify(bus, GLib, Gio, text)
+                    return
+                except (GLib.Error, TypeError, ValueError):
+                    pass
+            if notify_send:
                 try:
                     subprocess.run([notify_send, '--app-name=成电校园', '--', '成电校园',
                                     html.escape(text)], timeout=8, check=True, stderr=subprocess.DEVNULL)
+                    return
                 except (OSError, subprocess.SubprocessError):
-                    GLib.idle_add(status.set_text, '桌面通知发送失败，请检查通知权限。')
+                    pass
+            GLib.idle_add(status.set_text, '桌面通知发送失败，请检查桌面通知服务与权限。')
+        if has_notify:
             threading.Thread(target=deliver, daemon=True).start()
 
     def refresh():
-        schedule.set_text(queue.tick(int(time.time() * 1000), notify))
+        now = int(time.time() * 1000)
+        schedule.set_text(queue.tick(now, notify))
+        tray.set_tooltip_text(tray_summary(queue.payload, now))
         return True
 
     def receive(payload):

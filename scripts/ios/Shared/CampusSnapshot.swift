@@ -19,6 +19,35 @@ struct CampusSnapshot: Codable, Equatable {
     let balance: String
     var live: Bool? = nil
 
+    func lockEvent(after now: Date) -> Item? {
+        events.first { $0.kind != .task && $0.date > now }
+    }
+
+    func lockDestination(after now: Date) -> URL? {
+        lockEvent(after: now)?.kind == .exam ? Self.examURL : Self.agendaURL
+    }
+
+    static func lockTime(_ date: Date, relativeTo now: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = Self.calendar.timeZone
+        formatter.dateFormat = Self.calendar.isDate(date, inSameDayAs: now) ? "HH:mm" : "M/d HH:mm"
+        return formatter.string(from: date)
+    }
+
+    func daySummary(after now: Date) -> String {
+        let entries = events.filter { $0.date > now && Self.calendar.isDate($0.date, inSameDayAs: now) }
+        let sessions = entries.filter { $0.kind == .class }.count
+        let papers = entries.filter { $0.kind == .exam }.count
+        let tasks = entries.filter { $0.kind == .task }.count
+        var summary = "按北京时间，今日后续快照有 \(sessions) 节课、\(papers) 场考试、\(tasks) 项待办。"
+        if let first = entries.first {
+            summary += "下一项 " + Self.lockTime(first.date, relativeTo: now) + "。"
+        }
+        if scheduleAt == 0 || examsAt == 0 { summary += "有安排尚未同步，请打开应用核对。" }
+        return summary
+    }
+
     func countdown(after now: Date) -> Item? {
         guard live == true else { return nil }
         return events.first { $0.kind != .task && $0.date > now && $0.date.timeIntervalSince(now) <= 7200 }

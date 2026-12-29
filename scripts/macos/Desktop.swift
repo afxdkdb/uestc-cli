@@ -1,10 +1,18 @@
 import AppKit
 import Carbon
+import UserNotifications
 
 /// In-memory projection of the same sanitized tray rows used by the other
 /// desktop launchers. It does not read the web view, cookies or campus cache.
 @MainActor
-final class DesktopMenu: NSObject {
+final class DesktopMenu: NSObject, UNUserNotificationCenterDelegate {
+    private let upcoming = NSMenuItem(title: "近期安排", action: nil, keyEquivalent: "")
+    private let notificationStatus = NSMenuItem(title: "后台提醒未开启", action: nil, keyEquivalent: "")
+    private var enabled = false
+    private var authorized = false
+    private var quiet = ["22:30", "07:30"]
+    private var alerts: [(kind: String, start: Double, lead: Int, key: String)] = []
+    private var sent = Set<String>()
     private unowned let app: Campus
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 376, height: 266),
@@ -35,6 +43,11 @@ final class DesktopMenu: NSObject {
         let menu = NSMenu()
         let header = NSMenuItem(title: "成电校园", action: nil, keyEquivalent: "")
         menu.addItem(header)
+        upcoming.action = #selector(toggleSchedule)
+        upcoming.target = self
+        menu.addItem(upcoming)
+        menu.addItem(notificationStatus)
+        if !app.smoke { UNUserNotificationCenter.current().delegate = self }
         menu.addItem(.separator())
         if !app.smoke { installKeys() }
         func add(_ title: String, _ selector: Selector) {
@@ -44,6 +57,7 @@ final class DesktopMenu: NSObject {
         add("打开成电校园" + (shortcuts.contains(0) ? "    ⌃⌥U" : "（快捷键不可用）"), #selector(openWindow))
         add("显示或隐藏近期安排" + (shortcuts.contains(1) ? "    ⌃⌥T" : "（快捷键不可用）"), #selector(toggleSchedule))
         menu.addItem(.separator())
+        add("检查通知权限", #selector(inspectAlerts))
         add("查看最新正式版", #selector(latest))
         add("退出成电校园", #selector(quit))
         item.menu = menu
@@ -97,6 +111,8 @@ final class DesktopMenu: NSObject {
         rows.removeAll()
         hint = "请登录并同步日程"
         owner = ""
+        sent.removeAll()
+        resetAlerts()
         refresh()
     }
 
@@ -115,10 +131,28 @@ final class DesktopMenu: NSObject {
         guard !owner.isEmpty else { return }
         if let tables = obj["tables"] as? [String] {
             rows.removeAll { tables.contains($0.kind) }
+            alerts.removeAll { tables.contains($0.kind) }
             refresh()
         }
         guard let events = obj["events"] as? [[Any]] else { return }
         rows.removeAll()
+        if !app.smoke, obj["enabled"] as? Bool == true, obj["private"] as? Bool == false,
+           let window = obj["quiet"] as? [String], window.count == 2 {
+            quiet = window
+            alerts = events.prefix(72).compactMap { event in
+                guard event.count == 6, let kind = event[0] as? String,
+                      ["上课", "考试", "日程", "班车", "出发", "消息"].contains(kind),
+                      let start = event[1] as? Double, let lead = event[3] as? Int,
+                      (lead > 0 || kind == "消息"), let id = event[4] as? String else { return nil }
+                return (kind, start, lead, kind + id + String(start) + "/" + String(lead))
+            }
+            if !enabled {
+                enabled = true
+                inspectAlerts()
+            }
+        } else {
+            resetAlerts()
+        }
         if obj["private"] as? Bool == true {
             hint = "隐私模式已开启"
         } else if obj["details"] as? Bool != true {
@@ -138,6 +172,12 @@ final class DesktopMenu: NSObject {
     }
     private func refresh() {
         let now = Date().timeIntervalSince1970 * 1000
+        if let row = rows.first(where: { $0.end > now }) {
+            let remaining = row.start > now ? row.start - now : row.end - now
+            let minutes = Int(ceil(remaining / 60000))
+            upcoming.title = row.kind + (row.start > now ? " · 还有 " : "进行中 · 剩余 ") + String(minutes) + " 分钟"
+        } else { upcoming.title = hint }
+        deliverAlerts(now)
         var lines: [String] = []
         for row in rows where row.end > now {
             let time = stamp.string(from: Date(timeIntervalSince1970: row.start / 1000))
@@ -146,6 +186,75 @@ final class DesktopMenu: NSObject {
             if lines.count == 6 { break }
         }
         text.stringValue = lines.isEmpty ? hint : lines.joined(separator: "\n")
+    }
+
+    private func resetAlerts() {
+        alerts.removeAll()
+        if enabled && !app.smoke { UNUserNotificationCenter.current().removeAllDeliveredNotifications() }
+        authorized = false
+        enabled = false
+        notificationStatus.title = "后台提醒未开启"
+    }
+
+    @objc private func inspectAlerts() {
+        guard enabled, !app.smoke else {
+            notificationStatus.title = "请先在偏好中开启托盘后台提醒并退出隐私模式"
+            return
+        }
+        notificationStatus.title = "正在检查系统通知权限…"
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] ok, error in
+            DispatchQueue.main.async {
+                guard let self = self, self.enabled else { return }
+                self.authorized = ok && error == nil
+                self.notificationStatus.title = self.authorized ? "系统提醒已开启" : "未获授权 · 请在系统设置中允许通知"
+                self.refresh()
+            }
+        }
+    }
+
+    // Keep only due times and opaque identifiers in memory. No pending system
+    // requests survive account changes, private mode, or application shutdown.
+    private func deliverAlerts(_ now: Double) {
+        guard enabled, authorized, !owner.isEmpty else { return }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = stamp.timeZone
+        let parts = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: now / 1000))
+        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        let muted = quiet[0] < quiet[1] ? (time >= quiet[0] && time < quiet[1]) :
+            (quiet[0] > quiet[1] && (time >= quiet[0] || time < quiet[1]))
+        sent.formIntersection(Set(alerts.map { $0.key }))
+        for row in alerts {
+            let due = row.start - Double(row.lead) * 60000
+            guard now >= due, now - due < 60000, sent.insert(row.key).inserted, !muted else { continue }
+            let message = UNMutableNotificationContent()
+            message.title = "成电校园 · " + row.kind
+            message.body = row.lead == 0 ? "请查看近期安排" :
+                stamp.string(from: Date(timeIntervalSince1970: row.start / 1000)) + " · 北京时间"
+            message.sound = .default
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: message, trigger: nil)
+            UNUserNotificationCenter.current().add(request) { [weak self] error in
+                if error != nil {
+                    DispatchQueue.main.async { self?.notificationStatus.title = "提醒未送达 · 请检查通知权限" }
+                }
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                             willPresent notification: UNNotification,
+                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            completionHandler(self?.enabled == true ? [.banner, .sound] : [])
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                             didReceive response: UNNotificationResponse,
+                                             withCompletionHandler completionHandler: @escaping () -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier { self?.openWindow() }
+            completionHandler()
+        }
     }
 
     // Carbon offers global combinations without recording keystrokes or
@@ -181,6 +290,8 @@ final class DesktopMenu: NSObject {
     private var shortcuts = Set<Int>()
     func stop() {
         timer?.invalidate()
+        resetAlerts()
+        if !app.smoke { UNUserNotificationCenter.current().delegate = nil }
         for key in keys { UnregisterEventHotKey(key) }
         keys.removeAll()
         if let installed = handler { RemoveEventHandler(installed); handler = nil }

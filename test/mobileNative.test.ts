@@ -80,6 +80,17 @@ it('native launch requests can only open the six predefined campus views', () =>
   assert.deepEqual(calls,['plan','revision','room','degree','knowledge','todos']);
 });
 
+it('compares only overlapping days and pauses before partial exam or class losses',()=>{
+  const loss=runInNewContext(mobileControls+'\ncalendarLoss',{});
+  const before={start:1,end:31,counts:{1:[3,1],2:[4,6]}};
+  const after=(classes:number,exams:number)=>({start:2,end:32,counts:{2:[classes,exams],31:[10,10]}});
+  assert.equal(loss(before,after(4,6)),false);
+  assert.equal(loss(before,after(4,1)),true);
+  assert.equal(loss(before,after(3,6)),true);
+  assert.equal(loss(before,after(4,0)),true);
+  assert.equal(loss({classes:true,exams:true},after(4,6)),true);
+});
+
 it('opt-in calendar mirror coalesces changes, rejects missing exam data and does not cross accounts',async()=>{
   const config={on:false,review:false};
   const event={kind:'考试',date:'2026-12-28',from:'08:00',to:'09:30',name:'试课'};

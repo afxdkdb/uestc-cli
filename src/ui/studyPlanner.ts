@@ -28,7 +28,7 @@ export const studyPlanner = String.raw`
     for (let date = nowDay; date <= e.day && date <= limit; date = dayShift(date, 1)) {
       if (memory.weekdays && [0,6].includes(new Date(date+'T00:00:00Z').getUTCDay())) continue;
       const midnight = when(date, '00:00');
-      const busy = bookings.get(date) || [];
+      const busy = (bookings.get(date) || []).sort((a,b)=>(a.from||'').localeCompare(b.from||''));
       // A paper without a time range blocks the whole date until the timetable is confirmed.
       if (busy.some((r) => r.kind === '考试' && (!r.from || !r.to))) continue;
       for (let i = 0; i < windows.length; i += 2) {
@@ -49,11 +49,12 @@ export const studyPlanner = String.raw`
   function studyTime(e) {
     return (studyBlocks(e).reduce((s, b) => s + b.end - b.start, 0) / 60).toFixed(1);
   }
-  function chooseSessions(blocks, duration, count) {
+  function chooseSessions(blocks, duration, count, dailyLimit = Infinity) {
     const days = new Map();
     for (const b of blocks) {
       for (let m = Math.ceil(b.start / 5) * 5; m + duration <= b.end; m += duration + 10) {
         if (!days.has(b.date)) days.set(b.date, []);
+        if((days.get(b.date).length+1)*duration>dailyLimit)break;
         days.get(b.date).push({ date: b.date, from: clock(m), to: clock(m + duration) });
       }
     }

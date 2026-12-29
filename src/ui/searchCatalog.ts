@@ -2,6 +2,8 @@
 export const searchCatalog = String.raw`
   function searchCatalog() {
     const features = {
+      growth:['cap','blue','科研、竞赛、升学、就业与申请材料'],
+      house:['home','green','宿舍公共开支与结算'],
       atlas:['bus','blue','地图、出发时间和路线'],
       services:['home','green','校园生活、寄取件和借阅'],
       knowledge:['book','purple','课程资料和错题复习'],

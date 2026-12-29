@@ -1,5 +1,6 @@
 import type { Passage, StudyMark } from './learning.js';
 
+export * from './learningPath.js';
 export type Card = {
   id: string; answer: string; source: string; prompt: string;
   chapter: string; ref: string; name: string;
@@ -132,7 +133,7 @@ function shuffled<T>(pool:T[]) {
   return a;
 }
 const letter=(i:number)=>String.fromCharCode(65+i);
-function buildQuestion(c:Card,kind:Kind,points:number,alternatives:string[]):Question|null{
+function buildQuestion(c:Card,kind:Kind,points:number,alternatives:string[],variant:boolean):Question|null{
   const q:Question={id:c.id,kind,points,title:c.prompt,options:[],key:c.answer,explanation:c.source,reply:''};
   if(kind==='choice'||kind==='compare'){
     if(alternatives.length<(kind==='choice'?3:1))return null;
@@ -161,6 +162,20 @@ function buildQuestion(c:Card,kind:Kind,points:number,alternatives:string[]):Que
     const x=Number(expr[1]),y=Number(expr[3]),op=expr[2]!;
     const value=op==='+'?x+y:op==='-'?x-y:op==='×'||op==='*'?x*y:x/y;
     if(!Number.isFinite(value)||Math.abs(value-Number(expr[4]))>1e-8)return null;
+    if(variant){
+      // Vary only verifiable integer arithmetic. No code or expression evaluation.
+      if(![x,y,value].every(Number.isSafeInteger))return null;
+      const division=op==='÷'||op==='/';
+      if((op==='×'||op==='*')&&y===0)return null;
+      const delta=1+Math.floor(Math.random()*5);
+      const left=x+(division?y:1)*delta;
+      const result=op==='+'?left+y:op==='-'?left-y:division?left/y:left*y;
+      if(![left,result].every(Number.isSafeInteger))return null;
+      q.title='同类变式 · 计算 '+left+' '+op+' '+y+' 的结果。';
+      q.key=String(result);
+      q.explanation='本题替换了原式的第一个数。'+left+' '+op+' '+y+' = '+result+'。原文给出 '+expr[0]+'。';
+      return q;
+    }
     q.title='计算 '+expr[1]+' '+op+' '+expr[3]+' 的结果。';
     q.key=expr[4]!;
     q.explanation='按原式计算 '+expr[0]+'。'+c.source;
@@ -179,7 +194,7 @@ function buildQuestion(c:Card,kind:Kind,points:number,alternatives:string[]):Que
 
 export function createPaper(
   pool:Card[], sections:Recipe[], marks:Record<string,StudyMark>, day:string, weak:boolean, difficulty:number,
-  topics=new Map<string,Set<string>>()
+  topics=new Map<string,Set<string>>(),variant=false,notes:Record<string,import('./learningPath.js').Reflection>={}
 ){
   if(!sections.length||!sections.every(s=>paperKinds.includes(s.kind)&&Number.isInteger(s.count)&&s.count>0&&
     Number.isInteger(s.points)&&s.points>=1&&s.points<=100)||sections.reduce((s,r)=>s+r.count,0)>40)
@@ -187,7 +202,7 @@ export function createPaper(
   const candidates=shuffled(pool.filter(c=>!difficulty||cardLevel(c)===difficulty));
   const rank=(c:Card)=>{
     const m=marks[c.id];
-    return (weak?(!m?2:!m.last?0:m.due<=day?1:3):0)*100-(topics.get(normalize(c.answer))?.size||0);
+    return (weak?(notes[c.id]?.flag==='question'?-1:!m?2:!m.last?0:m.due<=day?1:3):0)*100-(topics.get(normalize(c.answer))?.size||0);
   };
   const ranks=new Map(candidates.map(c=>[c.id,rank(c)]));
   candidates.sort((a,b)=>ranks.get(a.id)!-ranks.get(b.id)!);
@@ -200,7 +215,7 @@ export function createPaper(
       if(used.has(c.id))continue;
       const alternatives=['compare','choice','multiple'].includes(kind)?
         terms.slice(0,20).filter(t=>normalize(t)!==normalize(c.answer)):[];
-      const q=buildQuestion(c,kind,s.points,shuffled(alternatives));
+      const q=buildQuestion(c,kind,s.points,shuffled(alternatives),variant);
       if(!q)continue;
       questions[i]!.push(q);
       used.add(c.id);

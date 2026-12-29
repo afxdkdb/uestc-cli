@@ -459,6 +459,21 @@ def check_tray_panel():
                              widget=None, checking=False, installing=False, release=None, release_label='检查更新', current_version='2.1.2',
                              messages=queue.Queue(), sync_option=lambda: script/'mock-sync-option')
     campus.agenda.health = '校园账号已登录'
+    # Use synthetic Beijing times and never open a window with real details.
+    course_at = int(datetime.datetime.fromisoformat('2027-02-01T08:30:00+08:00').timestamp()*1000)
+    sample = SimpleNamespace(agenda=app['Agenda'](), masked=False, locked=False, mode='')
+    sample.agenda.receive(dict(events=[['上课',course_at,'甲',15,'a',course_at+3600000],
+                                      ['考试',course_at+86400000,'乙',30,'b',course_at+90000000]],
+                               quiet=['22:00','07:00'],balance=''))
+    visible = app['visible_events']
+    args = (course_at, 'today', {'上课','考试'})
+    assert len(visible(sample,*args)) == 1
+    assert len(visible(sample,course_at,'pair',args[-1])) == 2
+    assert app['mini_time'](course_at,course_at+3600000,course_at+60000) == '剩 59 分钟'
+    for key in ('masked','locked','mode'):
+        setattr(sample,key,True)
+        assert not visible(sample,*args)
+        setattr(sample,key,False)
     campus.agenda.warning = 'private notice'
     status = app['tray_status']
     assert status(campus)[2] == ['sync', 'private notice']
@@ -579,6 +594,11 @@ def check_tray_panel():
                         assert campus.widget.parts == set(parts) and campus.options['widgetLayout'] == 'standard'
                     assert campus.widget.heading.cget('cursor') == 'arrow'
                     campus.widget.refresh(campus.agenda, 0)
+                    campus.agenda = sample.agenda
+                    for layout_name in ('pair', 'today'):
+                        app['Campus'].command(campus, ('widget-layout', layout_name))
+                        campus.widget.refresh(campus.agenda, course_at)
+                        assert campus.options['widgetLayout'] == layout_name
                     activate('close')
                     assert not panel.visible
                 finally:

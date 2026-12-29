@@ -49,7 +49,9 @@ export async function editCalendar(context: common.UIAbilityContext, data: Devic
 
   const calendar = await calendarManager.getCalendarManager(context).getCalendar();
   const range = calendarManager.EventFilter.filterByTime(start, end);
-  const existing = await calendar.getEvents(range, ['id', 'identifier', 'startTime']);
+  const existing = await calendar.getEvents(range,
+    ['id', 'identifier', 'startTime', 'endTime', 'title', 'location', 'reminderTime']);
+  const unchanged = new Set<string>();
   const remove: number[] = [];
   for (const event of existing) {
     const id = event.id;
@@ -57,11 +59,19 @@ export async function editCalendar(context: common.UIAbilityContext, data: Devic
     if (!key || !key.startsWith(prefix) || !tag.test(key.substring(prefix.length)) ||
       id === undefined || event.startTime < start || event.startTime >= end) continue;
     const change = incoming.get(key);
-    if (change && change.id === undefined) change.id = id;
-    else remove.push(id);
+    if (change && change.id === undefined) {
+      change.id = id;
+      // Preserve alerts configured in the system calendar when a class moves.
+      if (event.reminderTime !== undefined) change.reminderTime = event.reminderTime;
+      if (event.startTime === change.startTime && event.endTime === change.endTime &&
+        event.title === change.title && (event.location?.location ?? '') === (change.location?.location ?? '')) {
+        unchanged.add(key);
+      }
+    } else remove.push(id);
   }
   // Remove old entries only after the new items have been accepted.
   for (const item of incoming.values()) {
+    if (item.identifier && unchanged.has(item.identifier)) continue;
     if (item.id === undefined) await calendar.addEvent(item);
     else await calendar.updateEvent(item);
   }

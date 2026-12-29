@@ -1,3 +1,4 @@
+import { lessonLedger } from './lessonLedger.js';
 import { termPicker } from './termPicker.js';
 
 export const coursePlan = String.raw`
@@ -27,9 +28,10 @@ export const coursePlan = String.raw`
     if (courses) original = courses;
     archive = null;
     const changes = additions();
-    state.courses = withAdjustments(original, changes);
+    const restored = prefs.lessonRestore && lessonVersion(activeLessonTable());
+    state.courses = withAdjustments(restored?.courses || original, changes);
     const b = state.brief;
-    if (changes.length || !courses) {
+    if (changes.length || restored || !courses) {
       const rows = (w, d) =>
         state.courses
           .flatMap((c) =>
@@ -136,6 +138,10 @@ export const coursePlan = String.raw`
     const old = additions();
     const adding = next.length > old.length;
     const changed = adding ? next.at(-1) : old.find(r => !next.includes(r));
+    prefs.lessons ??= {};
+    const previous=prefs.lessons[currentTerm()];
+    prefs.lessons[currentTerm()] = next;
+    if(!save() && owner){prefs.lessons[currentTerm()]=previous;return;}
     if (changed) {
       const kind = changed.remove ? changed.slots ? '调课' : '停课' : '补课';
       const fields=[changed.courseName || changed.prior, (adding ? '' : '撤销') + kind,
@@ -143,9 +149,6 @@ export const coursePlan = String.raw`
       if (!adding && changed.remove) fields.target={keys:[changed.remove]};
       rememberChanges('课表', [adding && changed.slots ? lessonChange(changed,fields) : fields], '本机');
     }
-    prefs.lessons ??= {};
-    prefs.lessons[currentTerm()] = next;
-    save();
     applyLessons();
     makeIndex();
     lastMinute = '';
@@ -219,7 +222,13 @@ export const coursePlan = String.raw`
       actions
     );
   }
+  ${lessonLedger}
   panels.lessons = (current) => {
+    const term=viewedTerm();
+    if(term?.saved&&!layout.private) {
+      main.append(lessonLibrary(term,owner,current?.page==='history'),attendancePanel(term,owner,current?.attend));
+    }
+    if(!current?.c)current=undefined;
     prefs.autoCheck ??= true;
     main.append(
       help('调整仅在此浏览器生效，关联当前学期。教务同步和原始课表文件保留学校数据，图片和个人日历包含调整。')
@@ -239,6 +248,7 @@ export const coursePlan = String.raw`
       flex(
         btn('检查课表变化', () => compareSchedule(true)),
         btn('变更时间线', () => open('timeline','课表')),
+        btn('变更与联动调整',()=>open('impact')),
         state.academic?.autoSync ? help('已开启每 6 小时自动同步') : check('每 12 小时检查课表', 'autoCheck')
       )
     );
@@ -354,6 +364,7 @@ export const coursePlan = String.raw`
   $('backCurrent').onclick = () => viewTable(books.find(t => t.current));
   function adjustButton(drawer, c, day, startSection, endSection) {
     drawer.append(btn('课程档案', () => open('dossier', c)));
+    if(!layout.private)drawer.append(btn('登记出勤',()=>open('lessons',{attend:occurrence(c,state.selectedWeek,{dayOfWeek:day,startSection,endSection})})));
     if (!archive && currentTerm() && !String(c.courseId).startsWith('local-'))
       drawer.append(
         btn('调课或停课', () =>

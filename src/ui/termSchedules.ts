@@ -13,6 +13,8 @@ export function scheduleLibrary(cache: AcademicCacheStore, terms: Term[] = []) {
   const labels = new Map(terms.map(t => [t.id, t.label]));
   const entries = new Map<string, Term & {
     courses?: Schedule['courses']; syncedAt?: number;
+    history?: Pick<Schedule, 'syncedAt' | 'courses' | 'imported'>[];
+    imported?: boolean;
     papers?: NonNullable<AcademicCacheStore['exams']>['exams']; paperTime?: number;
   }>();
   for (const { id, label } of terms) {
@@ -25,7 +27,13 @@ export function scheduleLibrary(cache: AcademicCacheStore, terms: Term[] = []) {
     if (existing?.syncedAt !== undefined && existing.syncedAt >= table.syncedAt) continue;
     entries.set(label, {
       id: existing?.id || table.semesterId, label, courses: table.courses, syncedAt: table.syncedAt,
+      ...(table.imported ? { imported:true } : {}),
     });
+  }
+  for (const s of cache.scheduleHistory || []) {
+    const entry = entries.get(s.semesterLabel || labels.get(s.semesterId) || s.semesterId);
+    if (cache.principal && entry?.courses && s.courses?.length)
+      (entry.history ??= []).push({ syncedAt:s.syncedAt, courses:s.courses, ...(s.imported ? { imported:true } : {}) });
   }
   // Only associate papers with a term when the table, the school's catalog,
   // or a manually labelled import identifies it. Prefer the all-types snapshot.

@@ -74,12 +74,13 @@ export const mobileControls = String.raw`
       calendarWriting=true;
       try{
         const data=await phoneCalendar(phoneAgenda(),account,false,Date.now());
-        if(!alive()||!data.events.length)return;
+        if(!alive())return;
         const saved=read(calendarSetting(account),{});
         const shape=await calendarShape(data);
-        if(!alive()||shape.hash===saved.hash)return;
-        if((saved.classes&&!shape.classes)||(saved.exams&&(!shape.exams||!stamps.exams))){
-          if(!saved.review)notifyUI('本次安排缺少整类课程或考试，已保留系统日历。请手动核对。');
+        if(!alive())return;
+        if(shape.hash===saved.hash){if(saved.review)store(calendarSetting(account),{...saved,review:false});return;}
+        if(!data.events.length||calendarLoss(saved,shape)|| (saved.exams&&!stamps.exams)){
+          if(!saved.review)notifyUI('课程或考试数量异常减少，已暂停覆盖。请在手机提醒中核对系统日历。');
           store(calendarSetting(account),{...saved,review:true});return;
         }
         if(!await phoneCommand('calendar',data))throw Error();
@@ -95,9 +96,24 @@ export const mobileControls = String.raw`
       }
     },1800);
   }
+  // Compare only the overlapping days of the two rolling windows. No titles, rooms or seat numbers are stored.
+  function calendarLoss(before,after){
+    if(!before.counts)return !!(before.classes||before.exams);
+    const count=(data,i)=>Object.entries(data.counts).reduce((sum,[day,pair])=>
+      Number(day)>=Math.max(before.start,after.start)&&Number(day)<Math.min(before.end,after.end)?sum+pair[i]:sum,0);
+    return [0,1].some(i=>{
+      const old=count(before,i),next=count(after,i);
+      return old>0 && (!next || (i===1 && next<old) || next*4<=old*3);
+    });
+  }
   async function calendarShape(data){
     const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(data)));
-    return {hash:Array.from(new Uint8Array(bytes)).join('-'),classes:data.events.some(e=>e.title.startsWith('课程')),
+    const counts={};
+    for(const event of data.events){
+      const day=event.from-(event.from+28800000)%86400000;
+      (counts[day]??=[0,0])[Number(event.title.startsWith('考试'))]++;
+    }
+    return {start:data.start,end:data.end,counts,hash:Array.from(new Uint8Array(bytes)).join('-'),classes:data.events.some(e=>e.title.startsWith('课程')),
       exams:data.events.some(e=>e.title.startsWith('考试'))};
   }
   function phoneDeviceControls(group, account, generation, available) {
@@ -198,7 +214,7 @@ export const mobileControls = String.raw`
         const n = data.events.length;
         if (!clear && !n) { notifyUI('未找到时间完整的课程或考试，已保留原日历。'); return; }
         if (!confirm(clear ? '清除从今天起 30 天内本应用为当前账号写入的课程和考试？' :
-                (enable?'开启自动更新并':'')+'按本地课表和考表更新 '+ n +' 项，替换从今天起 30 天内本应用为当前账号写入的安排。请先确认数据完整。系统日历可能同步至云端。继续吗？')) return;
+                (enable?'开启自动更新并':'')+'课程 '+data.events.filter(e=>e.title.startsWith('课程')).length+' 项，考试 '+data.events.filter(e=>e.title.startsWith('考试')).length+' 项。按本地课表和考表更新 '+ n +' 项，替换从今天起 30 天内本应用为当前账号写入的安排。请先确认数据完整。系统日历可能同步至云端。继续吗？')) return;
         if (!await phoneCommand(clear ? 'clear' : 'calendar',data)) throw Error();
         if(current()){
           const shape=clear?null:await calendarShape(data);

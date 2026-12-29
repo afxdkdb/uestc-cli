@@ -1,6 +1,6 @@
 import { commuteCheck } from './academicTools.js';
 import { planCourses, type PlannerInput } from './course-planner.js';
-import { planMetrics, type Preference } from './semester-plans.js';
+import { planMetrics, rhythmCost, type Preference } from './semester-plans.js';
 
 type Lesson = PlannerInput['courses'][number];
 type Section = NonNullable<PlannerInput['alternatives']>[number];
@@ -92,8 +92,9 @@ export function solveTimetables(draft:PlannerInput, extra:Section[], criteria:Cr
       const gaps=metrics.gapSections/weeks;
       const changes=ordered.filter((c,k)=>c.id!==draft.courses[k]!.id).length;
       const travel=metrics.trips+(metrics.unknownCampus?1:0);
-      const focus=criteria.preference==='集中上课'?7-metrics.free:
-        criteria.preference==='减少跨校区'?travel:criteria.preference==='毕业优先'?changes:metrics.early;
+      const focus=criteria.preference==='毕业优先'?changes:
+        rhythmCost(metrics,criteria.preference,(criteria.journey??60)+(criteria.walk??10))+
+        (metrics.unknownCampus&&['减少跨校区','通勤优先'].includes(criteria.preference)?10:0);
       const score=focus*5+commute.missed/weeks*5+gaps*0.25+metrics.early+travel+ordered.reduce((v,c)=>v+priority(c),0);
       solutions++;
       outcomes.push({plan,metrics,score,gaps,changes,commute});

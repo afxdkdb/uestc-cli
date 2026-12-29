@@ -86,6 +86,7 @@ final class Campus: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         var environment = ProcessInfo.processInfo.environment
         environment["UESTC_CAMPUS_TRAY"] = "1"
         environment["UESTC_CAMPUS_TRAY_VERSION"] = "2"
+        environment["UESTC_CAMPUS_NOTIFY"] = smoke ? "0" : "1"
         server.environment = environment
         server.standardInput = input
         server.standardOutput = FileHandle.nullDevice

@@ -40,20 +40,20 @@ export const knowledgeExam = String.raw`
             })));
         }
         custom.append(overview,btn('采用自定义配比',()=>{form=format.value='custom';notice.textContent='已应用自定义题数与分值。';}),help('自定义试卷按上方配比，最多 40 题。计算题需要原文带有完整的四则等式，编程题需要相关材料。'));
-        function assemble(pool,mock){
+        function assemble(pool,mock,quick=false){
           if(!pool.length||!active()||saving)return;
           if(data.draft?.questions&&!confirm('本门课有未交卷练习，开始新题会替换它。确定继续？'))return;
-          if(form==='custom'&&recipe.some(r=>!r.amount.validity.valid||!r.points.validity.valid||!r.amount.value||!r.points.value)){
+          if(!quick&&form==='custom'&&recipe.some(r=>!r.amount.validity.valid||!r.points.validity.valid||!r.amount.value||!r.points.value)){
             notice.textContent='请核对题数与每题分值。';return;
           }
           const total=Math.min(pool.length,mock?questions:Math.min(5,questions));
-          const sections=form==='custom'?spec():form==='mixed'?
+          const sections=quick?[{kind:'blank',count:total,points:5}]:form==='custom'?spec():form==='mixed'?
             [{kind:'choice',count:Math.floor(total/2),points:5},{kind:'blank',count:Math.ceil(total/2),points:5}].filter(s=>s.count):
             [{kind:form,count:total,points:5}];
           try{
-            let made=module.createPaper(pool,sections,data.marks,nowDay,weakFirst,level,topics);
+            let made=module.createPaper(pool,sections,data.marks,nowDay,weakFirst,quick?0:level,topics,variant,data.reflections);
             if(form==='mixed'&&made.shortage.length)
-              made=module.createPaper(pool,[{kind:'blank',count:total,points:5}],data.marks,nowDay,weakFirst,level,topics);
+              made=module.createPaper(pool,[{kind:'blank',count:total,points:5}],data.marks,nowDay,weakFirst,level,topics,variant,data.reflections);
             const warning=made.shortage.join('，');
             if(!made.questions.length)return void(notice.textContent='当前章节或难度缺少可用材料。'+warning+'。可切换题型或补充原文。');
             if(warning&&!confirm(warning+'。本次实际可出 '+made.questions.length+' 题，是否继续？'))return;
@@ -181,7 +181,7 @@ export const knowledgeExam = String.raw`
             sheet.forEach(q=>{
               const correct=module.objectiveCorrect(q);
               if(correct===null){pendingScore+=q.points;return;}
-              updated[q.id]=module.markStudyCard(data.marks[q.id],'1',correct?'1':'0',day);
+              updated[q.id]=module.markStudyCard(data.marks[q.id],'1',correct?'1':'0',day,data.reflections?.[q.id]);
               if(correct)score+=q.points;
               else missed.push(byId.get(q.id));
             });
@@ -201,8 +201,11 @@ export const knowledgeExam = String.raw`
               const correct=module.objectiveCorrect(q),c=byId.get(q.id),target=feedback[i];
               const tip=correct===null?'评分参考':correct?'回答正确':'答案 '+q.key;
               target.textContent=tip+' · '+metadata(c)+'\n'+(correct===null?q.key+'\n':'')+q.explanation;
+              const origin=citation(c);
+              target.after(origin);
               if(correct!==null){
                 target.append(node('small',' 下次复习 '+updated[q.id].due));
+                if(!correct)origin.after(annotate(c));
                 return;
               }
               const grade=inp('number','',{min:0,max:q.points,step:1,'aria-label':'第 '+(i+1)+' 题自评分'});
@@ -210,12 +213,21 @@ export const knowledgeExam = String.raw`
               const mark=btn('确认自评',async()=>{
                 if(!current()||saving||!grade.value||!grade.validity.valid)return void(comment.textContent='请输入 0–'+q.points+' 的整数分。');
                 const correct=+grade.value>=q.points*0.6;
-                const saved=module.markStudyCard(data.marks[q.id],'1',correct?'1':'0',day);
+                const saved=module.markStudyCard(data.marks[q.id],'1',correct?'1':'0',day,data.reflections?.[q.id]);
                 if(!await saveLibrary({...data,marks:{...data.marks,[q.id]:saved}},{action:'grade',marks:{[q.id]:saved}}))return;
                 pendingScore-=q.points;score+=+grade.value;
                 banner.textContent='已评 '+score+' / '+(points-pendingScore)+' 分 · 待评 '+pendingScore+' 分';
                 grade.disabled=mark.disabled=true;
+                steps.forEach(input=>input.disabled=true);
+                if(!correct)origin.after(annotate(c));
                 comment.textContent='已记录自评 · 下次复习 '+saved.due;
+              });
+              const rubric=box('learn-rubric',node('strong','分步自评'));
+              const steps=module.scoringSteps(q.kind,q.points).map(step=>{
+                const toggle=inp('checkbox',String(step.points));
+                toggle.onchange=()=>{grade.value=String(steps.reduce((n,t)=>n+(t.checked?Number(t.value):0),0));};
+                rubric.append(label(step.title+' · '+step.points+' 分',toggle));
+                return toggle;
               });
               const row=flex(label('自评',grade),mark);
               if(!temporary&&q.reply.trim()){
@@ -233,9 +245,9 @@ export const knowledgeExam = String.raw`
                 });
                 row.append(review);
               }
-              target.after(row,help('按原文自评，达到 60% 记为答对，AI 建议不直接计分。'),comment);
+              target.after(rubric,row,help('勾选评分点预填分数，也可手动调整。达到 60% 记为答对，AI 建议不直接计分。'),comment);
             });
-            if(missed.length)drill.append(btn('只重练本轮错题',()=>assemble(missed,false)));
+            if(missed.length)drill.append(btn('只重练本轮错题',()=>assemble(missed,false,true)));
             drill.scrollIntoView({block:'start'});
           },'primary');
           const tick=()=>{

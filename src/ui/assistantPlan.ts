@@ -24,11 +24,10 @@ export const assistantPlan = String.raw`
       if(/下午|晚上|傍晚/.test(text) && h<12)h+=12;
       return h>23 || n>59 ? -1 : h*60+n;
     });
-    const match=/(\d+(?:\.\d+)?|一|两|二|三|四|半)(?:个)?(小时|分钟)/.exec(text);
-    const length=match && (({一:1,两:2,二:2,三:3,四:4,半:0.5}[match[1]]??+match[1])*(match[2]==='小时'?60:1));
+    const length=assistantDuration(text.replace(/\d{1,2}:\d{2}/g,''))?.minutes;
     const minutes=values.length===2 ? values[1]-values[0] : length;
     if(values.includes(-1) || (minutes!=null && (!Number.isInteger(minutes)||minutes<=0||minutes>720)))return null;
-    const dateText=text.replace(/\d{1,2}:\d{2}/g,'').replace(/未来([一二三四五六七])天/g,(_,n)=>'未来'+('一二三四五六七'.indexOf(n)+1)+'天');
+    const dateText=text.replace(/\d{1,2}:\d{2}/g,'');
     const range=requestedDays(dateText);
     const period=/下午/.test(text)?[720,1080]:/上午|早上/.test(text)?[0,720]:/晚上|傍晚/.test(text)?[1080,1440]:[0,1440];
     return {range,start:values[0],minutes,period};
@@ -48,7 +47,7 @@ export const assistantPlan = String.raw`
     if(!action)return null;
     if(action==='新增'||action==='复习') {
       const afterVerb=q.split(add)[1] ?? q.split(/(?:个人)?(?:日程|待办|任务|提醒|作业)/)[1];
-      const name=quoted||afterVerb?.replace(/(?:今天|明天|后天|今日|明日|上午|下午|晚上|早上|傍晚)|\d{1,2}(?::\d{2}|点(?:半|\d+分?)?)|(?:\d+|半|一|两|二|三|四)个?(?:小时|分钟)|\d{4}-\d\d-\d\d/g,'').replace(/^[\s:的至到-]+|[\s-]+$/g,'');
+      const name=quoted||afterVerb?.replace(assistantDuration(afterVerb)?.raw||'','').replace(/(?:今天|明天|后天|今日|明日|上午|下午|晚上|早上|傍晚)|\d{1,2}(?::\d{2}|点(?:半|\d+分?)?)|(?:\d+|半|一|两|二|三|四)个?(?:小时|分钟)|\d{4}-\d\d-\d\d/g,'').replace(/^[\s:的至到-]+|[\s-]+$/g,'');
       const kind=/作业|待办|提醒/.test(text)?'作业':'其他';
       return {action,name,kind,time:planTime(q.replace(title,'')),text};
     }
@@ -58,36 +57,54 @@ export const assistantPlan = String.raw`
     const name=action==='改名'?split[1]?.replace(/[「」『』“”"]/g,'').trim():needle;
     return {action,target:matches.length===1?matches[0]:null,name,time:planTime(split[1]||'')};
   }
-  function extendedReview(raw){
-    const q=raw.replace(/\s+/g,'').replace(/(?:十四|14)天/g,'两周');
-    const duration=/(?:每天|每日)(?:学习|复习|安排)?([一二两三四五六七八九十]|\d+)(?:个)?(小时|分钟)/.exec(q);
-    const range=/(?:未来|接下来|接下来的)?([一二两三四五六七八九十]|\d+)(?:个)?(周|天)/.exec(q);
-    if(!/复习|学习|备考/.test(q)||!range||(!duration&&!/两周|2周/.test(q)))return null;
-    if(/(?:改期|删除|新增|改名|标记|完成待办|(?:添加|创建)日程|明天开始|下周开始|[;；])/.test(q))return {error:'请单独指定从今天起的学习天数和每天时长，其他变更另行预览。'};
-    const num=s=>Number(s)||'一二三四五六七八九十'.indexOf(s.replace('两','二'))+1;
-    const days=num(range[1])*(range[2]==='周'?7:1);
-    const total=duration?num(duration[1])*(duration[2]==='小时'?60:1):rememberedStudy().minutes||50;
-    const cap=/(?:每天|晚上|夜里|晚)?(十[一二]?|[一二三四五六七八九]|\d{1,2})(?:点|:00)(?:前|之前)/.exec(q);
-    let hour=cap?({'十一':11,'十二':12}[cap[1]]||num(cap[1])):24;
-    if(cap&&hour<12&&/(?:晚上|夜里|晚)\d*[\u4e00-\u9fff]{0,3}(?:点|:)/.test(cap[0]))hour+=12;
-    if(days<1||days>14||total<10||total>480||hour<1||hour>24)
-      return {error:'请安排未来 1 至 14 天，每天 10 分钟至 8 小时。'};
-    const subjects=new Set(planningRows().filter(t=>['课程','考试'].includes(t.kind)&&t.name&&q.includes(t.name)).map(t=>t.name));
-    const named=q.match(/(?:优先|重点)(?:学习|复习)?([^，,。；;]{2,48})/)?.[1];
+  function extendedReview(raw,onlySubjects){
+    const q=raw.normalize('NFKC').replace(/\s+/g,'');
+    if(!/复习|学习|备考/.test(q))return null;
+    const range=/([零〇一二两三四五六七八九十百]+|\d+)个?(周|天)(?![一二三四五六日天末])/.exec(q);
+    const daily=/(每天|每日)(?:可以|能|要|有|安排|坚持|学习|复习|用|留出|抽出|分配|备考|自习|花|至少|共|计划)*/.exec(q);
+    const duration=daily&&assistantDuration(q.slice(daily.index+daily[0].length),true);
+    if(!range||q[range.index-1]==='第')return null;
+    if(q[range.index-1]==='.')return {error:'请使用完整的天数。'};
+    const days=assistantNumber(range[1])*(range[2]==='周'?7:1);
+    if(daily&&!duration)return {error:'请把每日时长写完整，例如「每天学习一个半小时」。'};
+    if(!daily&&days<=7&&!/开始|起|接下来/.test(q)&&!/(?:安排|规划|制定)(?:未来)?[零〇一二两三四五六七八九十\d]+天/.test(q.split(/[;,]/).at(-1)))return null;
+    if(/(?:改期|删除|新增|改名|标记|完成待办|添加|创建|;)/.test(q)){
+      if(!daily&&days<=7)return null;
+      return {error:'请单独安排多日复习，其他变更另行预览。'};
+    }
+    const total=duration?duration.minutes:rememberedStudy().minutes||50;
+    const datePattern=/(?:今天|今日|明天|明日|大后天|后天|(?:下|本|这)?个?(?:周|星期|礼拜)[一二三四五六日天]?|(?:\d{4}[-年/])?\d{1,2}[-月/]\d{1,2}(?:日|号)?)/g;
+    const rest=q.replace(range[0],' ');
+    const startWords=rest.match(datePattern)||[];
+    if(startWords.length>1||/(?:天后|之后开始|下下周|周末|明早|明晚)/.test(rest)||(/(?:开始|起算)/.test(rest)&&!startWords.length))
+      return {error:'请写明唯一开始日期，例如「从下周三开始」。'};
+    const first=startWords.length?requestedDays(startWords[0])?.from:nowDay;
+    if(!examDate(first)||first<nowDay||!Number.isInteger(days)||days<1||days>14||dayShift(first,days-1)>dayShift(nowDay,180)||
+      !Number.isInteger(total)||total<10||total>480)return {error:'请在未来 180 天内安排 1 至 14 天，每天 10 分钟至 8 小时。'};
+    const cap=/(晚上|夜里|晚|下午)?([零〇一二两三四五六七八九十]+|\d{1,2})(?:点(半|\d{1,2}分?)?|:(\d{2}))(?:前|之前)/.exec(q);
+    let hour=cap?assistantNumber(cap[2]):24;
+    if(cap?.[1]&&hour<12)hour+=12;
+    const min=cap?.[3]==='半'?30:parseInt(cap?.[3]||cap?.[4]||'0',10);
+    if(!(hour>=0&&hour<=24&&min<60&&hour*60+min<=1440))return {error:'请核对每天的结束时间。'};
+    const subjects=new Set(onlySubjects||planningRows().filter(t=>['课程','考试'].includes(t.kind)&&t.name&&q.includes(t.name)).map(t=>t.name));
+    const named=q.match(/(?:优先|重点)(?:学习|复习)?([^，,。；;]{2,48})/)?.[1]||
+      q.match(/(?:周|天)(?:的)?(?:复习|学习|备考)([^，,。；;]{2,48})(?:[,。]|$)/)?.[1]?.replace(/(?:计划|安排|每天.*)$/,'');
     if(named)for(const n of named.split(/、|和|与/))if(n&&![...subjects].some(s=>s.includes(n)))subjects.add(n);
     const exams=planningRows().filter(t=>t.kind==='考试'&&t.from&&when(t.date,t.from)>Date.now()&&t.name);
-    if(!subjects.size)for(const e of exams)subjects.add(e.name);
+    const freeChoice=!subjects.size;
+    if(freeChoice)for(const e of exams)subjects.add(e.name);
     if(!subjects.size)subjects.add('自主学习');
-    const end=dayShift(nowDay,days-1),jobs=[],gaps=[];
+    const end=dayShift(first,days-1),jobs=[],gaps=[];
     const free=studyBlocks({day:end,start:'23:59'},prefs.studyWindows||studyDefaults,new Set(),0);
     let cursor=0;
-    for(let day=nowDay;day<=end;day=dayShift(day,1)){
+    for(let day=first;day<=end;day=dayShift(day,1)){
       let remaining=total;
       for(const window of free.filter(w=>w.date===day)){
-        const limit=Math.min(window.end,hour*60);
+        const limit=Math.min(window.end,hour*60+min);
         let t=Math.ceil(window.start/5)*5;
         while(t<limit&&remaining>0){
-          const span=Math.min(remaining,limit-t,60);
+          let span=Math.min(remaining,limit-t,60);
+          if(remaining>span&&remaining-span<10&&remaining>=20)span=remaining-10;
           if(span<10)break;
           const slot={date:day,from:clock(t),to:clock(t+span)};
           if(planningRows().some(x=>planOverlap(slot,x))||jobs.some(x=>planOverlap(slot,x.options[0]))){t+=5;continue;}
@@ -98,6 +115,7 @@ export const assistantPlan = String.raw`
             if(related.length&&!e)continue;
             options.push({...slot,name:'复习 · '+name,kind:'复习',done:false,...(e?.examId?{exam:e.examId}:{})});
           }
+          if(!options.length&&freeChoice)options.push({...slot,name:'复习 · 自主学习',kind:'复习',done:false});
           if(!options.length)break;
           const i=cursor++%options.length;
           jobs.push({action:'复习',options:[...options.slice(i),...options.slice(0,i)].slice(0,4)});
@@ -108,15 +126,15 @@ export const assistantPlan = String.raw`
       if(remaining)gaps.push(day.slice(5)+' 少 '+remaining+' 分钟');
     }
     return jobs.length?{jobs,account:owner,before:taskStamp(prefs.tasks),extended:true,
-      note:'已避开已有安排，每段最长 60 分钟。'+(gaps.length?'未排满的日期：'+gaps.join('、'):'已满足每日目标。')}:
+      note:first+' 至 '+end+' · 每天 '+total+' 分钟。已避开已有安排，每段最长 60 分钟。'+(gaps.length?'未排满的日期：'+gaps.join('、'):'已满足每日目标。')}:
       {error:'未找到足够的可用时段。请核对考试时间和学习偏好。'};
   }
   function moveUnfinished(q){
-    const range=/(?:剩下|剩余|未来|接下来)([一二两三四五六七八九十]|\d+)天/.exec(q);
+    const range=/(?:剩下|剩余|未来|接下来)([零〇一二两三四五六七八九十百]+|\d+)天/.exec(q.replace(/\s/g,''));
     if(!range||!/(未完成|没完成|没做完|未做完)/.test(q)||!/(重排|重新安排|重新规划|重新排)/.test(q)||!/学习|复习/.test(q))return null;
     if(/[;；]|删除|同时|新增|改名|标记|调整为|从今天/.test(q))return {error:'请单独请求重排今天未完成的学习任务，其他操作另行确认。'};
-    const days=+range[1]||'一二三四五六七八九十'.indexOf(range[1].replace('两','二'))+1;
-    if(days<1||days>14)return {error:'重排天数应为 1 至 14 天。'};
+    const days=assistantNumber(range[1]);
+    if(!Number.isInteger(days)||days<1||days>14)return {error:'重排天数应为 1 至 14 天。'};
     const targets=(prefs.tasks||[]).filter(t=>t.id&&t.date===nowDay&&!t.done&&
       (t.kind==='复习'||/^学习|^复习/.test(t.name))&&t.from&&t.to&&t.to>t.from);
     if(!targets.length||targets.length>12)return {error:'可重排今天 1 至 12 项未完成且有起止时间的学习或复习日程。其他待办保持原样。'};

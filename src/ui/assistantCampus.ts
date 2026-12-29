@@ -1,5 +1,31 @@
 export const assistantCampus = String.raw`
+  // A complete number token is required. Never reinterpret 十二 as 二 or 0 as a missing value.
+  function assistantNumber(token){
+    if(/^\d+(?:\.\d+)?$/.test(token))return Number(token);
+    const value=token.replace(/两/g,'二').replace(/〇/g,'零');
+    if(!/^(?:[零一二三四五六七八九]|[一二三四五六七八九]?十[一二三四五六七八九]?)$/.test(value))return NaN;
+    const digit=c=>'零一二三四五六七八九'.indexOf(c);
+    const [t,u]=value.split('十');
+    return u===undefined?digit(t):(t?digit(t):1)*10+(u?digit(u):0);
+  }
+  function assistantDuration(input,atStart=false){
+    const text=input.replace(/\s/g,'');
+    const match=/([零〇一二两三四五六七八九十百]+|\d+(?:\.\d+)?|半)(个?半|个)?(小时|分钟)(?:([零〇一二两三四五六七八九十百]+|\d+)分(?:钟)?|(半))?/.exec(text);
+    if(!match||atStart&&match.index!==0||match.index>0&&/[.\d]/.test(text[match.index-1]))return null;
+    const [raw,n,half,unit,mins,tail]=match;
+    const amount=n==='半'?0.5:assistantNumber(n);
+    const extra=mins?assistantNumber(mins):0;
+    const plus=half?.includes('半')||tail;
+    const exact=unit==='小时'?(amount+(plus?0.5:0))*60+extra:amount;
+    const value=Math.round(exact);
+    if(Math.abs(exact-value)>1e-8)return {raw,minutes:NaN};
+    if(extra>=60||unit==='分钟'&&(plus||mins)||plus&&(!Number.isInteger(amount)||mins)||
+       !Number.isSafeInteger(value)||value<=0)return {raw,minutes:NaN};
+    return {raw,minutes:value};
+  }
   function requestedDays(text) {
+    text=text.replace(/(最近|近|过去|未来|接下来(?:的)?)\s*([一二两三四五六七八九十]+)\s*天/g,
+      (whole,prefix,n)=>Number.isInteger(assistantNumber(n))?prefix+assistantNumber(n)+'天':whole);
     const one = (date) => ({ from: date, to: date });
     const named = /(?:(\d{4})[-年/])?(\d{1,2})[-月/](\d{1,2})(?:日|号)?/.exec(
       text.replace(/\d{4}-\d{4}-[12]/g, '')
@@ -10,6 +36,7 @@ export const assistantCampus = String.raw`
       ['今日', 0],
       ['明天', 1],
       ['明日', 1],
+      ['大后天', 3],
       ['后天', 2],
       ['昨天', -1],
       ['昨日', -1],
@@ -37,10 +64,10 @@ export const assistantCampus = String.raw`
       d.setUTCMonth(d.getUTCMonth() + 1, 0);
       return { from, to: dayOf(d) };
     }
-    const n = /(?:最近|近|过去|未来)(\d+)天/.exec(text);
+    const n = /(?:最近|近|过去|未来|接下来(?:的)?)(\d+)天/.exec(text);
     if (n) {
       const days = Math.min(92, Math.max(0, +n[1] - 1));
-      return /未来/.test(text)
+      return /未来|接下来/.test(text)
         ? { from: nowDay, to: dayShift(nowDay, days) }
         : { from: dayShift(nowDay, -days), to: nowDay };
     }
@@ -86,6 +113,21 @@ export const assistantCampus = String.raw`
   function assistantGradeReport(data, q) {
     const term = assistantTerm(q);
     const all = data.items || [];
+    const target=/(?:绩点|gpa)(?:目标|达到|提升到|提高到|想要|想达到|到|为|是)?\s*(\d+(?:\.\d+)?)/i.exec(q);
+    if(target&&/目标|达到|提升|提高|想要|我想/.test(q)){
+      const rows=all.filter(r=>(!term||termKey(r.semester)===term)&&numeric(r.credit)>0&&numeric(r.gpa)!=null);
+      const credits=rows.reduce((sum,r)=>sum+Number(r.credit),0);
+      const total=rows.reduce((sum,r)=>sum+Number(r.credit)*Number(r.gpa),0);
+      const left=/(?:还剩|剩余|还有)(?:计绩)?\s*(\d+(?:\.\d+)?)\s*学分/.exec(q);
+      if(!(credits>0))return '暂无可核实的计绩学分，请打开学业规划中心手动填写。';
+      const goal=Number(target[1]);
+      if(!(goal>0&&goal<=10))return '请核实目标绩点和计绩学分。';
+      const intro=(term||'累计')+' · 已知计绩 '+credits+' 学分，估算绩点 '+(total/credits).toFixed(2)+'，目标 '+goal+'。';
+      if(!left||!(+left[1]>0))return intro+'请补充「剩余计绩 12 学分」这类条件，再反推目标。';
+      const needed=(goal*(credits+Number(left[1]))-total)/Number(left[1]);
+      return intro+'剩余 '+left[1]+' 学分需平均达到 '+Math.max(0,Math.ceil((needed-1e-10)*100)/100).toFixed(2)+
+        '。按已有数值估算，请核对绩点上限、免修和重修规则。';
+    }
     const ranks = all.map((r) => courseMatchRank(q, r.courseName, r.courseCode));
     const best = Math.max(0, ...ranks);
     const matches = best ? all.filter((_, i) => ranks[i] === best) : [];
@@ -204,9 +246,7 @@ export const assistantCampus = String.raw`
   async function assistantStudyRoom(q,range,query) {
     const date=range?.from||nowDay;
     if(range&&range.from!==range.to||date<nowDay)return '请指定今天或之后的某一天和自习时长。';
-    const length=/(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*(?:个)?\s*(小时|分钟)/.exec(q);
-    const amount=length?(Number(length[1])||'〇一二三四五六七八九十'.indexOf(length[1].replace('两','二'))):2;
-    const duration=amount*(length?.[2]==='分钟'?1:60);
+    const duration=assistantDuration(q)?.minutes??120;
     const [begin,end]=/下午/.test(q)?[840,1110]:/上午|早上/.test(q)?[510,750]:/晚上|晚间/.test(q)?[1140,1365]:[510,1365];
     const time=/(\d{1,2})[:：](\d{2})/.exec(q);
     const earliest=date===nowDay?minute(nowTime):0;

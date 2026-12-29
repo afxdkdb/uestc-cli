@@ -4,6 +4,8 @@
     { "name": "shortcut_plan", "value": "校园日程" },
     { "name": "shortcut_revision", "value": "考试安排" },
     { "name": "shortcut_room", "value": "自习室查询" },
+    { "name": "today_name", "value": "今日速览" },
+    { "name": "today_description", "value": "仅显示已同步的课程、考试和待办数量，轻触快捷入口打开应用。" },
     { "name": "agenda_name", "value": "下一项安排" },
     { "name": "agenda_description", "value": "查看下一节课、下场考试和今日待办。请先在成电校园的手机提醒与隐私中允许显示详情。" },
     { "name": "exam_name", "value": "下一场考试" },

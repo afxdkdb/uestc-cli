@@ -189,7 +189,15 @@ export const todoCenter = String.raw`
         node('strong', '通知截止日期 · 待核实'),
         help('来自已加载的标题和已查看的正文。请核对原文，确认后加入日程。')
       );
-      for (const t of notices)
+      const groups=new Map();
+      for (const t of notices){
+        const k=t.n.title.normalize('NFKC').replace(/^\s*(?:转发|转载|转)\s*[：:]?|\s/g,'')+'|'+t.date+t.from;
+        if(!groups.has(k))groups.set(k,[]);
+        groups.get(k).push(t);
+      }
+      for(const entries of groups.values()){
+        const t=entries.find(v=>v.old)||entries[0];
+        const clues=noticeClues(t.n);
         area.append(
           line(
             t.n.title,
@@ -198,9 +206,14 @@ export const todoCenter = String.raw`
               modal.close();
               openNotice(t.n);
             }),
+            btn('整理为清单',()=>open('growth',{track:'notice',record:{...clues,title:t.n.title.slice(0,120),start:nowDay,due:t.date,time:t.from}})),
             btn(t.old?'核对并更新':'加入日程', () => addNoticeTask(t.n, t))
           )
         );
+        if(clues.note)area.append(node('p',clues.note,'pulse-note'));
+        if(entries.length>1)area.append(el('details',{},[node('summary','同名同截止时间 · 核对其余 '+(entries.length-1)+' 个来源'),
+          ...entries.filter(e=>e!==t).map(v=>btn(v.n.title,()=>{modal.close();openNotice(v.n);}))]));
+      }
       if (!notices.length) area.append(help('未识别到待核实的截止日期。'));
       main.append(area);
       if (filter === '全部') {

@@ -2174,7 +2174,7 @@ it('opens a split desktop session under strict CSP and requests only the selecte
   }
 });
 
-function exerciseWorkspace(code: string, width = 1440, setup = '') {
+function exerciseWorkspace(code: string, width = 1440, setup = '', useFrame = false) {
   const now = new Date('2026-12-23T00:00:00Z');
   const fixtures = Object.fromEntries(['dashboard', 'session', 'campus/terms', 'campus/grades',
     'campus/plan', 'campus/courses', 'campus/bills'].map(path => [
@@ -2216,12 +2216,19 @@ function exerciseWorkspace(code: string, width = 1440, setup = '') {
       try {
         await ready(()=>window.__uestcState?.brief && !field('btnRefresh').disabled,'dashboard not ready');
         ${code}
-        document.body.textContent = 'workspace passed';
-      } catch(e) { document.body.textContent=e.message; }
+        window.parent.document.body.textContent = 'workspace passed';
+      } catch(e) { window.parent.document.body.textContent=e.message; }
     });
   </script>`;
-  checkInBrowser(html.replace('</head>', mock+'</head>').replace('</body>', probe+'</body>'),
-    'workspace passed', ['--window-size='+width+',900','--virtual-time-budget=6000']);
+  const page=html.replace('</head>', mock+'</head>').replace('</body>', probe+'</body>');
+  // Chromium on Windows clamps the outer width to more than 500px. A same-origin
+  // frame gives the dashboard a real phone viewport with the same mock responses.
+  const rendered=useFrame
+    ? '<!doctype html><body><iframe width="'+width+'" height="820" srcdoc="'+
+      page.replaceAll('&','&amp;').replaceAll('"','&quot;')+'"></iframe></body>'
+    : page;
+  checkInBrowser(rendered, 'workspace passed',
+    ['--window-size='+width+',900','--virtual-time-budget=6000']);
 }
 
 it('navigates the campus calendar within a dialog without changing dates on cancel', {skip:!browser}, () => {
@@ -2495,7 +2502,7 @@ it('organizes global search, narrows matches and opens the selected destination'
     const press = (key,options={}) => input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...options}));
     expect(input===document.activeElement && all('.finder-quick button').length===4,'search shortcuts');
     const [tools,campus,sites] = all('.finder-choices button');
-    expect(tools.getAttribute('aria-pressed')==='true' && all('.finder-grid button').length===19 && all('.finder-grid button').some(b=>b.textContent.includes('课程知识库')),'tool list');
+    expect(tools.getAttribute('aria-pressed')==='true' && all('.finder-grid button').length===21 && ['成长中心','宿舍账本'].every(t=>all('.finder-grid button').some(b=>b.textContent.includes(t))) && all('.finder-grid button').some(b=>b.textContent.includes('课程知识库')),'tool list');
     tools.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
     expect(document.activeElement===campus && all('.finder-grid button').length===10,'page navigation');
     sites.click();
@@ -4897,6 +4904,132 @@ it('keeps local model answers and encrypted history on the device', {skip:!brows
     delete dashboard.mode;
     pages['/api/ollama']={answer:'**本地答案** <img src=x> '};
   `);
+});
+
+it('restores timetable history locally and isolates attendance rules by course',{skip:!browser},()=>{
+  exerciseWorkspace(`
+    const main=field('deskContent');
+    field('btnCoursePlan').click();
+    const restore=button('恢复左侧版本',main);
+    expect(restore && !restore.disabled,'missing history');
+    restore.closest('details').open=true;
+    expect(q('.lesson-diff',main).textContent.includes('历史教室'),'room change');
+    restore.click();
+    field('confirmOk').click();
+    await ready(()=>button('返回最新版本',main),'restore did not complete');
+    expect(window.__uestcState.courses[0].room==='历史教室','historical course missing');
+    button('返回最新版本',main).click();
+    expect(window.__uestcState.courses[0].room!=='历史教室','latest timetable not restored');
+    const attendance=q('[aria-label=考勤课程]',main);
+    expect(attendance?.options.length>1,'attendance courses missing');
+    const section=attendance.closest('details');
+    section.open=true;
+    const status=()=>q('[aria-label=出勤状态]',section);
+    const session=()=>q('[aria-label=选择课次]',section);
+    session().value='0';session().onchange();
+    status().value='请假';status().onchange();
+    q('[aria-label=原因或备注]',section).value='学术交流';
+    button('登记出勤',section).click();
+    expect(section.textContent.includes('学术交流')&&!section.textContent.includes('已低于'),'recorded leave');
+    q('input[type=checkbox]',section).click();
+    button('保存规则',section).click();
+    expect(section.textContent.includes('已低于个人预警线'),'attendance warning');
+    attendance.selectedIndex=1;attendance.onchange();
+    expect(!section.textContent.includes('学术交流'),'attendance leaked');
+    attendance.selectedIndex=0;attendance.onchange();
+    button('修改',section).click();
+    button('清除此条出勤记录',section).click();
+    expect(!section.textContent.includes('学术交流')&&!section.textContent.includes('已低于'),'cleared record');
+    session().selectedIndex=session().options.length-1; session().onchange();
+    expect(![...status().options].some(o=>o.value==='到课'),'future attendance');
+    expect(main.scrollWidth<=main.clientWidth+2,'attendance overflow '+main.scrollWidth+'/'+main.clientWidth);
+  `,360,`
+    const prior=structuredClone(dashboard.courses);
+    prior[0].room='历史教室';
+    dashboard.scheduleTerms=[{id:'1',label:'2026-2027-1',courses:dashboard.courses,syncedAt:Date.now(),
+      history:[{syncedAt:Date.now()-86400000,courses:prior}]}];
+  `,true);
+});
+
+it('keeps personal growth, roommate settlements and home artwork usable on narrow and wide screens', {skip:!browser},()=>{
+  for(const width of [360,1440])exerciseWorkspace(`
+    const fits=(area,label)=>{
+      expect(area?.clientWidth>0 && area.scrollWidth<=area.clientWidth+2,
+        label+' overflow '+area?.scrollWidth+'/'+area?.clientWidth+' in '+innerWidth);
+    };
+    expect(innerWidth===${width},'wrong viewport '+innerWidth);
+    const main=field('deskContent'),home=field('view-today');
+    const summary=q('.pulse-summary',home);
+    expect(summary && summary.querySelectorAll('.pulse-link').length===6,'daily digest');
+    summary.open=true;
+    fits(summary,'digest');
+    button('极简首页',home).click();
+    expect(home.classList.contains('pulse-light'),'minimal home');
+    button('完整首页',home).click();
+    expect(!home.classList.contains('pulse-light'),'full home');
+
+    const area=field('editHomeRegion');
+    const tile=()=>q('#kpiStrip .tile');
+    const select=(name,value)=>{
+      const s=q('[aria-label="'+name+'"]',area);
+      expect(s,'missing selector '+name);
+      s.value=value;s.onchange();
+    };
+    field('editWorkbench').click();
+    fits(area,'artwork editor');
+    select('宿舍电量插画','mail');
+    select('宿舍电量颜色','green');
+    expect(tile().dataset.art==='mail' && tile().classList.contains('green'),'artwork preview');
+    button('取消',area).click();
+    expect(tile().dataset.art==='power' && tile().classList.contains('purple'),'artwork cancel');
+    field('editWorkbench').click();
+    select('宿舍电量插画','exam');
+    button('保存布局',area).click();
+    expect(tile().dataset.art==='exam','artwork saved');
+    fits(home,'home after editing');
+
+    const growth=[...home.querySelectorAll('.pulse-link')].find(b=>b.textContent.includes('成长中心'));
+    growth.closest('details').open=true;
+    growth.click();
+    button('新增科研记录',main).click();
+    fits(main,'growth form');
+    q('input[placeholder="如 申请材料初稿"]',main).value='模拟课题';
+    q('textarea[placeholder^="每行一项"]',main).value='初稿\\n复核\\n初稿';
+    button('保存记录',main).click();
+    const row=()=>q('.pulse-row',main);
+    expect(row()?.textContent.includes('模拟课题')&&row().textContent.includes('0/2'),'growth checklist');
+    q('input[type=checkbox]',row()).click();
+    expect(row().textContent.includes('1/2'),'growth progress');
+    button('竞赛',main).click();
+    expect(!row(),'track isolation');
+    button('科研',main).click();
+    expect(row()?.textContent.includes('1/2'),'checklist persisted');
+    fits(main,'growth record');
+
+    field('campusDesk').close();
+    field('allServices').click();
+    q('[data-destination=house]').click();
+    q('input[placeholder^="成员昵称"]',main).value='甲、乙、丙';
+    button('保存成员',main).click();
+    q('input[placeholder="金额"]',main).value='10.01';
+    button('记一笔',main).click();
+    const has=s=>main.textContent.includes(s);
+    expect(has('乙 → 甲 · ¥3.34') && has('丙 → 甲 · ¥3.33') && has('收 ¥6.67'),'remainder split');
+    fits(main,'shared ledger');
+    button('登记已转账',main).click();
+    field('confirmOk').click();
+    await ready(()=>has('流水 · 2'),'settlement not recorded');
+    expect(has('结清') && has('收 ¥3.33') && q('.pulse-head h3',main).textContent==='¥10.01','settlement total');
+    button('撤销',main).click();
+    field('confirmOk').click();
+    await ready(()=>has('流水 · 1') && has('收 ¥6.67'),'settlement undo');
+    fits(main,'ledger after undo');
+    expect(!pageErrors.length,'page error '+pageErrors.join(' '));
+  `,width,`
+    const pageErrors=[];
+    window.addEventListener('error',e=>pageErrors.push(e.message));
+    window.addEventListener('unhandledrejection',e=>pageErrors.push(String(e.reason)));
+  `,true);
 });
 
 it('previews, cancels and saves a home layout at desktop and mobile widths', {skip:!browser},()=>{

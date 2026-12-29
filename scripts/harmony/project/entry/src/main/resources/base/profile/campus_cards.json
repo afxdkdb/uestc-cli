@@ -14,6 +14,20 @@
     "defaultDimension": "2*2",
     "supportDimensions": ["2*2", "2*4"]
   }, {
+    "name": "CampusToday",
+    "displayName": "$string:today_name",
+    "description": "$string:today_description",
+    "src": "./ets/widget/CampusToday.ets",
+    "uiSyntax": "arkts",
+    "window": { "designWidth": 720, "autoDesignWidth": true },
+    "colorMode": "auto",
+    "isDefault": false,
+    "isDynamic": true,
+    "updateEnabled": true,
+    "updateDuration": 1,
+    "defaultDimension": "2*4",
+    "supportDimensions": ["2*4"]
+  }, {
     "name": "CampusExam",
     "displayName": "$string:exam_name",
     "description": "$string:exam_description",

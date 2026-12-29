@@ -72,6 +72,12 @@ public final class NativeSmoke extends Activity {
         for (int target : new int[]{R.id.widget_knowledge,R.id.widget_degree,R.id.widget_todos}) {
             check(overview.findViewById(target).hasOnClickListeners(),"widget-launch-target");
         }
+        CampusWidgets.render(this, CampusWidgets.Overview.class, snapshot, 160, 100).reapply(this, overview);
+        check(overview.findViewById(R.id.widget_links).getVisibility()==android.view.View.GONE &&
+                overview.findViewById(R.id.widget_stamp).getVisibility()==android.view.View.GONE,"widget-compact");
+        CampusWidgets.render(this, CampusWidgets.Overview.class, snapshot, 340, 350).reapply(this, overview);
+        check(overview.findViewById(R.id.widget_links).getVisibility()==android.view.View.VISIBLE &&
+                overview.findViewById(R.id.widget_stamp).getVisibility()==android.view.View.VISIBLE,"widget-expanded");
         snapshot.put("widget",false);
         CampusWidgets.render(this, CampusWidgets.Exam.class,snapshot).reapply(this,exam);
         CampusWidgets.render(this, CampusWidgets.Upcoming.class,snapshot).reapply(this,lock);
